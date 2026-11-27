@@ -12,6 +12,7 @@ class User < ApplicationRecord
   has_many :atoms, dependent: :destroy
   has_many :recordings, dependent: :destroy
   has_many :calendar_events, dependent: :destroy
+  has_one :google_calendar_connection, dependent: :destroy
   has_many :categories, dependent: :destroy
   has_many :messages, through: :rooms, class_name: "Chat::Message"
   has_many :user_roles, class_name: "Iam::UserRole", dependent: :destroy

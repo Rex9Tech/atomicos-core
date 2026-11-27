@@ -10,5 +10,11 @@ module MessageService
     EVENT_NOT_FOUND = "calendar.event_not_found"
     CREATE_FAILED = "calendar.create_failed"
     UPDATE_FAILED = "calendar.update_failed"
+    CONNECTION_FETCHED = "calendar.connection_fetched"
+    CONNECTION_UPDATED = "calendar.connection_updated"
+    CONNECTION_DELETED = "calendar.connection_deleted"
+    NOT_CONFIGURED = "calendar.not_configured"
+    RECONNECT_REQUIRED = "calendar.reconnect_required"
+    START_REQUIRED = "calendar.start_required"
   end
 end

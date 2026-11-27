@@ -40,6 +40,10 @@ module AppConfig
   PORT                        = env_or.call("PORT", "3000").to_i
   RAILS_SERVER_HOST           = env_or.call("RAILS_SERVER_HOST", "localhost")
   SERVER_BASE_URL             = env_or.call("RAILS_SERVER_BASE_URL", "http://localhost:3000")
+  # Google Calendar API (server-side OAuth — the app connects through the
+  # core; the redirect URI must be registered on the Google Cloud client).
+  GOOGLE_CALENDAR_CLIENT_ID     = env_or.call("GOOGLE_CALENDAR_CLIENT_ID")
+  GOOGLE_CALENDAR_CLIENT_SECRET = env_or.call("GOOGLE_CALENDAR_CLIENT_SECRET")
   CLIENT_BASE_URL             = env_or.call("RAILS_CLIENT_BASE_URL", "http://localhost:4000")
   PRODUCT_DOMAIN              = env_or.call("PRODUCT_DOMAIN", nil)
   SERVER_TIMEZONE             = env_or.call("RAILS_TIMEZONE", "UTC").freeze

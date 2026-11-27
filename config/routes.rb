@@ -126,10 +126,23 @@ Rails.application.routes.draw do
   post "webhooks/stripe", to: "webhooks/stripe#create"
   post "webhooks/myanmyanpay", to: "webhooks/myanmyanpay#create"
 
+  # ===== OAUTH RETURNS (public — the provider redirects here) =====
+  get "integrations/google_calendar/callback", to: "integrations/google_calendar_callbacks#show"
+
   # ============================================================
   # API V1 - All API routes should be API-only (no new/edit)
   # ============================================================
   namespace :v1 do
+    # ===== INTEGRATIONS — Google Calendar API (server-side OAuth) =====
+    namespace :integrations do
+      get "google_calendar", to: "google_calendar#show"
+      delete "google_calendar", to: "google_calendar#destroy"
+      get "google_calendar/authorize", to: "google_calendar#authorize"
+      get "google_calendar/events", to: "google_calendar#events"
+      post "google_calendar/events", to: "google_calendar#create_event"
+      patch "google_calendar/preferences", to: "google_calendar#update_preferences"
+    end
+
     namespace :client do
       resources :logs, only: [ :create, :index, :show, :destroy ] do
         member do

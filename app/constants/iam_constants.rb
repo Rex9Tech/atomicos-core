@@ -35,6 +35,7 @@ module IamConstants
     FEEDBACKS             = "feedbacks".freeze
     ANALYTICS             = "analytics".freeze
     SPEECH                = "speech".freeze
+    GOOGLE_CALENDAR       = "google_calendar".freeze
 
     # Module-namespaced resources
     AI_PROFILES           = "ai_profiles".freeze
@@ -58,6 +59,7 @@ module IamConstants
 
     ALL = [
       USERS, ACCESSES, ASSETS, NOTIFICATIONS, USER_NOTIFICATIONS, FEEDBACKS, ANALYTICS, SPEECH,
+      GOOGLE_CALENDAR,
       AI_PROFILES, AI_RUNS, CHAT_ROOMS, CHAT_MESSAGES,
       CLIENT_LOGS, CLIENT_VERSIONS, CLIENT_USER_VERSIONS,
       IAM_ROLES, IAM_PERMISSIONS, IAM_USER_ROLES,
@@ -95,6 +97,7 @@ module IamConstants
       { resource: Resource::CHAT_ROOMS, actions: Action::ALL },
       { resource: Resource::CHAT_MESSAGES, actions: Action::ALL },
       { resource: Resource::SPEECH, actions: Action::ALL },
+      { resource: Resource::GOOGLE_CALENDAR, actions: Action::ALL },
       { resource: Resource::FEEDBACKS, actions: [ Action::CREATE, Action::READ ] },
       { resource: Resource::NOTIFICATIONS, actions: [ Action::READ, Action::UPDATE, Action::DELETE ] },
       { resource: Resource::USER_NOTIFICATIONS, actions: [ Action::READ, Action::DELETE ] },
