@@ -97,7 +97,10 @@ module Google
         )
         JSON.parse(response.body)
       rescue StandardError => e
-        Rails.logger.warn("[GoogleOAuth] token request failed: #{e.message}")
+        detail = e.respond_to?(:http_body) ? e.http_body.to_s[0, 300] : nil
+        Rails.logger.warn(
+          "[GoogleOAuth] token request failed: #{e.message} | body: #{detail}"
+        )
         nil
       end
     end
