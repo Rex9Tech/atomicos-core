@@ -1,6 +1,6 @@
 # app/controllers/v1/recordings_controller.rb
 class V1::RecordingsController < V1::ApplicationController
-  before_action :set_recording, only: [ :show, :update, :create_finish ]
+  before_action :set_recording, only: [ :show, :update, :create_finish, :reprocess ]
 
   # POST /v1/recordings — start a recording session
   def create
@@ -119,6 +119,33 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
+  # POST /v1/recordings/:id/reprocess — re-runs the AI summary when it never
+  # landed: a provider hiccup that exhausted the job's retries, or a finish
+  # where the enqueue was lost. Only meaningful for a finished recording with
+  # a transcript and no summary yet (retry is idempotent-safe: the job skips
+  # work when a summary already exists).
+  def reprocess
+    atom = @recording.atom
+    transcript = transcript_text_for(atom)
+
+    if transcript.blank? || atom.summary_blocks.present?
+      render_json_response(
+        status_code: 422,
+        message: recording_message(MessageService::Recording::REPROCESS_NOT_AVAILABLE),
+        error: I18n.t(MessageService::Recording::REPROCESS_NOT_AVAILABLE)
+      )
+      return
+    end
+
+    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript)
+
+    render_json_response(
+      status_code: 200,
+      message: recording_message(MessageService::Recording::REPROCESS_STARTED),
+      data: { recording: recording_payload(@recording) }
+    )
+  end
+
   private
 
   SEGMENT_COVERAGE_TOLERANCE_SECONDS = 20
@@ -162,6 +189,15 @@ class V1::RecordingsController < V1::ApplicationController
     end
   rescue StandardError => e
     Rails.logger.error("[ATOM-RECORDING] Failed to process recording atom #{atom.id}: #{e.message}")
+  end
+
+  # Live diarization trails the captions by a window. When its last labelled
+  def transcript_text_for(atom)
+    return "" if atom.nil?
+
+    Array(atom.transcript_segments)
+      .filter_map { |segment| segment["text"].presence }
+      .join("\n\n")
   end
 
   # Live diarization trails the captions by a window. When its last labelled

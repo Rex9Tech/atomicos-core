@@ -8,5 +8,7 @@ module MessageService
     RECORDING_FETCHED = "recording.fetched"
     RECORDING_NOT_FOUND = "recording.not_found"
     UPDATE_FAILED = "recording.update_failed"
+    REPROCESS_STARTED = "recording.reprocess_started"
+    REPROCESS_NOT_AVAILABLE = "recording.reprocess_not_available"
   end
 end

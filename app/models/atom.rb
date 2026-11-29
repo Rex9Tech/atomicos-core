@@ -5,6 +5,9 @@ class Atom < ApplicationRecord
   belongs_to :room, class_name: "Chat::Room", optional: true
   belongs_to :category, optional: true
   has_many :assets, as: :assetable, dependent: :destroy
+  # The recording session this atom was finished from (meeting flow) — the
+  # app targets POST /v1/recordings/:id/reprocess through it.
+  has_one :recording
 
   validates :title, presence: true
   validates :source, inclusion: { in: AtomConstants::Source::ALL }

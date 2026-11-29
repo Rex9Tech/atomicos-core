@@ -453,6 +453,7 @@ Rails.application.routes.draw do
     resources :recordings do
       member do
         post :create_finish, path: "finish"
+        post :reprocess
       end
     end
 

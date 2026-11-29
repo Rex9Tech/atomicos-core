@@ -8,3 +8,5 @@ en:
     fetched: "Recording"
     not_found: "Recording not found"
     update_failed: "Could not update recording"
+    reprocess_started: "Summary is being generated again"
+    reprocess_not_available: "Nothing to reprocess for this recording"
