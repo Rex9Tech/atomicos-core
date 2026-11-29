@@ -6,6 +6,7 @@ class V1::AtomsController < V1::ApplicationController
   def index
     atoms = current_user.atoms.recent
     atoms = atoms.where(status: params[:status]) if params[:status].present?
+    atoms = atoms.where(source: params[:source]) if params[:source].present?
     atoms = atoms.in_category(params[:category_id]) if params[:category_id].present?
     atoms = atoms.where("title ILIKE ?", "%#{params[:search]}%") if params[:search].present?
     pagy, records = pagy(:offset, atoms, limit: params[:limit])
