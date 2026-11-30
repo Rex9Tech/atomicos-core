@@ -77,18 +77,20 @@ module Google
     end
 
     def request(method, path, params: nil, payload: nil, retried: false)
+      headers = {
+        Authorization: "Bearer #{fresh_access_token}",
+        accept: :json,
+        content_type: :json
+      }
+      headers[:params] = params if params
+
       args = {
         method: method,
         url: "#{BASE_URL}#{path}",
-        headers: {
-          Authorization: "Bearer #{fresh_access_token}",
-          accept: :json,
-          content_type: :json
-        },
+        headers: headers,
         timeout: TIMEOUT,
         open_timeout: TIMEOUT
       }
-      args[:params] = params if params
       args[:payload] = payload.to_json if payload
 
       response = RestClient::Request.execute(**args)
