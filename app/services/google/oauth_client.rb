@@ -92,6 +92,11 @@ module Google
               client_secret: AppConfig::GOOGLE_CALENDAR_CLIENT_SECRET
             )
           ),
+          # rest-client does NOT auto-encode a String payload, and Google's
+          # token endpoint treats a missing/non-form content-type as JSON —
+          # omitting this header made every exchange fail with
+          # "Invalid JSON payload received. Unexpected token. grant_type=…".
+          headers: { content_type: "application/x-www-form-urlencoded" },
           timeout: TIMEOUT,
           open_timeout: TIMEOUT
         )
