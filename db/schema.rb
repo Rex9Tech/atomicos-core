@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_16_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_011500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -465,11 +465,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_16_120000) do
     t.uuid "updated_by_id"
     t.uuid "user_id"
     t.uuid "version_id"
+    t.boolean "featured", default: false, null: false
     t.index ["category"], name: "index_feedbacks_on_category"
     t.index ["created_at"], name: "index_feedbacks_on_created_at"
     t.index ["created_by_id"], name: "index_feedbacks_on_created_by_id"
     t.index ["discarded_at"], name: "index_feedbacks_on_discarded_at"
     t.index ["discarded_by_id"], name: "index_feedbacks_on_discarded_by_id"
+    t.index ["featured"], name: "index_feedbacks_on_featured"
     t.index ["platform"], name: "index_feedbacks_on_platform"
     t.index ["priority"], name: "index_feedbacks_on_priority"
     t.index ["rating"], name: "index_feedbacks_on_rating"
@@ -478,6 +480,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_16_120000) do
     t.index ["updated_by_id"], name: "index_feedbacks_on_updated_by_id"
     t.index ["user_id"], name: "index_feedbacks_on_user_id"
     t.index ["version_id"], name: "index_feedbacks_on_version_id"
+  end
+
+  create_table "google_calendar_connections", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.string "google_email"
+    t.text "access_token"
+    t.text "refresh_token"
+    t.datetime "expires_at"
+    t.string "scope"
+    t.boolean "alerts_enabled", default: true, null: false
+    t.integer "alert_lead_minutes", default: 10, null: false
+    t.jsonb "notified_events", default: {}, null: false
+    t.datetime "connected_at"
+    t.datetime "discarded_at"
+    t.datetime "undiscarded_at"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.uuid "undiscarded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_google_calendar_connections_on_created_by_id"
+    t.index ["discarded_at"], name: "index_google_calendar_connections_on_discarded_at"
+    t.index ["discarded_by_id"], name: "index_google_calendar_connections_on_discarded_by_id"
+    t.index ["undiscarded_by_id"], name: "index_google_calendar_connections_on_undiscarded_by_id"
+    t.index ["updated_by_id"], name: "index_google_calendar_connections_on_updated_by_id"
+    t.index ["user_id"], name: "index_google_calendar_connections_on_user_id", unique: true
   end
 
   create_table "iam_permissions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1554,6 +1583,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_16_120000) do
   add_foreign_key "credit_transactions", "users"
   add_foreign_key "feedbacks", "client_versions", column: "version_id", on_delete: :nullify
   add_foreign_key "feedbacks", "users"
+  add_foreign_key "google_calendar_connections", "users"
   add_foreign_key "iam_permissions", "users", column: "created_by_id"
   add_foreign_key "iam_permissions", "users", column: "discarded_by_id"
   add_foreign_key "iam_permissions", "users", column: "undiscarded_by_id"

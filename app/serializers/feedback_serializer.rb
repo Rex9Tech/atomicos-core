@@ -7,6 +7,7 @@ class FeedbackSerializer < ApplicationSerializer
              :category,
              :priority,
              :status,
+             :featured,
              :platform,
              :version_id,
              :os,

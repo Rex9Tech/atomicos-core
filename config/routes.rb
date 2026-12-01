@@ -333,7 +333,11 @@ Rails.application.routes.draw do
     end
 
     # ===== FEEDBACK =====
-    resources :feedbacks, only: %i[create index show]
+    resources :feedbacks, only: %i[create index show] do
+      collection do
+        get :featured
+      end
+    end
 
     # ===== IAM (Current User) =====
     namespace :iam do

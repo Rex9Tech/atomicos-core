@@ -19,6 +19,7 @@ class FeedbackDashboard < Administrate::BaseDashboard
     discarded_at: Field::DateTime,
     discarded_by_id: Field::String,
     discarder: Field::BelongsTo,
+    featured: Field::Boolean,
     metadata: Field::String.with_options(searchable: false),
     os: Field::String,
     page: Field::String,
@@ -42,6 +43,7 @@ class FeedbackDashboard < Administrate::BaseDashboard
   # By default, it's limited to four items to reduce clutter on index pages.
   # Feel free to add, remove, or rearrange items.
   COLLECTION_ATTRIBUTES = %i[
+    featured
     rating
     category
     priority
@@ -55,6 +57,7 @@ class FeedbackDashboard < Administrate::BaseDashboard
   # an array of attributes that will be displayed on the model's show page.
   SHOW_PAGE_ATTRIBUTES = %i[
     id
+    featured
     admin_notes
     version
     browser
@@ -86,6 +89,7 @@ class FeedbackDashboard < Administrate::BaseDashboard
   # an array of attributes that will be displayed
   # on the model's form (`new` and `edit`) pages.
   FORM_ATTRIBUTES = %i[
+    featured
     admin_notes
     version
     browser

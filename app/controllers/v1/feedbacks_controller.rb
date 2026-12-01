@@ -1,8 +1,21 @@
 # app/controllers/v1/feedbacks_controller.rb
 
 class V1::FeedbacksController < V1::ApplicationController
-  skip_before_action :authenticate_user!, only: [ :create ]
-  skip_before_action :enforce_active_platform_session!, only: [ :create ]
+  skip_before_action :authenticate_user!, only: %i[create featured]
+  skip_before_action :enforce_active_platform_session!, only: %i[create featured]
+
+  # GET /v1/feedbacks/featured (Public curated testimonials for web landing)
+  def featured
+    feedbacks = Feedback.kept.featured.includes(:user).recent
+    limit = index_params[:limit].presence || 12
+    pagy, records = pagy(:offset, feedbacks, limit: limit)
+
+    render_json_response(
+      status_code: 200,
+      message: feedback_message(MessageService::Feedback::FETCHED),
+      **PublicFeedbackSerializer.collection_pagy(records, pagy)
+    )
+  end
 
   # POST /v1/feedbacks
   def create

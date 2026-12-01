@@ -9,6 +9,7 @@ class V1::Admin::FeedbacksController < V1::ApplicationController
                         .by_priority(filters[:priority])
                         .by_platform(filters[:platform])
                         .by_user(filters[:user_id])
+                        .by_featured(filters[:featured])
 
     feedbacks = sort(feedbacks, columns: SortConstants::Columns::FEEDBACK)
     pagy, records = pagy(feedbacks, limit: filters[:limit])
@@ -82,7 +83,7 @@ class V1::Admin::FeedbacksController < V1::ApplicationController
   private
 
   def filter_params
-    params.permit(:status, :category, :priority, :platform, :user_id, :limit, :page)
+    params.permit(:status, :category, :priority, :platform, :user_id, :featured, :limit, :page)
   end
 
   def admin_feedback_params
@@ -90,7 +91,8 @@ class V1::Admin::FeedbacksController < V1::ApplicationController
       :status,
       :category,
       :priority,
-      :admin_notes
+      :admin_notes,
+      :featured
     )
   end
 

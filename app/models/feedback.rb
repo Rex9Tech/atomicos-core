@@ -26,6 +26,12 @@ class Feedback < ApplicationRecord
 
   # ===== SCOPES =====
   scope :recent, -> { order(created_at: :desc) }
+  scope :featured, -> { where(featured: true) }
+  scope :by_featured, ->(featured) {
+    next if featured.nil? || featured == ""
+
+    where(featured: ActiveModel::Type::Boolean.new.cast(featured))
+  }
   scope :by_status, ->(status) { where(status: status) if status.present? }
   scope :by_category, ->(category) { where(category: category) if category.present? }
   scope :by_priority, ->(priority) { where(priority: priority) if priority.present? }
