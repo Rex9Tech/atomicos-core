@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+
+# app/models/app_setting.rb
+#
+# Singleton application-level settings controllable by admins from both Core
+# Admin (/admin/app_settings) and the Web Admin portal.
+class AppSetting < ApplicationRecord
+  validates :free_credits_amount,
+            numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+
+  def self.current
+    return default_instance unless table_exists?
+
+    first || create!(
+      free_credits_enabled: true,
+      free_credits_amount: default_free_credits_amount
+    )
+  rescue ActiveRecord::NoDatabaseError, ActiveRecord::StatementInvalid
+    default_instance
+  end
+
+  def self.default_free_credits_amount
+    AppConfig::FREE_USER_CREDITS.to_i
+  end
+
+  def self.default_instance
+    new(
+      free_credits_enabled: true,
+      free_credits_amount: default_free_credits_amount
+    )
+  end
+
+  def public_payload
+    {
+      free_credits_enabled: free_credits_enabled?,
+      free_credits_amount: free_credits_enabled? ? free_credits_amount.to_i : 0,
+      configured_free_credits_amount: free_credits_amount.to_i,
+      ios_store_url: ios_store_url.to_s.strip.presence,
+      android_store_url: android_store_url.to_s.strip.presence
+    }
+  end
+
+  def admin_payload
+    {
+      id: id,
+      free_credits_enabled: free_credits_enabled?,
+      free_credits_amount: free_credits_amount.to_i,
+      ios_store_url: ios_store_url.to_s.strip.presence,
+      android_store_url: android_store_url.to_s.strip.presence,
+      updated_at: updated_at
+    }
+  end
+end

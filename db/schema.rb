@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_011500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_020000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -103,6 +103,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_011500) do
     t.index ["feature"], name: "index_ai_runs_on_feature"
     t.index ["status"], name: "index_ai_runs_on_status"
     t.index ["user_id"], name: "index_ai_runs_on_user_id"
+  end
+
+  create_table "app_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.boolean "free_credits_enabled", default: true, null: false
+    t.integer "free_credits_amount", default: 100, null: false
+    t.string "ios_store_url"
+    t.string "android_store_url"
+    t.datetime "discarded_at"
+    t.datetime "undiscarded_at"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.uuid "undiscarded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_app_settings_on_created_by_id"
+    t.index ["discarded_at"], name: "index_app_settings_on_discarded_at"
+    t.index ["discarded_by_id"], name: "index_app_settings_on_discarded_by_id"
+    t.index ["undiscarded_by_id"], name: "index_app_settings_on_undiscarded_by_id"
+    t.index ["updated_by_id"], name: "index_app_settings_on_updated_by_id"
   end
 
   create_table "assets", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

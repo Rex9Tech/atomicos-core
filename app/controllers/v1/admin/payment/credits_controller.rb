@@ -50,7 +50,44 @@ class V1::Admin::Payment::CreditsController < V1::ApplicationController
     )
   end
 
+  # GET /v1/admin/payment/credits/settings
+  def settings
+    render_json_response(
+      status_code: 200,
+      message: "Credit promotion settings fetched",
+      data: AppSetting.current.admin_payload
+    )
+  end
+
+  # PUT /v1/admin/payment/credits/settings
+  def update_settings
+    setting = AppSetting.current
+
+    if setting.update(credit_settings_params)
+      render_json_response(
+        status_code: 200,
+        message: "Credit promotion settings updated",
+        data: setting.admin_payload
+      )
+    else
+      render_json_response(
+        status_code: 422,
+        message: "Failed to update credit promotion settings",
+        error: setting.errors.full_messages.join(", ")
+      )
+    end
+  end
+
   private
+
+  def credit_settings_params
+    params.permit(
+      :free_credits_enabled,
+      :free_credits_amount,
+      :ios_store_url,
+      :android_store_url
+    )
+  end
 
   def permission_resource_name
     IamConstants::Resource::PAYMENT_CREDITS

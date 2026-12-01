@@ -11,9 +11,12 @@ class CreditsService
   class InsufficientCredits < StandardError; end
 
   class << self
-    # Free allowance granted to every new account.
+    # Free allowance granted to every new account (0 when promotion is disabled).
     def initial_free_credits
-      AppConfig::FREE_USER_CREDITS.to_i
+      setting = AppSetting.current
+      return 0 unless setting.free_credits_enabled?
+
+      setting.free_credits_amount.to_i
     end
 
     # Adds credits (signup grants, purchases, admin top-ups).

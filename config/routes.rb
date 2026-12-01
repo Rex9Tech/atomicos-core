@@ -52,6 +52,7 @@ Rails.application.routes.draw do
     resources :assets, only: %i[index show new create edit update destroy]
     resources :accesses, only: %i[index show new create edit update destroy]
     resources :feedbacks, only: %i[index show new create edit update destroy]
+    resources :app_settings, only: %i[index show edit update]
     namespace :client do
       resources :logs, only: %i[index show new create edit update destroy]
       resources :versions, only: %i[index show new create edit update destroy]
@@ -274,6 +275,8 @@ Rails.application.routes.draw do
         resources :credits, only: %i[index] do
           collection do
             get :summary
+            get :settings
+            put :update_settings, path: "settings"
           end
         end
       end
@@ -331,6 +334,9 @@ Rails.application.routes.draw do
         put :update_read, path: "read"
       end
     end
+
+    # ===== PUBLIC APP SETTINGS =====
+    get "settings/public", to: "settings#public_settings"
 
     # ===== FEEDBACK =====
     resources :feedbacks, only: %i[create index show] do

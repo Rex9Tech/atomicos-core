@@ -173,9 +173,12 @@ class User < ApplicationRecord
   end
 
   def grant_initial_credits
+    amount = CreditsService.initial_free_credits
+    return if amount <= 0
+
     CreditsService.grant!(
       user: self,
-      amount: CreditsService.initial_free_credits,
+      amount: amount,
       source: "signup"
     )
   rescue StandardError => e
