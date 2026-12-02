@@ -9,16 +9,30 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   queue_as :default
 
   # Provider hiccups (429 rate limits, 503 spikes) recover on their own; a
-  # summary must not be dropped just because a single call failed. The old
-  # behaviour swallowed the error after charging the credit, leaving atoms
-  # with no summary and no retry.
-  retry_on StandardError, wait: 60.seconds, attempts: 5
+  # summary must not be dropped just because a single call failed. After all
+  # retries are exhausted, mark the atom failed so the client can offer Retry.
+  retry_on StandardError, wait: 60.seconds, attempts: 5 do |job, error|
+    atom = Atom.find_by(id: job.arguments.first)
+    if atom
+      atom.update(status: AtomConstants::Status::FAILED)
+      job.send(:broadcast_atom_updated, atom)
+    end
+    Rails.logger.error(
+      "[RECORDING-SUMMARY] gave up on atom #{job.arguments.first}: #{error.message}"
+    )
+  end
 
   def perform(atom_id, transcript, locale = nil)
     atom = Atom.find_by(id: atom_id)
     return if atom.nil?
     # Idempotent: a retried finish (or a second enqueue) never re-summarizes.
-    return if atom.summary_blocks.present?
+    if atom.summary_blocks.present?
+      if atom.status != AtomConstants::Status::COMPLETED
+        atom.update!(status: AtomConstants::Status::COMPLETED)
+        broadcast_atom_updated(atom)
+      end
+      return
+    end
 
     # Charged once per atom: retries after transient provider errors must not
     # stack charges. The flag survives across retry attempts.
@@ -30,6 +44,8 @@ class Recordings::SummarizeAtomJob < ApplicationJob
         Rails.logger.info(
           "[RECORDING-SUMMARY] skipping atom #{atom.id}: insufficient credits"
         )
+        atom.update!(status: AtomConstants::Status::FAILED)
+        broadcast_atom_updated(atom)
         return
       end
       atom.update!(metadata: atom.metadata.merge("summary_charged" => true))
@@ -49,6 +65,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
 
     parsed = Ai::SummaryParser.parse(summary)
     updates = {
+      status: AtomConstants::Status::COMPLETED,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       next_meeting_at: parsed.next_meeting_at
     }

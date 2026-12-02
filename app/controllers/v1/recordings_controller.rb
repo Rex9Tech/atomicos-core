@@ -137,6 +137,7 @@ class V1::RecordingsController < V1::ApplicationController
       return
     end
 
+    atom.update!(status: AtomConstants::Status::PROCESSING)
     Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
 
     render_json_response(
@@ -171,11 +172,12 @@ class V1::RecordingsController < V1::ApplicationController
     end
     updates[:transcript_segments] ||= [ { "speaker" => "Speaker", "text" => transcript } ] if transcript.present?
 
-    # A finished recording must NEVER hang in "processing": with live captions
-    # off there is no transcript to summarize, but the recording itself is done
-    # either way. The summary lands later and broadcasts an atom update.
-    updates[:status] = AtomConstants::Status::COMPLETED
+    # Keep atom.status in "processing" while SummarizeAtomJob is queued so the
+    # UI never prematurely shows "Completed" or a Retry button before the AI
+    # summary lands. When live captions were off (no transcript), mark the atom
+    # completed immediately since there is nothing left to summarize.
     updates[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
+    updates[:status] = transcript.present? ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
 
     if updates[:transcript_segments].present?
       speakers = updates[:transcript_segments].filter_map { |segment| segment["speaker"] }.uniq
