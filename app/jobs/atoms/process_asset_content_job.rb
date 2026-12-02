@@ -21,7 +21,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
   end
 
-  def perform(atom_id)
+  def perform(atom_id, locale = nil)
     atom = Atom.find(atom_id)
     asset = atom.assets
                 .where(format: AssetConstants::AssetFormat::AUDIO)
@@ -32,7 +32,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     transcript = transcribe(asset, atom)
     raise "empty transcript" if transcript.blank?
 
-    summary = summarize(atom, transcript)
+    summary = summarize(atom, transcript, locale: locale)
     raise "empty summary" if summary.blank?
 
     parsed = Ai::SummaryParser.parse(summary)
@@ -42,6 +42,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       next_meeting_at: parsed.next_meeting_at
     }
+    completion[:title] = parsed.title if parsed.title.present?
     # Meeting atoms carry a recording lifecycle too — complete it so the
     # recording never reads as "processing" after the server transcription.
     if atom.source == AtomConstants::Source::MEETING
@@ -72,10 +73,11 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
   # Summaries run through Ai::RunService so each call is recorded in ai_runs
   # (tokens + OpenRouter-priced cost) — previously they bypassed run logging.
-  def summarize(atom, text)
+  def summarize(atom, text, locale: nil)
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
+      locale: locale,
       request_metadata: { "atom_id" => atom.id, "flow" => "asset_upload" }
     )
     raise "summarize error: #{result[:error]}" if result[:error].present?

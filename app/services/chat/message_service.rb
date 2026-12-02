@@ -274,8 +274,9 @@ module Chat
 
         system_prompt = message.ai_system_prompt.presence || message.ai_profile&.system_prompt
         context = message.ai_context.presence
+        server_context = server_note_context_for(message, client_context: context)
 
-        combined_system = [ system_prompt, context ].compact_blank.join("\n\n")
+        combined_system = [ system_prompt, context, server_context ].compact_blank.join("\n\n")
         payload.unshift(role: AiConstants::ChatRole::SYSTEM, content: combined_system) if combined_system.present?
 
         payload
@@ -370,6 +371,56 @@ module Chat
           send_socket: true,
           send_email: false
         )
+      end
+
+      # Ensures the model always has fresh access to the user's atom notes:
+      # 1. If a specific atom_id is attached, include its latest persisted note
+      #    (unless the client context already contains it).
+      # 2. If the client sent no context at all (e.g. web chat or unpinned Ask
+      #    Atomic), load notes from the room's neuron (category) or the user's
+      #    recent noted atoms so AI can answer questions about user notes.
+      def server_note_context_for(message, client_context:)
+        user = message.room&.user
+        return nil if user.nil?
+
+        atom_id = message.metadata&.dig("atom_id").presence
+        if atom_id
+          atom = user.atoms.kept.find_by(id: atom_id)
+          note_text = atom&.note.to_s.strip
+          if note_text.present? && !client_context.to_s.include?(note_text)
+            return "User note for \"#{atom.title}\":\n#{note_text.truncate(4_000)}"
+          end
+        end
+
+        return nil if client_context.present?
+
+        atoms =
+          if message.room.category_id.present?
+            user.atoms.kept.in_category(message.room.category_id).recent.limit(25)
+          else
+            user.atoms.kept.where.not(note: [ nil, "" ]).recent.limit(20)
+          end
+
+        entries = atoms.filter_map do |atom|
+          note_text = atom.note.to_s.strip
+          next if note_text.blank?
+
+          "- #{atom.title} (#{atom.source}): #{note_text.truncate(600)}"
+        end
+
+        return nil if entries.empty?
+
+        header =
+          if message.room.category_id.present?
+            "User notes in this neuron:"
+          else
+            "User's recent notes:"
+          end
+
+        "#{header}\n#{entries.join("\n")}".truncate(8_000)
+      rescue StandardError => e
+        Rails.logger.warn("#{LOG_PREFIX} server_note_context_for skipped: #{e.message}")
+        nil
       end
     end
   end

@@ -14,7 +14,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   # with no summary and no retry.
   retry_on StandardError, wait: 60.seconds, attempts: 5
 
-  def perform(atom_id, transcript)
+  def perform(atom_id, transcript, locale = nil)
     atom = Atom.find_by(id: atom_id)
     return if atom.nil?
     # Idempotent: a retried finish (or a second enqueue) never re-summarizes.
@@ -38,6 +38,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: transcript.to_s,
+      locale: locale,
       request_metadata: { "atom_id" => atom.id, "flow" => "recording_finish" }
     )
     summary = AiService::Client.text_from(result)
@@ -47,10 +48,12 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     end
 
     parsed = Ai::SummaryParser.parse(summary)
-    atom.update!(
+    updates = {
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       next_meeting_at: parsed.next_meeting_at
-    )
+    }
+    updates[:title] = parsed.title if parsed.title.present?
+    atom.update!(updates)
     broadcast_atom_updated(atom)
   end
 

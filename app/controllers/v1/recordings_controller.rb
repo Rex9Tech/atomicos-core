@@ -137,7 +137,7 @@ class V1::RecordingsController < V1::ApplicationController
       return
     end
 
-    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript)
+    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
 
     render_json_response(
       status_code: 200,
@@ -185,7 +185,7 @@ class V1::RecordingsController < V1::ApplicationController
     atom.update!(updates) if updates.present?
 
     if transcript.present?
-      Recordings::SummarizeAtomJob.perform_later(atom.id, transcript)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
     end
   rescue StandardError => e
     Rails.logger.error("[ATOM-RECORDING] Failed to process recording atom #{atom.id}: #{e.message}")
@@ -198,6 +198,12 @@ class V1::RecordingsController < V1::ApplicationController
     Array(atom.transcript_segments)
       .filter_map { |segment| segment["text"].presence }
       .join("\n\n")
+  end
+
+  def request_summary_locale
+    (request.headers["X-Locale"].presence ||
+      request.headers["Accept-Language"].presence ||
+      I18n.locale).to_s
   end
 
   # Live diarization trails the captions by a window. When its last labelled

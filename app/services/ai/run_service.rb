@@ -71,14 +71,16 @@ module Ai
       # Text summarization (meeting transcripts, atom processing, …): records
       # an ai_runs row (feature: "summarize") with tokens, latency and the
       # OpenRouter-priced cost, so admins can audit summary usage alongside chat.
-      def execute_summarize(user:, text:, profile_key: nil, request_metadata: {})
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, request_metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key)
+        language = summary_language_for(locale)
         messages = [
           {
             role: AiConstants::ChatRole::SYSTEM,
             content: format(
               AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
-              today: Time.zone.today.strftime("%A, %Y-%m-%d")
+              today: Time.zone.today.strftime("%A, %Y-%m-%d"),
+              language: language
             )
           },
           { role: AiConstants::ChatRole::USER, content: text.to_s.truncate(12_000) }
@@ -163,6 +165,14 @@ module Ai
       end
 
       private
+
+      def summary_language_for(locale)
+        code = (locale.presence || I18n.locale).to_s.downcase.split(/[-_,;\s]/).first
+        case code
+        when "my" then "Burmese (Myanmar language)"
+        else "English"
+        end
+      end
 
       def with_system_prompt(profile, messages, prompt_values)
         prompt = Ai::ProfileService.prompt_for(profile, **prompt_values)

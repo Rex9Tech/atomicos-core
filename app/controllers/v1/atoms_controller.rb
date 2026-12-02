@@ -194,7 +194,7 @@ class V1::AtomsController < V1::ApplicationController
       end
 
       atom.update!(status: AtomConstants::Status::PROCESSING)
-      Atoms::ProcessAssetContentJob.perform_later(atom.id)
+      Atoms::ProcessAssetContentJob.perform_later(atom.id, request_summary_locale)
     end
 
     broadcast_atom_event(
@@ -373,7 +373,7 @@ class V1::AtomsController < V1::ApplicationController
         recording_status: AtomConstants::RecordingStatus::PROCESSING,
         metadata: @atom.metadata.merge("server_stt_queued" => true)
       )
-      Atoms::ProcessAssetContentJob.perform_later(@atom.id)
+      Atoms::ProcessAssetContentJob.perform_later(@atom.id, request_summary_locale)
       return
     end
 
@@ -418,7 +418,7 @@ class V1::AtomsController < V1::ApplicationController
     note_content = [ content.title, content.description ].compact_blank.join("\n\n")
 
     atom.update!(
-      title: content.title.presence || atom.title,
+      title: parsed.title.presence || content.title.presence || atom.title,
       status: AtomConstants::Status::COMPLETED,
       note: note_content.presence,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
@@ -435,6 +435,7 @@ class V1::AtomsController < V1::ApplicationController
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
+      locale: request_summary_locale,
       request_metadata: { "atom_id" => atom.id, "flow" => "url_import" }
     )
 
@@ -443,6 +444,12 @@ class V1::AtomsController < V1::ApplicationController
     AiService::Client.text_from(result)
   rescue StandardError
     ""
+  end
+
+  def request_summary_locale
+    (request.headers["X-Locale"].presence ||
+      request.headers["Accept-Language"].presence ||
+      I18n.locale).to_s
   end
 
   def atom_params

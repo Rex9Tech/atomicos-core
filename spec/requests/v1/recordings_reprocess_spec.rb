@@ -39,7 +39,7 @@ RSpec.describe "Recording reprocess", type: :request do
     expect do
       post "/v1/recordings/#{recording.id}/reprocess", headers: headers
     end.to have_enqueued_job(Recordings::SummarizeAtomJob)
-      .with(recording.atom.id, "Hello team")
+      .with(recording.atom.id, "Hello team", anything)
 
     expect(response).to have_http_status(:ok)
     expect(response_data["recording"]).to be_present

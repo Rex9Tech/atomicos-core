@@ -29,7 +29,7 @@ class Category < ApplicationRecord
                  .gsub(/[^\p{L}\p{M}\p{N}]+/, "-")
                  .gsub(/\A-+|-+\z/, "")
     end
-    base = "molecule" if base.blank?
+    base = "neuron" if base.blank?
 
     candidate = base
     suffix = 1

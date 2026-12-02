@@ -6,6 +6,7 @@ module AiConstants
     SUMMARIZE        = "Summarize the following text concisely:".freeze
     SUMMARIZE_MARKDOWN = <<~PROMPT.freeze
       Summarize the following content into a concise, scannable markdown summary. Use a short bold heading, bullet points for key facts, and bold for important terms and numbers. Keep it tight.
+      Write the entire summary (heading and bullet points) in %{language}.
 
       Today's date is %{today}. If the conversation mentions when the NEXT meeting will happen — an explicit date, or a relative day such as "next Tuesday" or "tomorrow" — resolve it against today's date and append EXACTLY ONE final line in this exact format:
       Next meeting: YYYY-MM-DD HH:MM
