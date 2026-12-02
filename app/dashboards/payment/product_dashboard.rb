@@ -26,6 +26,9 @@ class Payment::ProductDashboard < Administrate::BaseDashboard
     discarder: Field::BelongsTo,
     name: Field::String,
     unit_amount: Field::Number,
+    mmk_amount: Field::Number,
+    credits: Field::Number,
+    available_on_myanmyanpay: Field::Boolean,
     stripe_product_id: Field::String,
     stripe_price_id: Field::String,
     google_play_product_id: Field::String,
@@ -51,6 +54,9 @@ class Payment::ProductDashboard < Administrate::BaseDashboard
     interval
     unit_amount
     currency
+    mmk_amount
+    credits
+    available_on_myanmyanpay
     active
   ].freeze
 
@@ -70,6 +76,9 @@ class Payment::ProductDashboard < Administrate::BaseDashboard
     discarder
     name
     unit_amount
+    mmk_amount
+    credits
+    available_on_myanmyanpay
     stripe_product_id
     stripe_price_id
     google_play_product_id
@@ -101,6 +110,9 @@ class Payment::ProductDashboard < Administrate::BaseDashboard
     discarder
     name
     unit_amount
+    mmk_amount
+    credits
+    available_on_myanmyanpay
     stripe_product_id
     stripe_price_id
     google_play_product_id

@@ -2,15 +2,38 @@
 
 # app/services/credits_service.rb
 #
-# The credit ledger for AtomicOS. Balances live on users.credits (fast reads);
-# every movement is recorded in credit_transactions (audit trail).
+# The credit ledger for AtomicOS. Balances live on users.credits (integer
+# Actual Credits for exact, drift-free arithmetic); every movement is recorded
+# in credit_transactions (audit trail).
 #
-# Atomic balance math: grants/spends go through conditional SQL updates inside
-# a transaction, so concurrent spends can never overdraw a balance.
+# Conversion & Pricing Model:
+# - 1,000 Actual Credits = $0.30 API Cost Allowance ($0.0003 / Actual Credit)
+# - 1 Customer Credit = 100 Actual Credits (1:100 display conversion)
+# - Standard 60-minute meeting (~600 Actual Credits = 6 Customer Credits):
+#     * Transcription (duration-based): ~240 Actual Credits (4 / min)
+#     * AI Summary (token-based):       ~80 Actual Credits
+#     * AI Chat (token-based, 10 Qs):   ~250 Actual Credits (~25 / Q)
+# - Customers are only charged for services they actually use.
 class CreditsService
   class InsufficientCredits < StandardError; end
 
+  ACTUAL_CREDITS_PER_CUSTOMER_CREDIT = 100
+  ACTUAL_CREDITS_PER_USD = 1_000.0 / 0.30 # 1,000 Actual Credits = $0.30 API allowance
+  TRANSCRIPTION_ACTUAL_CREDITS_PER_MINUTE = 4.0 # 240 Actual Credits per 60-min meeting
+  DEFAULT_SUMMARY_ACTUAL_CREDITS = 80
+  DEFAULT_CHAT_ACTUAL_CREDITS = 25
+
   class << self
+    # Convert internal Actual Credits -> Customer-facing Credits (1:100).
+    def to_customer_credits(actual_credits)
+      (actual_credits.to_i / ACTUAL_CREDITS_PER_CUSTOMER_CREDIT.to_f).round(2)
+    end
+
+    # Convert Customer-facing Credits -> internal Actual Credits (100:1).
+    def from_customer_credits(customer_credits)
+      (customer_credits.to_f * ACTUAL_CREDITS_PER_CUSTOMER_CREDIT).round
+    end
+
     # Free allowance granted to every new account (0 when promotion is disabled).
     def initial_free_credits
       setting = AppSetting.current
@@ -19,7 +42,7 @@ class CreditsService
       setting.free_credits_amount.to_i
     end
 
-    # Adds credits (signup grants, purchases, admin top-ups).
+    # Adds credits (signup grants, purchases, subscriptions, admin top-ups).
     def grant!(user:, amount:, source: nil, metadata: {})
       amount = amount.to_i
       raise ArgumentError, "grant amount must be positive" if amount <= 0
@@ -69,18 +92,123 @@ class CreditsService
       balance
     end
 
-    # Charges the configured meeting-summary cost for a recording/upload's AI
-    # summary (transcript + summary). Returns true when the charge went
-    # through, or when the cost is disabled (<= 0); false when the user
-    # cannot afford it — callers decide whether to fail or skip the summary.
-    def charge_meeting_summary(user:, metadata: {})
-      cost = AppConfig::AI_MEETING_SUMMARY_CREDIT_COST.to_i
-      return true if cost <= 0
+    # Deducts up to `amount` without failing post-completion flows (e.g. if a
+    # recording finished with slightly fewer remaining credits than exact usage).
+    def spend_up_to!(user:, amount:, source:, metadata: {})
+      amount = amount.to_i
+      return true if user.nil? || amount <= 0
 
-      spend!(user: user, amount: cost, source: "meeting_summary", metadata: metadata)
+      spend!(user: user, amount: amount, source: source, metadata: metadata)
       true
     rescue InsufficientCredits
+      user.reload
+      remaining = user.credits.to_i
+      return false if remaining <= 0
+
+      spend!(
+        user: user,
+        amount: remaining,
+        source: source,
+        metadata: metadata.merge("requested_credits" => amount, "capped_to_balance" => true)
+      )
+      true
+    rescue StandardError => e
+      Rails.logger.warn("[CreditsService] spend_up_to! skipped (#{source}): #{e.message}")
       false
+    end
+
+    # Duration-based transcription deduction: ~240 Actual Credits per 60 minutes (4/min).
+    def charge_transcription(user:, audio_seconds:, cost_usd: nil, metadata: {})
+      return true if user.nil? || audio_seconds.to_f <= 0
+
+      amount =
+        if cost_usd.to_f.positive?
+          actual_credits_from_usd(cost_usd)
+        else
+          [ (audio_seconds.to_f / 60.0 * TRANSCRIPTION_ACTUAL_CREDITS_PER_MINUTE).ceil, 1 ].max
+        end
+
+      spend_up_to!(
+        user: user,
+        amount: amount,
+        source: "transcription",
+        metadata: metadata.merge(
+          "audio_seconds" => audio_seconds.to_f.round(2),
+          "customer_credits" => to_customer_credits(amount)
+        )
+      )
+    end
+
+    # Token-based AI summary deduction (~80 Actual Credits for a standard 60-min meeting).
+    def charge_summary(user:, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
+      return true if user.nil?
+
+      amount = actual_credits_for_tokens(
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens,
+        cost_usd: cost_usd,
+        fallback_default: DEFAULT_SUMMARY_ACTUAL_CREDITS
+      )
+
+      spend_up_to!(
+        user: user,
+        amount: amount,
+        source: "meeting_summary",
+        metadata: metadata.merge(
+          "prompt_tokens" => prompt_tokens.to_i,
+          "completion_tokens" => completion_tokens.to_i,
+          "cost_usd" => cost_usd&.to_f,
+          "customer_credits" => to_customer_credits(amount)
+        ).compact
+      )
+    end
+
+    # Token-based AI chat deduction (~25 Actual Credits per Q&A; ~250 per 10 questions).
+    def charge_chat(user:, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
+      return true if user.nil?
+
+      amount = actual_credits_for_tokens(
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens,
+        cost_usd: cost_usd,
+        fallback_default: DEFAULT_CHAT_ACTUAL_CREDITS
+      )
+
+      spend_up_to!(
+        user: user,
+        amount: amount,
+        source: "chat",
+        metadata: metadata.merge(
+          "prompt_tokens" => prompt_tokens.to_i,
+          "completion_tokens" => completion_tokens.to_i,
+          "cost_usd" => cost_usd&.to_f,
+          "customer_credits" => to_customer_credits(amount)
+        ).compact
+      )
+    end
+
+    # Legacy pre-check helper: verifies the user has positive credits before
+    # running an AI summary (actual token deduction happens in Ai::RunService).
+    def charge_meeting_summary(user:, metadata: {})
+      return false if user.nil?
+
+      user.credits.to_i > 0
+    end
+
+    private
+
+    def actual_credits_from_usd(cost_usd)
+      [ (cost_usd.to_f * ACTUAL_CREDITS_PER_USD).ceil, 1 ].max
+    end
+
+    def actual_credits_for_tokens(prompt_tokens:, completion_tokens:, cost_usd:, fallback_default:)
+      return actual_credits_from_usd(cost_usd) if cost_usd.to_f.positive?
+
+      total = prompt_tokens.to_i + completion_tokens.to_i
+      return fallback_default if total <= 0
+
+      weighted = (prompt_tokens.to_i * 0.004) + (completion_tokens.to_i * 0.012)
+      [ weighted.ceil, 1 ].max
     end
   end
 end

@@ -180,7 +180,20 @@ module Payment
           )
         end
 
-        amount = final_amount.to_i.positive? ? final_amount.to_i : product.unit_amount.to_i
+        base_mmk_amount = product.mmk_price_amount
+        if base_mmk_amount <= 0
+          return { error: "MMK price is not configured for this package." }
+        end
+
+        amount =
+          if final_amount.to_i.positive? && product.currency.to_s == PaymentConstants::Currency::MMK
+            final_amount.to_i
+          elsif coupon.present?
+            apply_mmk_coupon_discount(base_mmk_amount, coupon)
+          else
+            base_mmk_amount
+          end
+
         order_ref = "AZ-#{SecureRandom.alphanumeric(8).upcase}"
 
         response = create_payment(
@@ -204,13 +217,13 @@ module Payment
           unit_amount: amount,
           amount_received: 0,
           amount_capturable: 0,
-          currency: product.currency,
+          currency: PaymentConstants::Currency::MMK,
           status: PaymentConstants::PurchaseStatus::PROCESSING,
           metadata: {
             "order_id" => order_ref,
             "qr" => qr,
             "coupon_code" => coupon&.code,
-            "original_amount" => product.unit_amount.to_i,
+            "original_amount" => base_mmk_amount,
             "requested_via" => "checkout"
           }.compact
         )
@@ -286,6 +299,18 @@ module Payment
       end
 
       private
+
+      def apply_mmk_coupon_discount(base_mmk_amount, coupon)
+        discount =
+          if coupon.coupon_type.to_s == "percentage"
+            (base_mmk_amount * coupon.amount.to_f / 100.0).round
+          elsif coupon.currency.to_s == PaymentConstants::Currency::MMK
+            coupon.amount.to_i
+          else
+            0
+          end
+        [ base_mmk_amount - discount, 0 ].max
+      end
 
       def status_of(payload)
         payload["status"].to_s.upcase

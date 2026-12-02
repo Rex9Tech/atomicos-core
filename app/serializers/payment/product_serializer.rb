@@ -1,11 +1,19 @@
 class Payment::ProductSerializer < ApplicationSerializer
-  attributes :id, :code, :name, :description, :unit_amount, :currency, :interval,
+  attributes :id, :code, :name, :description, :unit_amount, :mmk_amount, :currency, :interval,
              :stripe_product_id, :stripe_price_id, :google_play_product_id, :app_store_product_id,
              :available_on_myanmyanpay, :credits,
              :active, :created_at, :updated_at, :discarded_at, :undiscarded_at
 
   attribute :price do |product|
     product.display_price
+  end
+
+  attribute :mmk_price do |product|
+    product.display_mmk_price
+  end
+
+  attribute :customer_credits do |product|
+    CreditsService.to_customer_credits(product.credits)
   end
 
   attribute :period_label do |product|

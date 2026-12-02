@@ -137,14 +137,25 @@ module Ai
         metadata = run.request_metadata.to_h
         metadata["audio_seconds"] = audio_seconds.round(2) if audio_seconds.present?
 
+        cost = transcribe_cost(run, audio_seconds)
         run.update!(
           status: error.present? ? AiConstants::RunStatus::FAILED : AiConstants::RunStatus::COMPLETED,
           output_chars: transcript_chars.to_i,
           latency_ms: latency_ms,
           error: error,
-          cost_usd: transcribe_cost(run, audio_seconds),
+          cost_usd: cost,
           request_metadata: metadata
         )
+
+        if error.blank? && run.user.present? && audio_seconds.to_f.positive?
+          CreditsService.charge_transcription(
+            user: run.user,
+            audio_seconds: audio_seconds,
+            cost_usd: cost,
+            metadata: { "ai_run_id" => run.id }
+          )
+        end
+
         run
       rescue StandardError => e
         Rails.logger.warn("[AI-RUNS] transcribe finalize failed: #{e.message}")
@@ -181,6 +192,7 @@ module Ai
         choice = result.dig("choices", 0) || {}
         message_obj = choice["message"] || {}
         output = message_obj["content"].to_s
+        cost = cost_for(run, usage)
         run.update!(
           status: AiConstants::RunStatus::COMPLETED,
           output_chars: output.length,
@@ -189,8 +201,38 @@ module Ai
           total_tokens: usage["total_tokens"],
           latency_ms: latency_ms,
           error: nil,
-          cost_usd: cost_for(run, usage)
+          cost_usd: cost
         )
+
+        charge_completed_run_credits(run, usage, cost)
+      end
+
+      def charge_completed_run_credits(run, usage, cost)
+        return if run.user.nil?
+
+        prompt_tokens = usage["prompt_tokens"].to_i
+        completion_tokens = usage["completion_tokens"].to_i
+        meta = { "ai_run_id" => run.id, "feature" => run.feature }
+
+        if run.feature.to_s == AiConstants::RunFeature::SUMMARIZE.to_s
+          CreditsService.charge_summary(
+            user: run.user,
+            prompt_tokens: prompt_tokens,
+            completion_tokens: completion_tokens,
+            cost_usd: cost,
+            metadata: meta
+          )
+        else
+          CreditsService.charge_chat(
+            user: run.user,
+            prompt_tokens: prompt_tokens,
+            completion_tokens: completion_tokens,
+            cost_usd: cost,
+            metadata: meta
+          )
+        end
+      rescue StandardError => e
+        Rails.logger.warn("[AI-RUNS] credit deduction skipped for run #{run.id}: #{e.message}")
       end
 
       def fail_run!(run, error, latency_ms, result = nil)

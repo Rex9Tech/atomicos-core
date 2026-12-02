@@ -503,6 +503,11 @@ module Payment
         }
         attrs[:google_play_product_id] = attributes[:google_play_product_id] if attributes.key?(:google_play_product_id)
         attrs[:app_store_product_id] = attributes[:app_store_product_id] if attributes.key?(:app_store_product_id)
+        attrs[:mmk_amount] = attributes[:mmk_amount].presence&.to_i if attributes.key?(:mmk_amount)
+        attrs[:credits] = attributes[:credits].to_i if attributes.key?(:credits)
+        if attributes.key?(:available_on_myanmyanpay)
+          attrs[:available_on_myanmyanpay] = ActiveModel::Type::Boolean.new.cast(attributes[:available_on_myanmyanpay]) || false
+        end
         attrs[:code] = attributes[:code] if attributes[:code].present?
         attrs
       end
@@ -547,6 +552,11 @@ module Payment
         }
         attrs[:google_play_product_id] = attributes[:google_play_product_id] if attributes.key?(:google_play_product_id)
         attrs[:app_store_product_id] = attributes[:app_store_product_id] if attributes.key?(:app_store_product_id)
+        attrs[:mmk_amount] = attributes[:mmk_amount].presence&.to_i if attributes.key?(:mmk_amount)
+        attrs[:credits] = attributes[:credits].to_i if attributes.key?(:credits)
+        if attributes.key?(:available_on_myanmyanpay)
+          attrs[:available_on_myanmyanpay] = ActiveModel::Type::Boolean.new.cast(attributes[:available_on_myanmyanpay]) || false
+        end
         normalize_product_attributes(attrs)
       end
 
@@ -960,6 +970,12 @@ module Payment
             expires_at: period[:ends_at]
           )
 
+          grant_stripe_product_credits(
+            user: user,
+            product: product,
+            source: "subscription:#{subscription.id}:#{period[:starts_at].to_i}"
+          )
+
           if new_subscription
             NotificationService::Center.subscription_created(
               user,
@@ -1026,6 +1042,12 @@ module Payment
               user_id: user_id,
               product_id: product_id,
               expires_at: nil
+            )
+
+            grant_stripe_product_credits(
+              user: user,
+              product: product,
+              source: "purchase:#{purchase.id}"
             )
 
             if new_purchase
@@ -1119,6 +1141,21 @@ module Payment
           canceled_at: subscription.canceled_at || Time.current,
           ended_at: subscription.ended_at || Time.current
         )
+      end
+
+      def grant_stripe_product_credits(user:, product:, source:)
+        credits_to_grant = product&.credits.to_i
+        return unless user && credits_to_grant.positive?
+        return if CreditTransaction.exists?(user_id: user.id, kind: "grant", source: source)
+
+        CreditsService.grant!(
+          user: user,
+          amount: credits_to_grant,
+          source: source,
+          metadata: { "product_id" => product.id, "product_name" => product.name, "provider" => "stripe" }
+        )
+      rescue StandardError => e
+        Rails.logger.error("#{STRIPE_LOG_PREFIX} Credit grant failed for #{source}: #{e.message}")
       end
     end
   end

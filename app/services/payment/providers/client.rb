@@ -65,7 +65,9 @@ module Payment
         def create_product(attributes)
           if attributes[:unit_amount].to_i.zero?
             create_local_product(attributes.merge(unit_amount: 0, interval: nil))
-          elsif in_app_only_product?(attributes) || mmpay_product?(attributes)
+          elsif in_app_only_product?(attributes) ||
+                (!stripe_usable? && mmpay_product?(attributes)) ||
+                (mmpay_product?(attributes) && attributes[:currency].to_s == PaymentConstants::Currency::MMK)
             create_local_product(attributes)
           else
             stripe_provider.create_product(attributes)
@@ -147,6 +149,7 @@ module Payment
             name: attributes[:name],
             description: attributes[:description],
             unit_amount: attributes[:unit_amount].to_i,
+            mmk_amount: attributes[:mmk_amount].presence&.to_i,
             currency: attributes[:currency] || PaymentConstants::Currency::USD,
             interval: attributes[:interval],
             active: attributes.fetch(:active, true),
@@ -175,7 +178,7 @@ module Payment
           end
 
           allowed_attrs = attributes.slice(
-            :name, :description, :unit_amount, :currency, :interval, :active,
+            :name, :description, :unit_amount, :mmk_amount, :currency, :interval, :active,
             :google_play_product_id, :app_store_product_id, :available_on_myanmyanpay,
             :credits
           )

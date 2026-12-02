@@ -46,6 +46,7 @@ class Payment::Product < ApplicationRecord
   validates :code, presence: true, uniqueness: { case_sensitive: true }, format: { with: /\A[A-Za-z0-9]{10}\z/, message: "must be 10 alphanumeric characters" }
   validates :name, presence: true
   validates :unit_amount, numericality: { greater_than_or_equal_to: 0 }
+  validates :mmk_amount, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :credits, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :currency, presence: true
   validates :stripe_product_id, uniqueness: true, allow_nil: true
@@ -131,6 +132,23 @@ class Payment::Product < ApplicationRecord
     else
       format("%s %.2f", currency.upcase, unit_amount / 100.0)
     end
+  end
+
+  # Resolved MMK price for MyanMyanPay (MMQR) checkouts:
+  # prefers explicit mmk_amount on dual-currency USD+MMK packages,
+  # falling back to unit_amount for legacy MMK-only products.
+  def mmk_price_amount
+    return mmk_amount.to_i if mmk_amount.to_i.positive?
+    return unit_amount.to_i if currency.to_s == PaymentConstants::Currency::MMK
+
+    0
+  end
+
+  def display_mmk_price
+    amount = mmk_price_amount
+    return nil unless amount.positive?
+
+    "MMK #{ActiveSupport::NumberHelper.number_to_delimited(amount)}"
   end
 
   def interval_in_duration

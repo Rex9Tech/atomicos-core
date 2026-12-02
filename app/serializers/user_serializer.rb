@@ -8,6 +8,10 @@ class UserSerializer < ApplicationSerializer
     user.confirmed?
   end
 
+  attribute :customer_credits do |user|
+    CreditsService.to_customer_credits(user.credits)
+  end
+
   attribute :avatar_url do |user|
     user.get_avatar_url
   end
