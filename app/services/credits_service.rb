@@ -34,12 +34,15 @@ class CreditsService
       (customer_credits.to_f * ACTUAL_CREDITS_PER_CUSTOMER_CREDIT).round
     end
 
-    # Free allowance granted to every new account (0 when promotion is disabled).
+    # Free allowance granted to every new account, in ACTUAL credits.
+    # `AppSetting.free_credits_amount` is stored in CUSTOMER credits (the same
+    # number the landing page advertises) — convert ×100 here so a "100 free
+    # credits" promise grants 10,000 actual credits. 0 when the promo is off.
     def initial_free_credits
       setting = AppSetting.current
       return 0 unless setting.free_credits_enabled?
 
-      setting.free_credits_amount.to_i
+      from_customer_credits(setting.free_credits_amount.to_i)
     end
 
     # Adds credits (signup grants, purchases, subscriptions, admin top-ups).

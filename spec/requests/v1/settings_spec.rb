@@ -28,4 +28,10 @@ RSpec.describe "V1::Settings#public_settings", type: :request do
 
     expect(CreditsService.initial_free_credits).to eq(0)
   end
+
+  it "converts the customer-facing free amount to actual credits for signup grants" do
+    AppSetting.current.update!(free_credits_enabled: true, free_credits_amount: 100)
+
+    expect(CreditsService.initial_free_credits).to eq(10_000)
+  end
 end
