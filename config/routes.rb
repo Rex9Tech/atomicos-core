@@ -453,6 +453,7 @@ Rails.application.routes.draw do
         get :read_assets, path: "assets"
         post :create_asset, path: "assets"
         delete "assets/:asset_id", to: "atoms#destroy_asset"
+        get :speaker_suggestions, path: "speaker-suggestions"
       end
     end
 

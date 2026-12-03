@@ -1,6 +1,6 @@
 # app/controllers/v1/atoms_controller.rb
 class V1::AtomsController < V1::ApplicationController
-  before_action :set_atom, only: [ :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset ]
+  before_action :set_atom, only: [ :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset, :speaker_suggestions ]
 
   # GET /v1/atoms
   def index
@@ -252,6 +252,72 @@ class V1::AtomsController < V1::ApplicationController
       status_code: 200,
       message: atom_message(MessageService::Atom::ASSETS_FETCHED),
       data: { assets: @atom.assets.map { |a| AssetSerializer.new(a).serializable_hash[:data][:attributes] } }
+    )
+  end
+
+  # GET /v1/atoms/:id/speaker-suggestions
+  # Uses AI to extract real speaker names or clear roles directly from the
+  # atom's transcript (Burmese or English) and caches them on metadata.
+  def speaker_suggestions
+    cached = @atom.metadata["suggested_speakers"]
+    if cached.is_a?(Array) && params[:refresh] != "true"
+      render_json_response(
+        status_code: 200,
+        message: "OK",
+        data: { suggestions: cached }
+      )
+      return
+    end
+
+    transcript_text = Array(@atom.transcript_segments).filter_map do |seg|
+      seg.is_a?(Hash) ? (seg["text"] || seg["content"]).to_s.strip : seg.to_s.strip
+    end.reject(&:blank?).join("\n").truncate(6_000)
+
+    if transcript_text.blank?
+      render_json_response(status_code: 200, message: "OK", data: { suggestions: [] })
+      return
+    end
+
+    prompt = <<~PROMPT.strip
+      Read the following transcript and extract ONLY the real person names or clear speaker roles (e.g., Host, Commentator, Interviewer, Doctor, or actual names of people speaking or directly addressed) of the people speaking in this conversation.
+      Rules:
+      - Match the language of the transcript (Burmese or English).
+      - NEVER include generic labels like "Speaker 1", team names, leagues, companies, or random words.
+      - Return ONLY a valid JSON array of up to 5 short strings, e.g. ["John", "Sarah"] or ["Commentator"]. If no clear names or roles are present, return [].
+    PROMPT
+
+    result = AiService::Client.chat(
+      messages: [
+        { role: AiConstants::ChatRole::SYSTEM, content: prompt },
+        { role: AiConstants::ChatRole::USER, content: "Title: #{@atom.title}\n\nTranscript:\n#{transcript_text}" }
+      ],
+      temperature: 0.1,
+      max_tokens: 200
+    )
+
+    suggestions = []
+    if result[:error].blank?
+      raw = AiService::Client.text_from(result).to_s.strip
+      raw = raw.gsub(/\A```(?:json)?\s*|\s*```\z/, "")
+      parsed = begin
+        JSON.parse(raw)
+      rescue JSON::ParserError
+        []
+      end
+      if parsed.is_a?(Array)
+        suggestions = parsed
+                      .map { |s| s.to_s.strip }
+                      .reject { |s| s.length < 2 || s.length > 32 || s.match?(/\Aspeaker(\s*\d+)?\z/i) }
+                      .uniq { |s| s.downcase }
+                      .first(5)
+      end
+      @atom.update(metadata: (@atom.metadata || {}).merge("suggested_speakers" => suggestions))
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: "OK",
+      data: { suggestions: suggestions }
     )
   end
 
