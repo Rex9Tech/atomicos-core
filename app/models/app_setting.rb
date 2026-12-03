@@ -13,7 +13,8 @@ class AppSetting < ApplicationRecord
 
     first || create!(
       free_credits_enabled: true,
-      free_credits_amount: default_free_credits_amount
+      free_credits_amount: default_free_credits_amount,
+      myanmyanpay_enabled: true
     )
   rescue ActiveRecord::NoDatabaseError, ActiveRecord::StatementInvalid
     default_instance
@@ -26,7 +27,8 @@ class AppSetting < ApplicationRecord
   def self.default_instance
     new(
       free_credits_enabled: true,
-      free_credits_amount: default_free_credits_amount
+      free_credits_amount: default_free_credits_amount,
+      myanmyanpay_enabled: true
     )
   end
 
@@ -35,6 +37,7 @@ class AppSetting < ApplicationRecord
       free_credits_enabled: free_credits_enabled?,
       free_credits_amount: free_credits_enabled? ? free_credits_amount.to_i : 0,
       configured_free_credits_amount: free_credits_amount.to_i,
+      myanmyanpay_enabled: myanmyanpay_enabled?,
       ios_store_url: ios_store_url.to_s.strip.presence,
       android_store_url: android_store_url.to_s.strip.presence
     }
@@ -45,6 +48,7 @@ class AppSetting < ApplicationRecord
       id: id,
       free_credits_enabled: free_credits_enabled?,
       free_credits_amount: free_credits_amount.to_i,
+      myanmyanpay_enabled: myanmyanpay_enabled?,
       ios_store_url: ios_store_url.to_s.strip.presence,
       android_store_url: android_store_url.to_s.strip.presence,
       updated_at: updated_at

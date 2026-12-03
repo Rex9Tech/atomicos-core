@@ -105,6 +105,15 @@ class V1::Payment::PaymentsController < V1::ApplicationController
 
     # ===== MyanMyanPay (MMQR) checkout: create the QR payload to render =====
     if provider_name == PaymentConstants::Provider::MYANMYANPAY
+      unless AppSetting.current.myanmyanpay_enabled?
+        render_json_response(
+          status_code: 422,
+          message: payment_message(MessageService::Payment::CHECKOUT_CREATE_FAILED),
+          error: "MyanMyanPay is currently disabled."
+        )
+        return
+      end
+
       unless product.available_on_myanmyanpay?
         render_json_response(
           status_code: 422,
@@ -283,16 +292,17 @@ class V1::Payment::PaymentsController < V1::ApplicationController
     params.permit(:product_id, :success_url, :cancel_url, :coupon_code, :provider)
   end
 
-  # Flagged MMPay products default to the MMQR rail; an explicit `provider`
-  # param can override (e.g. a future multi-provider picker).
+  # Flagged MMPay products default to the MMQR rail when MyanMyanPay is
+  # enabled in AppSetting; an explicit `provider` param can override.
   def selected_checkout_provider(product)
     requested = payment_params[:provider].to_s.downcase.presence
+    mmpay_on = AppSetting.current.myanmyanpay_enabled?
 
     if requested == PaymentConstants::Provider::MYANMYANPAY
       PaymentConstants::Provider::MYANMYANPAY
     elsif requested == PaymentConstants::Provider::STRIPE
       PaymentConstants::Provider::STRIPE
-    elsif product.available_on_myanmyanpay?
+    elsif mmpay_on && product.available_on_myanmyanpay?
       PaymentConstants::Provider::MYANMYANPAY
     else
       PaymentConstants::Provider::STRIPE
