@@ -2,58 +2,89 @@
 
 # db/seeds/subscription_plans.rb
 #
-# Idempotent seed for AtomicOS monthly subscription packages.
+# Idempotent seed for AtomicOS packages (pay-as-you-go packs + subscriptions).
 # Run via: bundle exec rails runner db/seeds/subscription_plans.rb
 #
 # Conversion: 1 Customer Credit = 100 Actual Credits (1 Credit ≈ 10 Minutes)
-#   - Basic:    $15/mo | 150 Credits (15,000 Actual)  | ~1,500 Minutes (~25 Hours)
-#   - Pro:      $30/mo | 400 Credits (40,000 Actual)  | ~4,000 Minutes (~66.7 Hours)
-#   - Business: $60/mo | 1,000 Credits (100,000 Actual) | ~10,000 Minutes (~166.7 Hours)
+#   - 60 mins:   $0.20  | 6 Credits (600 Actual)     | 60 Minutes (1 hr)
+#   - 300 mins:  $1.00  | 30 Credits (3,000 Actual)  | 300 Minutes (5 hrs)
+#   - 6000 mins: $20.00 | 600 Credits (60,000 Actual) | 6,000 Minutes (100 hrs)
+#   - Month:     $25/mo | 480 Credits (48,000 Actual) | 4,800 Minutes (80 hrs)
+#   - Year:      $20/yr | 480 Credits (48,000 Actual) | 4,800 Minutes (80 hrs)
 #
 # Admin can edit USD (unit_amount, in cents) and MMK (mmk_amount, in MMK)
 # on each package in Core Admin (/admin/payment/products) or Web Admin.
+# MMK conversions below follow the PM rate: 1 USD = 5,000 MMK (editable).
 
 SUBSCRIPTION_PLANS = [
   {
-    code: "ATMBASIC01",
-    name: "Basic",
-    description: "150 Credits/month (~1,500 minutes / ~25 hours of meetings). Pay only for the transcription, AI summaries, and AI chat you use.",
-    unit_amount: 1500, # $15.00 USD (Stripe)
-    mmk_amount: 65_000, # Editable in Core Admin (MMQR)
+    code: "ATM060MIN1",
+    name: "60 mins",
+    description: nil,
+    unit_amount: 20, # $0.20 USD
+    mmk_amount: 1_000,
     currency: PaymentConstants::Currency::USD,
-    interval: PaymentConstants::BillingInterval::MONTH,
-    credits: CreditsService.from_customer_credits(150), # 15,000 Actual Credits
+    interval: nil,
+    credits: CreditsService.from_customer_credits(6), # 600 Actual Credits
     available_on_myanmyanpay: true,
     active: true
   },
   {
-    code: "ATMPRO0001",
-    name: "Pro",
-    description: "400 Credits/month (~4,000 minutes / ~66.7 hours of meetings). Ideal for daily meetings, summaries, and cross-meeting AI chat.",
-    unit_amount: 3000, # $30.00 USD (Stripe)
-    mmk_amount: 130_000, # Editable in Core Admin (MMQR)
+    code: "ATM300MIN1",
+    name: "300 mins",
+    description: nil,
+    unit_amount: 100, # $1.00 USD
+    mmk_amount: 5_000,
     currency: PaymentConstants::Currency::USD,
-    interval: PaymentConstants::BillingInterval::MONTH,
-    credits: CreditsService.from_customer_credits(400), # 40,000 Actual Credits
+    interval: nil,
+    credits: CreditsService.from_customer_credits(30), # 3,000 Actual Credits
     available_on_myanmyanpay: true,
     active: true
   },
   {
-    code: "ATMBUSIN01",
-    name: "Business",
-    description: "1,000 Credits/month (~10,000 minutes / ~166.7 hours of meetings). Built for heavy meeting schedules and power users.",
-    unit_amount: 6000, # $60.00 USD (Stripe)
-    mmk_amount: 260_000, # Editable in Core Admin (MMQR)
+    code: "ATM6KMIN01",
+    name: "6000 mins",
+    description: nil,
+    unit_amount: 2000, # $20.00 USD
+    mmk_amount: 100_000,
+    currency: PaymentConstants::Currency::USD,
+    interval: nil,
+    credits: CreditsService.from_customer_credits(600), # 60,000 Actual Credits
+    available_on_myanmyanpay: true,
+    active: true
+  },
+  {
+    code: "ATMMONTH01",
+    name: "Month",
+    description: "4800 mins (80 hrs)",
+    unit_amount: 2500, # $25.00 USD
+    mmk_amount: 125_000,
     currency: PaymentConstants::Currency::USD,
     interval: PaymentConstants::BillingInterval::MONTH,
-    credits: CreditsService.from_customer_credits(1000), # 100,000 Actual Credits
+    credits: CreditsService.from_customer_credits(480), # 48,000 Actual Credits
+    available_on_myanmyanpay: true,
+    active: true
+  },
+  {
+    code: "ATMYEAR001",
+    name: "Year",
+    description: "4800 mins (80 hrs)",
+    unit_amount: 2000, # $20.00 USD
+    mmk_amount: 100_000,
+    currency: PaymentConstants::Currency::USD,
+    interval: PaymentConstants::BillingInterval::YEAR,
+    credits: CreditsService.from_customer_credits(480), # 48,000 Actual Credits
     available_on_myanmyanpay: true,
     active: true
   }
 ].freeze
 
+# Retires the previous lineup (Basic / Pro / Business) on existing installs.
+RETIRED_PLAN_CODES = %w[ATMBASIC01 ATMPRO0001 ATMBUSIN01].freeze
+
 SUBSCRIPTION_PLANS.each do |attrs|
-  existing = Payment::Product.find_by(code: attrs[:code])
+  existing = Payment::Product.find_by(code: attrs[:code]) ||
+             Payment::Product.find_by(name: attrs[:name])
   if existing
     existing.update!(attrs.except(:code))
     puts "[Seed] Updated plan: #{existing.name} (#{existing.display_price} / #{existing.display_mmk_price}, #{CreditsService.to_customer_credits(existing.credits)} credits)"
@@ -66,4 +97,9 @@ SUBSCRIPTION_PLANS.each do |attrs|
       puts "[Seed] Created plan: #{product.name} (#{product.display_price} / #{product.display_mmk_price}, #{CreditsService.to_customer_credits(product.credits)} credits)"
     end
   end
+end
+
+Payment::Product.where(code: RETIRED_PLAN_CODES, active: true).each do |product|
+  product.update!(active: false)
+  puts "[Seed] Retired plan: #{product.name} (#{product.code})"
 end
