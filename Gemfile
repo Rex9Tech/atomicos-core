@@ -55,7 +55,6 @@ gem "ruby-vips", "~> 2.3"
 
 gem "administrate", "~> 1.0"
 gem "sprockets-rails", "~> 3.5"
-gem "sassc-rails", "~> 2.1"
 gem "csv", "~> 3.3"
 
 gem "rails_pulse", "~> 0.4.2"
