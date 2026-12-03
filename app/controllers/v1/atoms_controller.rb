@@ -455,7 +455,7 @@ class V1::AtomsController < V1::ApplicationController
   def atom_params
     params.require(:atom).permit(
       :title, :source, :status, :duration_secs, :participants_count, :note, :recording_status, :category_id, :meeting_at,
-      summary_blocks: [], transcript_segments: [], metadata: {}
+      summary_blocks: [], transcript_segments: [ :speaker, :text, :start, :end ], metadata: {}
     )
   end
 

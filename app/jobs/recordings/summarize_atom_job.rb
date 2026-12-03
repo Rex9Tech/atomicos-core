@@ -72,6 +72,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
     broadcast_atom_updated(atom)
+    notify_completed(atom)
   end
 
   private
@@ -85,5 +86,25 @@ class Recordings::SummarizeAtomJob < ApplicationJob
         atom_id: atom.id
       }
     )
+  end
+
+  def notify_completed(atom)
+    title = atom.title.presence || "Your atom"
+    NotificationService::Center.notify(
+      user_id: atom.user_id,
+      title: "Atom ready",
+      message: "\"#{title}\" has finished processing.",
+      push_title: "Atom ready",
+      push_body: "\"#{title}\" has finished processing.",
+      link: "/atoms/#{atom.id}",
+      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      data: {
+        type: NotificationConstants::NotificationType::ATOM_UPDATED,
+        atom_id: atom.id
+      },
+      send_push: true
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[SUMMARIZE-ATOM] completed push failed for atom #{atom.id}: #{e.message}")
   end
 end

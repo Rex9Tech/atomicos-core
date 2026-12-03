@@ -51,6 +51,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     atom.update!(completion)
 
     broadcast(atom)
+    notify_completed(atom)
 
     # The transcript above is unlabelled; upgrade it with speaker turns from
     # the same audio now that it is stored server-side.
@@ -94,5 +95,25 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
         atom_id: atom.id
       }
     )
+  end
+
+  def notify_completed(atom)
+    title = atom.title.presence || "Your atom"
+    NotificationService::Center.notify(
+      user_id: atom.user_id,
+      title: "Atom ready",
+      message: "\"#{title}\" has finished processing.",
+      push_title: "Atom ready",
+      push_body: "\"#{title}\" has finished processing.",
+      link: "/atoms/#{atom.id}",
+      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      data: {
+        type: NotificationConstants::NotificationType::ATOM_UPDATED,
+        atom_id: atom.id
+      },
+      send_push: true
+    )
+  rescue StandardError => e
+    Rails.logger.warn("#{LOG_PREFIX} completed push failed for atom #{atom.id}: #{e.message}")
   end
 end
