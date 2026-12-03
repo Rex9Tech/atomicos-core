@@ -13,8 +13,62 @@ module SpeechService
 
       # TTS stays on Azure regardless of the STT provider switch — Gemini
       # transcription voices and Azure's neural voices are not interchangeable.
+      # Strip Markdown formatting so voices never read out "hashtag", "asterisk",
+      # backticks, or raw URLs.
       def text_to_speech(text:, voice_name: nil)
-        azure_provider.text_to_speech(text: text, voice_name: voice_name)
+        clean_text = sanitize_for_speech(text)
+        azure_provider.text_to_speech(text: clean_text, voice_name: voice_name)
+      end
+
+      # Converts Markdown-formatted AI responses into clean, natural spoken text.
+      def sanitize_for_speech(raw)
+        s = raw.to_s.dup
+        return "" if s.strip.empty?
+
+        # Normalize line endings
+        s.gsub!(/\r\n?/, "\n")
+        # Remove fenced code block delimiters while keeping inner code readable
+        s.gsub!(/```[a-zA-Z0-9_-]*\n?/, "")
+        s.gsub!(/```/, "")
+        # Images: ![alt](url) -> alt
+        s.gsub!(/!\[([^\]]*)\]\([^)]*\)/, '\1')
+        # Links: [label](url) -> label
+        s.gsub!(/\[([^\]]+)\]\([^)]*\)/, '\1')
+        # Bare URLs
+        s.gsub!(%r{https?://\S+}, "")
+        # Inline code: `code` -> code
+        s.gsub!(/`([^`]+)`/, '\1')
+        # Horizontal rules
+        s.gsub!(/^\s*(?:[-*_]\s*){3,}$/, "")
+        # Table separator rows like | --- | --- |
+        s.gsub!(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/, "")
+        # Table pipes -> comma pauses
+        s.gsub!(/^\s*\|/, "")
+        s.gsub!(/\|\s*$/, "")
+        s.gsub!(/\s*\|\s*/, ", ")
+        # ATX headings: ### Title -> Title.
+        s.gsub!(/^\s{0,3}\#{1,6}\s+(.+?)\s*\#*\s*$/) do
+          heading = Regexp.last_match(1).strip
+          heading.end_with?(".", "!", "?", "။") ? heading : "#{heading}."
+        end
+        # Blockquote markers
+        s.gsub!(/^\s*>\s?/, "")
+        # Task checkboxes & list bullets (- [ ] / - [x] / - / * / • / 1.)
+        s.gsub!(/^\s*[-*•]\s*\[[ xX]\]\s*/, "")
+        s.gsub!(/^\s*[-*•]\s+/, "")
+        s.gsub!(/^\s*\d+\.\s+/, "")
+        # Bold / italic / strikethrough markers
+        s.gsub!(/\*\*(.+?)\*\*/m, '\1')
+        s.gsub!(/__(.+?)__/m, '\1')
+        s.gsub!(/~~(.+?)~~/m, '\1')
+        s.gsub!(/(?<!\w)\*([^*\n]+)\*(?!\w)/, '\1')
+        s.gsub!(/(?<!\w)_([^_\n]+)_(?!\w)/, '\1')
+        # Stray remaining formatting symbols
+        s.gsub!(/[*_`~#]/, "")
+        # Collapse extra blank lines & spaces cleanly
+        s.gsub!(/\n{3,}/, "\n\n")
+        s.gsub!(/[ \t]{2,}/, " ")
+        s.strip
       end
 
       def start_live_stt(language: nil, on_event:, socket: nil)
