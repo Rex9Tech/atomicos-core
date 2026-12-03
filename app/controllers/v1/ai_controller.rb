@@ -176,7 +176,7 @@ class V1::AiController < V1::ApplicationController
 
   # POST /ai/summarize
   def create_summarize
-    text = params[:text]
+    text = resolve_ai_text
 
     if text.blank?
       render_json_response(
@@ -208,10 +208,19 @@ class V1::AiController < V1::ApplicationController
       response_text = AiService::Client.text_from(result).presence ||
                       ai_message(MessageService::Ai::NO_RESPONSE)
 
+      persisted = persist_action_to_room(
+        command_label: "Summary",
+        content: response_text
+      )
+
       render_json_response(
         status_code: 200,
         message: ai_message(MessageService::Ai::SUMMARY_GENERATED),
-        data: { summary: response_text }
+        data: {
+          summary: response_text,
+          markdown: response_text,
+          **persisted
+        }
       )
     end
   end
@@ -325,10 +334,21 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
+      decisions = result[:data]["decisions"] || []
+      markdown = format_decisions_markdown(decisions)
+      persisted = persist_action_to_room(
+        command_label: "Decisions",
+        content: markdown
+      )
+
       render_json_response(
         status_code: 200,
         message: ai_message(MessageService::Ai::DECISIONS_GENERATED),
-        data: { decisions: result[:data]["decisions"] || [] }
+        data: {
+          decisions: decisions,
+          markdown: markdown,
+          **persisted
+        }
       )
     end
   end
@@ -346,10 +366,21 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
+      tasks = result[:data]["tasks"] || []
+      markdown = format_tasks_markdown(tasks)
+      persisted = persist_action_to_room(
+        command_label: "Generate tasks",
+        content: markdown
+      )
+
       render_json_response(
         status_code: 200,
         message: ai_message(MessageService::Ai::TASKS_GENERATED),
-        data: { tasks: result[:data]["tasks"] || [] }
+        data: {
+          tasks: tasks,
+          markdown: markdown,
+          **persisted
+        }
       )
     end
   end
@@ -367,10 +398,21 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
+      report = result[:data] || {}
+      markdown = format_report_markdown(report)
+      persisted = persist_action_to_room(
+        command_label: "Report",
+        content: markdown
+      )
+
       render_json_response(
         status_code: 200,
         message: ai_message(MessageService::Ai::REPORT_GENERATED),
-        data: { report: result[:data] }
+        data: {
+          report: report,
+          markdown: markdown,
+          **persisted
+        }
       )
     end
   end
@@ -385,18 +427,72 @@ class V1::AiController < V1::ApplicationController
     MessageService::Ai.t(key, **options)
   end
 
-  # Resolve the input text for the structured endpoints: an explicit `text`,
-  # else the note + summary/transcript of an atom referenced by `atom_id`.
+  # Resolve the input text for AI command endpoints:
+  # 1. Whole Neuron (category) context when `category_id` is passed OR the
+  #    active `room_id` belongs to a Neuron — includes all kept atoms inside
+  #    that Neuron plus any explicit conversation `text`.
+  # 2. Single Atom context when `atom_id` is passed (+ optional `text`).
+  # 3. Plain `params[:text]` fallback.
   def resolve_ai_text
-    text = params[:text]
-    return text if text.present?
+    explicit_text = params[:text].to_s.strip
+
+    category = resolve_ai_category
+    if category.present?
+      neuron_context = build_category_context(category)
+      parts = [ neuron_context ]
+      parts << "Current conversation focus:\n#{explicit_text}" if explicit_text.present?
+      return parts.compact.reject(&:blank?).join("\n\n").presence
+    end
 
     atom_id = params[:atom_id]
-    return nil if atom_id.blank?
+    if atom_id.present?
+      atom = current_user.atoms.includes(:assets).find_by(id: atom_id)
+      if atom.present?
+        atom_context = build_atom_context(atom)
+        parts = [ atom_context ]
+        parts << "Current conversation focus:\n#{explicit_text}" if explicit_text.present?
+        return parts.compact.reject(&:blank?).join("\n\n").presence
+      end
+    end
 
-    atom = current_user.atoms.find_by(id: atom_id)
-    return nil if atom.blank?
+    explicit_text.presence
+  end
 
+  def resolve_ai_category
+    if params[:category_id].present?
+      cat = current_user.categories.find_by(id: params[:category_id])
+      return cat if cat.present?
+    end
+
+    if params[:room_id].present?
+      room = current_user.rooms.includes(:category).find_by(id: params[:room_id])
+      return room.category if room&.category.present?
+    end
+
+    nil
+  end
+
+  def build_category_context(category)
+    atoms = category.atoms.kept.includes(:assets).order(created_at: :desc).limit(30)
+    return nil if atoms.empty?
+
+    sections = [ "Neuron: #{category.name} (#{atoms.size} atoms)" ]
+    char_budget = 24_000
+    used = sections.first.length
+
+    atoms.each_with_index do |atom, idx|
+      chunk = "## Atom #{idx + 1}: #{atom.title}\n#{build_atom_context(atom)}"
+      next if chunk.blank?
+      break if used + chunk.length > char_budget && sections.size > 1
+
+      sections << chunk
+      used += chunk.length
+    end
+
+    sections.join("\n\n")
+  end
+
+  def build_atom_context(atom)
     parts = [ atom.note ]
     Array(atom.summary_blocks).each do |b|
       parts << (b.is_a?(Hash) ? (b["text"] || b["content"] || b["title"]) : b)
@@ -404,13 +500,11 @@ class V1::AiController < V1::ApplicationController
     Array(atom.transcript_segments).each do |s|
       parts << (s.is_a?(Hash) ? (s["text"] || s["content"]) : s)
     end
-    # Attached documents (PDF/DOCX/text) carry their extracted text so the
-    # structured AI endpoints can answer from uploaded files too.
     Array(atom.assets).each do |asset|
-      text = asset.try(:extracted_text)
-      parts << text if text.present?
+      extracted = asset.try(:extracted_text)
+      parts << extracted if extracted.present?
     end
-    parts.compact.map(&:to_s).reject(&:blank?).join("\n\n").presence
+    parts.compact.map(&:to_s).reject(&:blank?).join("\n\n")
   end
 
   def run_structured_prompt(prompt, text)
@@ -457,5 +551,75 @@ class V1::AiController < V1::ApplicationController
       message: ai_message(MessageService::Ai::ROOM_BUSY),
       error: ai_message(MessageService::Ai::ROOM_BUSY)
     )
+  end
+
+  # Persists a structured/command AI action as a real user + assistant turn
+  # inside the active chat room so it appears in chat history on reopen.
+  def persist_action_to_room(command_label:, content:)
+    return {} if params[:room_id].blank? || content.to_s.strip.blank?
+
+    room = current_user.rooms.find_by(id: params[:room_id])
+    return {} if room.blank?
+
+    label = params[:action_label].to_s.strip.presence || command_label
+    user_msg = room.messages.create!(
+      role: AiConstants::ChatRole::USER,
+      content: label,
+      metadata: { "status" => AiConstants::ChatStatus::COMPLETED }
+    )
+    assistant_msg = room.messages.create!(
+      role: AiConstants::ChatRole::ASSISTANT,
+      content: content.to_s.strip,
+      metadata: { "status" => AiConstants::ChatStatus::COMPLETED }
+    )
+    room.touch
+    {
+      user_message_id: user_msg.id,
+      assistant_message_id: assistant_msg.id
+    }
+  rescue StandardError => e
+    Rails.logger.warn("[AI-ACTION] failed to persist action to room #{params[:room_id]}: #{e.message}")
+    {}
+  end
+
+  def format_decisions_markdown(decisions)
+    items = Array(decisions).filter_map do |d|
+      next unless d.is_a?(Hash)
+      title = d["title"].to_s.strip
+      detail = d["detail"].to_s.strip
+      next if title.blank? && detail.blank?
+      detail.present? ? "- **#{title}**: #{detail}" : "- **#{title}**"
+    end
+    items.empty? ? "No decisions identified." : "### Decisions\n\n#{items.join("\n")}"
+  end
+
+  def format_tasks_markdown(tasks)
+    items = Array(tasks).filter_map do |t|
+      next unless t.is_a?(Hash)
+      title = t["title"].to_s.strip
+      next if title.blank?
+      "- [ ] #{title}"
+    end
+    items.empty? ? "No tasks identified." : "### Tasks\n\n#{items.join("\n")}"
+  end
+
+  def format_report_markdown(report)
+    return "No report generated." unless report.is_a?(Hash)
+
+    sections = []
+    summary = report["summary"].to_s.strip
+    sections << summary if summary.present?
+
+    {
+      "Key Points" => report["key_points"],
+      "Action Items" => report["action_items"],
+      "Risks" => report["risks"]
+    }.each do |heading, list|
+      entries = Array(list).map(&:to_s).map(&:strip).reject(&:blank?)
+      next if entries.empty?
+      sections << "### #{heading}\n#{entries.map { |e| "- #{e}" }.join("\n")}"
+    end
+
+    sections.empty? ? "No report generated." : sections.join("\n\n")
   end
 end
