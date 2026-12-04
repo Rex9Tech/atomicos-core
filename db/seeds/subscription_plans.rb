@@ -17,7 +17,7 @@ SUBSCRIPTION_PLANS = [
   {
     code: "ATMMONTH01",
     name: "Month",
-    description: "4800 mins (80 hrs)",
+    description: "480 Credits · 4,800 mins (80 hrs) per month",
     unit_amount: 2500, # $25.00 USD
     mmk_amount: 125_000,
     currency: PaymentConstants::Currency::USD,
@@ -29,7 +29,7 @@ SUBSCRIPTION_PLANS = [
   {
     code: "ATMYEAR001",
     name: "Year",
-    description: "4800 mins (80 hrs) per month, billed yearly",
+    description: "5,760 Credits (480/mo) · 57,600 mins (960 hrs) per year",
     unit_amount: 24000, # $240.00 USD ($20/mo equivalent)
     mmk_amount: 1_200_000,
     currency: PaymentConstants::Currency::USD,
