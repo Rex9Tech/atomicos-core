@@ -7,6 +7,8 @@ class AppSettingDashboard < Administrate::BaseDashboard
     id: Field::String,
     free_credits_enabled: Field::Boolean,
     free_credits_amount: Field::Number,
+    feedback_reward_enabled: Field::Boolean,
+    feedback_reward_credits: Field::Number,
     myanmyanpay_enabled: Field::Boolean,
     ios_store_url: Field::String,
     android_store_url: Field::String,
@@ -17,9 +19,9 @@ class AppSettingDashboard < Administrate::BaseDashboard
   COLLECTION_ATTRIBUTES = %i[
     free_credits_enabled
     free_credits_amount
+    feedback_reward_enabled
+    feedback_reward_credits
     myanmyanpay_enabled
-    ios_store_url
-    android_store_url
     updated_at
   ].freeze
 
@@ -27,6 +29,8 @@ class AppSettingDashboard < Administrate::BaseDashboard
     id
     free_credits_enabled
     free_credits_amount
+    feedback_reward_enabled
+    feedback_reward_credits
     myanmyanpay_enabled
     ios_store_url
     android_store_url
@@ -37,6 +41,8 @@ class AppSettingDashboard < Administrate::BaseDashboard
   FORM_ATTRIBUTES = %i[
     free_credits_enabled
     free_credits_amount
+    feedback_reward_enabled
+    feedback_reward_credits
     myanmyanpay_enabled
     ios_store_url
     android_store_url

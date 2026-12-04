@@ -84,6 +84,8 @@ class V1::Admin::Payment::CreditsController < V1::ApplicationController
     params.permit(
       :free_credits_enabled,
       :free_credits_amount,
+      :feedback_reward_enabled,
+      :feedback_reward_credits,
       :myanmyanpay_enabled,
       :ios_store_url,
       :android_store_url

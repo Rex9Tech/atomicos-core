@@ -73,9 +73,21 @@ class FeedbackService
       end
     end
 
+    FEEDBACK_REWARD_SOURCE = "feedback_reward".freeze
+
     def create(params, user: nil, platform: "web")
+      create_with_reward(params, user: user, platform: platform)[:feedback]
+    end
+
+    def create_with_reward(params, user: nil, platform: "web")
       content = params[:content].to_s.strip
       rating = params[:rating].presence&.to_i
+      submitted_email = params[:email].to_s.strip.presence
+
+      resolved_user = user
+      if resolved_user.nil? && submitted_email.present?
+        resolved_user = User.find_by("LOWER(email) = ?", submitted_email.downcase)
+      end
 
       category = params[:category].presence || infer_category(content)
       priority = params[:priority].presence || infer_priority(content, rating)
@@ -84,9 +96,10 @@ class FeedbackService
       matched_version = Client::Version.lookup_by_number(raw_version) if raw_version
       meta = (params[:metadata] || {}).to_h
       meta["app_version"] = raw_version if raw_version.present? && matched_version.nil?
+      meta["submitted_email"] = submitted_email if submitted_email.present?
 
       feedback = Feedback.new(
-        user: user,
+        user: resolved_user,
         content: content,
         rating: rating,
         category: category,
@@ -102,7 +115,39 @@ class FeedbackService
       )
 
       feedback.save!
-      feedback
+      reward = grant_feedback_reward(feedback)
+      { feedback: feedback, reward: reward }
+    end
+
+    def grant_feedback_reward(feedback)
+      user = feedback.user
+      return { granted: false, credits: 0, already_claimed: false } if user.nil?
+
+      setting = AppSetting.current
+      reward_credits = setting.feedback_reward_credits.to_i
+      unless setting.feedback_reward_enabled? && reward_credits.positive?
+        return { granted: false, credits: 0, already_claimed: false }
+      end
+
+      if CreditTransaction.exists?(user_id: user.id, kind: "grant", source: FEEDBACK_REWARD_SOURCE)
+        return { granted: false, credits: 0, already_claimed: true }
+      end
+
+      actual_amount = CreditsService.from_customer_credits(reward_credits)
+      CreditsService.grant!(
+        user: user,
+        amount: actual_amount,
+        source: FEEDBACK_REWARD_SOURCE,
+        metadata: {
+          "feedback_id" => feedback.id,
+          "customer_credits" => reward_credits
+        }
+      )
+
+      { granted: true, credits: reward_credits, already_claimed: false }
+    rescue StandardError => e
+      Rails.logger.error("#{LOG_PREFIX} Failed to grant feedback reward for user=#{user&.id}: #{e.class}: #{e.message}")
+      { granted: false, credits: 0, already_claimed: false }
     end
 
     private
