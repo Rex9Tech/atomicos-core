@@ -6,16 +6,24 @@ module Ai
   module Providers
     class Client
       class << self
-        def chat(**kwargs)
-          provider_name = kwargs.delete(:provider)
+        def chat(provider:, **kwargs)
           kwargs[:messages] = Ai::ToonService.prepare_messages_for_llm(kwargs[:messages]) if kwargs[:messages].present?
-          provider(provider_name).chat(**kwargs)
+          provider(provider).chat(**kwargs)
         end
 
-        def stream_chat(**kwargs, &block)
-          provider_name = kwargs.delete(:provider)
+        def stream_chat(provider:, **kwargs, &block)
           kwargs[:messages] = Ai::ToonService.prepare_messages_for_llm(kwargs[:messages]) if kwargs[:messages].present?
-          provider(provider_name).stream_chat(**kwargs, &block)
+          provider(provider).stream_chat(**kwargs, &block)
+        end
+
+        def text_from(result)
+          return "" unless result.is_a?(Hash)
+          return "" if result[:error].present?
+
+          payload = result.dig(AiConstants::ResponseKeys::CHOICES, 0, AiConstants::ResponseKeys::MESSAGE) || {}
+          payload[AiConstants::ResponseKeys::CONTENT].to_s.strip.presence ||
+            payload[AiConstants::ResponseKeys::REASONING_CONTENT].to_s.strip.presence ||
+            ""
         end
 
         def for_provider(name)
@@ -23,22 +31,18 @@ module Ai
         end
 
         def reset_providers!
-          @gemini = nil
-          @deepseek = nil
-          @open_router = nil
+          @providers = {}
         end
 
         private
 
-        def provider(name = nil)
-          case name.to_s.downcase
-          when AiConstants::Provider::GEMINI
-            @gemini ||= Gemini.new
-          when AiConstants::Provider::OPENROUTER
-            @open_router ||= OpenRouter.new
-          else
-            @deepseek ||= DeepSeek.new
-          end
+        def provider(name)
+          key = name.to_s.downcase
+          klass = AiConstants::Provider::CONFIG.dig(key, :client)
+          raise ArgumentError, "Unsupported AI provider: #{name.inspect}" unless klass
+
+          @providers ||= {}
+          @providers[key] ||= klass.new
         end
       end
     end

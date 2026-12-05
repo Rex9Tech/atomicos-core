@@ -286,7 +286,8 @@ class V1::AtomsController < V1::ApplicationController
       - Return ONLY a valid JSON array of up to 5 short strings, e.g. ["John", "Sarah"] or ["Commentator"]. If no clear names or roles are present, return [].
     PROMPT
 
-    result = AiService::Client.chat(
+    result = Ai::Providers::Client.chat(
+      provider: AiConstants::Provider::DEFAULT,
       messages: [
         { role: AiConstants::ChatRole::SYSTEM, content: prompt },
         { role: AiConstants::ChatRole::USER, content: "Title: #{@atom.title}\n\nTranscript:\n#{transcript_text}" }
@@ -297,7 +298,7 @@ class V1::AtomsController < V1::ApplicationController
 
     suggestions = []
     if result[:error].blank?
-      raw = AiService::Client.text_from(result).to_s.strip
+      raw = Ai::Providers::Client.text_from(result).to_s.strip
       raw = raw.gsub(/\A```(?:json)?\s*|\s*```\z/, "")
       parsed = begin
         JSON.parse(raw)
@@ -496,18 +497,18 @@ class V1::AtomsController < V1::ApplicationController
   end
 
   # Runs through Ai::RunService so each summary is recorded in ai_runs
-  # (tokens + OpenRouter-priced cost).
+  # (tokens + Ai::CostCalculator cost).
   def summarize_text(atom, text)
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
       locale: request_summary_locale,
-      request_metadata: { "atom_id" => atom.id, "flow" => "url_import" }
+      metadata: { atom_id: atom.id, flow: "url_import" }
     )
 
     return "" if result[:error].present?
 
-    AiService::Client.text_from(result)
+    Ai::Providers::Client.text_from(result)
   rescue StandardError
     ""
   end

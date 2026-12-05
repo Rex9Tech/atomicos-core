@@ -61,6 +61,11 @@ production:
     command: "Ai::Run.where('created_at < ?', 90.days.ago).delete_all"
     schedule: at 4am every Sunday
 
+  # Renew expiring Google Calendar push watch channels (7-day Google TTL)
+  renew_google_calendar_watches:
+    class: Calendar::RenewWatchesJob
+    schedule: every day at 3am
+
   # Example: Send weekly reports
   # weekly_report:
   #   class: WeeklyReportJob
@@ -112,6 +117,10 @@ development:
   clear_old_ai_runs:
     command: "Ai::Run.where('created_at < ?', 90.days.ago).delete_all"
     schedule: at 4am every Sunday
+
+  renew_google_calendar_watches:
+    class: Calendar::RenewWatchesJob
+    schedule: every day at 3am
 
 test:
   # No recurring jobs in test

@@ -29,13 +29,20 @@
    - Always provide explicit, clean copy-paste snippets for developers to apply to their local gitignored files manually.
    - Do NOT run out-of-band scripts or commands that mutate local state without leaving traces in git source control.
 
-6. **Zero Loose Code & Clean Parameter Contracts (Law U14)**:
+6. **Zero Loose Code & Clean Parameter Contracts (Law U12)**:
    - Method signatures, service gateways, controller actions, and API payloads MUST define unambiguous, deterministic parameter contracts.
    - NEVER define loose optional parameters, fallback aliases, or duplicate synonym keys (e.g. `user_name: nil, name: nil`).
    - Pass cohesive domain entities directly (e.g. `Center.welcome(user)`) when already in memory; never force callers to unpack primitive attributes.
    - "No legacy, no backward compatibility, complete wipe out and replacement." Zero dead code, zombie branches, or obsolete shims.
 
-7. **Human-Readable Code, Plain English & Zero Alien Syntax (Law U15)**:
+7. **Human-Readable Code, Plain English & Zero Alien Syntax (Law U13)**:
    - Code is written for humans to read, understand, review, and audit with zero mental friction.
    - Use compact, straightforward, natural English words for variables and methods. No cryptic abbreviations or acronym soup.
    - Avoid alien syntax, dense one-liners, nested ternaries, or esoteric metaprogramming. Prefer clean, idiomatic control flow.
+
+8. **Tailwind CSS v4 Canonical Class Standard (Web)**:
+   - Always write canonical Tailwind CSS v4 utility classes (`tailwindcss/canonical-classes` is strictly enforced in ESLint and `npm run check:architecture`):
+     - **Important modifier**: Use trailing `!` (`h-9! w-9! px-8!`), NEVER leading `!` (`!h-9 !w-9 !px-8`).
+     - **Opacity modifier**: Use shorthand percentage scale (`bg-white/4`, `hover:bg-white/8`), NEVER arbitrary decimal opacity (`bg-white/[0.04]`, `hover:bg-white/[0.08]`).
+     - **Spacing scale (`1` = `4px` / `0.25rem`)**: Use native numeric spacing scale (`min-w-45`, `w-100`, `max-h-75`), NEVER arbitrary pixel equivalents (`min-w-[180px]`, `w-[400px]`, `max-h-[300px]`).
+     - **Tailwind v4 utility names**: Use `shrink-0` (not `flex-shrink-0`), `grow` (not `flex-grow`), and `bg-linear-to-*` (not `bg-gradient-to-*`).

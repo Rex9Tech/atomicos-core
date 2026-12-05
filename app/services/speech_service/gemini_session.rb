@@ -26,6 +26,7 @@ module SpeechService
     PUMP_PACE_SECONDS = 0.04
     FINAL_FLUSH_SECONDS = 6.0
     POLL_SECONDS = 0.2
+    MAX_CONSECUTIVE_RECONNECTS = 5
 
     def initialize(language:, on_event:, socket: nil)
       @language = language
@@ -33,11 +34,14 @@ module SpeechService
       @socket = socket
       @mutex = Mutex.new
       @stopped = false
+      @rotating = false
       @open = !socket.nil?
       @pending_frames = []
       @pending_final = nil
       @audio_sent = false
+      @reconnect_attempts = 0
       @last_audio_at = monotonic_now
+      @session_started_at = monotonic_now
     end
 
     def start
@@ -64,6 +68,8 @@ module SpeechService
 
     def write_audio(bytes)
       return if @stopped || bytes.blank?
+
+      rotate_socket!(reason: "max_session_seconds") if session_expired?
 
       @last_audio_at = monotonic_now
       @audio_sent = true
@@ -103,6 +109,8 @@ module SpeechService
     def mark_open
       @mutex.synchronize do
         @open = true
+        @session_started_at = monotonic_now
+        @reconnect_attempts = 0
         return if @stopped || @socket.nil?
 
         @socket.send(setup_message)
@@ -157,14 +165,88 @@ module SpeechService
         Rails.logger.error("#{LOG_PREFIX} Socket Error: #{error}")
         emit_error(provider_error_message) unless @stopped
       end
+      on_socket_close = lambda do |event|
+        handle_socket_close(event)
+      end
 
       socket = WebSocket::Client::Simple.connect(websocket_uri.to_s)
       # websocket-client-simple instance_execs these blocks on the client.
       socket.on(:open) { on_open.call }
       socket.on(:message) { |message| on_message.call(message.data.to_s) }
       socket.on(:error) { |error| on_socket_error.call(error) }
-      socket.on(:close) { |event| Rails.logger.info("#{LOG_PREFIX} Socket closed: #{event.inspect[0, 200]}") }
+      socket.on(:close) { |event| on_socket_close.call(event) }
       socket
+    end
+
+    def session_expired?
+      max_seconds = SpeechConstants::Live::MAX_SESSION_SECONDS.to_i
+      return false if max_seconds <= 0
+
+      (monotonic_now - @session_started_at) >= max_seconds
+    end
+
+    def handle_socket_close(event)
+      Rails.logger.info("#{LOG_PREFIX} Socket closed: #{event.inspect[0, 200]}")
+      return if @stopped || @rotating
+
+      if @reconnect_attempts >= MAX_CONSECUTIVE_RECONNECTS
+        Rails.logger.error("#{LOG_PREFIX} Exceeded max consecutive reconnect attempts (#{MAX_CONSECUTIVE_RECONNECTS})")
+        emit_error(provider_error_message)
+        @stopped = true
+        return
+      end
+
+      @reconnect_attempts += 1
+      rotate_socket!(reason: "unexpected_close")
+    end
+
+    # Transparently swaps the upstream WebSocket so multi-hour live sessions
+    # never hit provider connection duration limits or drop buffered audio.
+    def rotate_socket!(reason:)
+      old_socket = nil
+      should_send_end = false
+
+      @mutex.synchronize do
+        return if @stopped || @rotating
+
+        @rotating = true
+        old_socket = @socket
+        should_send_end = @open && !old_socket.nil? && @audio_sent
+        @open = false
+        @socket = nil
+        @session_started_at = monotonic_now
+
+        if @pending_final.present?
+          emit(type: SpeechConstants::Live::TYPE_FINAL, text: @pending_final)
+          @pending_final = nil
+        end
+      end
+
+      Rails.logger.info("#{LOG_PREFIX} Rotating upstream WebSocket (reason=#{reason})")
+      close_socket_safely(old_socket, send_end: should_send_end)
+      new_socket = open_socket
+
+      @mutex.synchronize do
+        if @stopped
+          new_socket&.close
+        else
+          @socket = new_socket
+        end
+        @rotating = false
+      end
+    rescue => e
+      @mutex.synchronize { @rotating = false }
+      Rails.logger.error("#{LOG_PREFIX} Rotation Error (#{reason}): #{e.message}")
+      emit_error(provider_error_message) unless @stopped
+    end
+
+    def close_socket_safely(socket, send_end:)
+      return if socket.nil?
+
+      socket.send(JSON.generate("realtimeInput" => { "audioStreamEnd" => true })) if send_end
+      socket.close
+    rescue => e
+      Rails.logger.info("#{LOG_PREFIX} Previous socket close skipped: #{e.message}")
     end
 
     def websocket_uri

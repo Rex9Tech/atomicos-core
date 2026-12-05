@@ -366,7 +366,7 @@ module EmailService
                             </tr>
                             <tr>
                               <td style="padding-top:12px;font-size:11px;color:#7E9C8B;">
-                                &copy; 2026 AtomicOS. All rights reserved.
+                                &copy; #{Time.current.year} Rex9. All rights reserved.
                               </td>
                             </tr>
                           </table>

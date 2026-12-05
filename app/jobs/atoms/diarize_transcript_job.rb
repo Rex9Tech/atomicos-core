@@ -11,7 +11,7 @@
 class Atoms::DiarizeTranscriptJob < ApplicationJob
   LOG_PREFIX = "[ATOM-DIARIZE]".freeze
 
-  queue_as :default
+  queue_as :ai
 
   retry_on StandardError, wait: 30.seconds, attempts: 4
 

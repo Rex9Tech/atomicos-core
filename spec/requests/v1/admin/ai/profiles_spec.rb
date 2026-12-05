@@ -67,7 +67,7 @@ RSpec.describe "V1 Admin AI Profiles API", type: :request do
       Iam::RolePermission.create!(role: read_only_role, permission: perm)
       Iam::UserRole.create!(user: admin_read_only, role: read_only_role)
 
-      profile = create(:ai_profile, key: "chat_default")
+      profile = create(:ai_profile, key: "chat")
 
       patch "/v1/admin/ai/profiles/#{profile.id}",
             params: { profile: { temperature: 0.5 } },
@@ -79,7 +79,7 @@ RSpec.describe "V1 Admin AI Profiles API", type: :request do
 
   describe "GET /v1/admin/ai/profiles" do
     it "returns list of AI profiles" do
-      create(:ai_profile, key: AiConstants::ProfileKey::CHAT_DEFAULT, name: "Default Chat")
+      create(:ai_profile, key: AiConstants::ProfileKey::CHAT, name: "Chat")
       create(:ai_profile, key: AiConstants::ProfileKey::ANALYZE, name: "Data Analyzer")
 
       get "/v1/admin/ai/profiles", headers: headers
@@ -114,12 +114,12 @@ RSpec.describe "V1 Admin AI Profiles API", type: :request do
 
   describe "GET /v1/admin/ai/profiles/:id" do
     it "finds profile by key" do
-      create(:ai_profile, key: AiConstants::ProfileKey::CHAT_DEFAULT, name: "Default Chat")
+      create(:ai_profile, key: AiConstants::ProfileKey::CHAT, name: "Chat")
 
-      get "/v1/admin/ai/profiles/#{AiConstants::ProfileKey::CHAT_DEFAULT}", headers: headers
+      get "/v1/admin/ai/profiles/#{AiConstants::ProfileKey::CHAT}", headers: headers
 
       expect(response).to have_http_status(:ok)
-      expect(response_data.dig("attributes", "name")).to eq("Default Chat")
+      expect(response_data.dig("attributes", "name")).to eq("Chat")
     end
 
     it "finds profile by UUID" do
@@ -170,7 +170,7 @@ RSpec.describe "V1 Admin AI Profiles API", type: :request do
 
   describe "PATCH /v1/admin/ai/profiles/:id" do
     it "updates profile settings and model configuration" do
-      profile = create(:ai_profile, key: "chat_default", temperature: 0.7)
+      profile = create(:ai_profile, key: "chat", temperature: 0.7)
 
       patch "/v1/admin/ai/profiles/#{profile.id}",
             params: { profile: { temperature: 0.2, model: "deepseek-coder" } },

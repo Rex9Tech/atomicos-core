@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Payment::Providers::Stripe do
   describe "Stripe 2026-08-26.dahlia subscription mapping" do
-    let(:service) { described_class.new }
+    let!(:service) { described_class.new }
     let(:stripe_subscription) do
       Stripe::Subscription.construct_from(
         id: "sub_snapshot",
@@ -754,7 +754,7 @@ RSpec.describe Payment::Providers::Stripe do
   end
 
   describe "Coupons" do
-    let(:service) { described_class.new }
+    let!(:service) { described_class.new }
 
     describe "#create_coupon" do
       it "creates a coupon on Stripe with metadata and persists in database" do
@@ -894,7 +894,7 @@ RSpec.describe Payment::Providers::Stripe do
   end
 
   describe "Subscription Webhooks" do
-    let(:service) { described_class.new }
+    let!(:service) { described_class.new }
     let(:user) { create(:user) }
     let(:product) { create(:payment_product, stripe_product_id: "prod_sub_spec", stripe_price_id: "price_sub_spec") }
     let(:price_double) do
@@ -1006,7 +1006,7 @@ RSpec.describe Payment::Providers::Stripe do
   end
 
   describe "#handle_checkout_completed" do
-    let(:service) { described_class.new }
+    let!(:service) { described_class.new }
     let(:user) { create(:user) }
     let(:one_time_product) { create(:payment_product, interval: nil, unit_amount: 10_000) }
     let(:payment_intent) do

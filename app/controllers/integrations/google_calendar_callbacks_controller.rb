@@ -42,6 +42,9 @@ class Integrations::GoogleCalendarCallbacksController < ActionController::API
       connected_at: Time.current
     )
 
+    Calendar::RegisterWatchJob.perform_later(connection.id)
+    Calendar::SyncGoogleEventsJob.perform_later(connection.id)
+
     redirect_to_result(state, status: "ok", email: connection.google_email)
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.warn("[GoogleCalendar] callback store failed: #{e.message}")

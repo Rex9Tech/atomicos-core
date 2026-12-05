@@ -60,7 +60,7 @@ class SpeechLiveChannel < ApplicationCable::Channel
       user: current_user,
       provider: route[:provider],
       model: route[:model],
-      request_metadata: {
+      metadata: {
         AiConstants::RequestMetadata::ENDPOINT => "speech_live",
         AiConstants::RequestMetadata::LANGUAGE => params[:language].presence
       }.compact

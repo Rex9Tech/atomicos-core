@@ -8,6 +8,7 @@ class Atom < ApplicationRecord
   # The recording session this atom was finished from (meeting flow) — the
   # app targets POST /v1/recordings/:id/reprocess through it.
   has_one :recording
+  has_many :transcripts, class_name: "Recording::Transcript", dependent: :destroy
 
   validates :title, presence: true
   validates :source, inclusion: { in: AtomConstants::Source::ALL }

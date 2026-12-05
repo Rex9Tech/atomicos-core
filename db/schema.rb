@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_124500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -42,6 +42,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.index ["user_id", "product_id"], name: "index_accesses_on_user_id_and_product_id", unique: true
     t.index ["user_id", "status"], name: "index_accesses_on_user_id_and_status"
     t.index ["user_id"], name: "index_accesses_on_user_id"
+  end
+
+  create_table "ai_prices", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.string "currency", default: "usd", null: false
+    t.decimal "input_cost_per_million", precision: 12, scale: 6, default: "0.0", null: false
+    t.decimal "cached_cost_per_million", precision: 12, scale: 6, default: "0.0", null: false
+    t.decimal "output_cost_per_million", precision: 12, scale: 6, default: "0.0", null: false
+    t.datetime "discarded_at"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.datetime "undiscarded_at"
+    t.uuid "undiscarded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["discarded_at"], name: "index_ai_prices_on_discarded_at"
+    t.index ["provider", "model"], name: "index_ai_prices_on_provider_and_model", unique: true, where: "(discarded_at IS NULL)"
   end
 
   create_table "ai_profiles", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -86,7 +105,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.integer "total_tokens"
     t.integer "latency_ms"
     t.text "error"
-    t.jsonb "request_metadata", default: {}, null: false
+    t.jsonb "metadata", default: {}, null: false
     t.datetime "discarded_at"
     t.uuid "created_by_id"
     t.uuid "updated_by_id"
@@ -95,7 +114,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.uuid "undiscarded_by_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.decimal "cost_usd", precision: 12, scale: 6
+    t.decimal "cost", precision: 12, scale: 6, default: "0.0", null: false
     t.index ["ai_profile_id"], name: "index_ai_runs_on_ai_profile_id"
     t.index ["chat_message_id"], name: "index_ai_runs_on_chat_message_id"
     t.index ["created_at"], name: "index_ai_runs_on_created_at"
@@ -118,6 +137,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.uuid "undiscarded_by_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "myanmyanpay_enabled", default: true, null: false
+    t.boolean "feedback_reward_enabled", default: true, null: false
+    t.integer "feedback_reward_credits", default: 50, null: false
     t.index ["created_by_id"], name: "index_app_settings_on_created_by_id"
     t.index ["discarded_at"], name: "index_app_settings_on_discarded_at"
     t.index ["discarded_by_id"], name: "index_app_settings_on_discarded_by_id"
@@ -156,7 +178,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.index ["discarded_at"], name: "index_assets_on_discarded_at"
     t.index ["discarded_by_id"], name: "index_assets_on_discarded_by_id"
     t.index ["name"], name: "index_assets_on_name"
-    t.index ["parent_asset_id"], name: "index_assets_on_parent_asset_id", unique: true
+    t.index ["parent_asset_id"], name: "index_assets_on_parent_asset_id"
     t.index ["status"], name: "index_assets_on_status"
     t.index ["title"], name: "index_assets_on_title"
     t.index ["type"], name: "index_assets_on_type"
@@ -327,6 +349,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.string "user_agent"
     t.uuid "user_id"
     t.uuid "version_id"
+    t.uuid "discarded_by_id"
+    t.datetime "undiscarded_at"
+    t.uuid "undiscarded_by_id"
     t.index ["created_at"], name: "index_client_logs_on_created_at"
     t.index ["created_by_id"], name: "index_client_logs_on_created_by_id"
     t.index ["discarded_at"], name: "index_client_logs_on_discarded_at"
@@ -388,6 +413,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.uuid "undiscarded_by_id"
     t.datetime "updated_at", null: false
     t.uuid "updated_by_id"
+    t.jsonb "metadata", default: {}, null: false
     t.index ["android_build_number"], name: "index_client_versions_on_android_build_number_kept", unique: true, where: "((discarded_at IS NULL) AND (android_build_number IS NOT NULL))"
     t.index ["created_by_id"], name: "index_client_versions_on_created_by_id"
     t.index ["discarded_at"], name: "index_client_versions_on_discarded_at"
@@ -1221,6 +1247,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
     t.index ["summarizable_type", "summarizable_id"], name: "index_rails_pulse_summaries_on_summarizable"
   end
 
+  create_table "recording_transcripts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "recording_id", null: false
+    t.uuid "atom_id"
+    t.integer "sequence_index", null: false
+    t.float "started_at_secs"
+    t.float "ended_at_secs"
+    t.jsonb "segments", default: [], null: false
+    t.text "text", default: "", null: false
+    t.integer "char_count", default: 0, null: false
+    t.datetime "discarded_at"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.datetime "undiscarded_at"
+    t.uuid "undiscarded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["atom_id"], name: "index_recording_transcripts_on_atom_id"
+    t.index ["discarded_at"], name: "index_recording_transcripts_on_discarded_at"
+    t.index ["recording_id", "sequence_index"], name: "index_recording_transcripts_on_recording_and_sequence", unique: true, where: "(discarded_at IS NULL)"
+  end
+
   create_table "recordings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "user_id", null: false
     t.string "title", null: false
@@ -1536,6 +1584,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
   add_foreign_key "accesses", "users", column: "discarded_by_id"
   add_foreign_key "accesses", "users", column: "undiscarded_by_id"
   add_foreign_key "accesses", "users", column: "updated_by_id"
+  add_foreign_key "ai_prices", "users", column: "created_by_id"
+  add_foreign_key "ai_prices", "users", column: "discarded_by_id"
+  add_foreign_key "ai_prices", "users", column: "undiscarded_by_id"
+  add_foreign_key "ai_prices", "users", column: "updated_by_id"
   add_foreign_key "ai_profiles", "users", column: "created_by_id"
   add_foreign_key "ai_profiles", "users", column: "discarded_by_id"
   add_foreign_key "ai_profiles", "users", column: "undiscarded_by_id"
@@ -1660,6 +1712,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_130000) do
   add_foreign_key "rails_pulse_operations", "rails_pulse_queries", column: "query_id"
   add_foreign_key "rails_pulse_operations", "rails_pulse_requests", column: "request_id"
   add_foreign_key "rails_pulse_requests", "rails_pulse_routes", column: "route_id"
+  add_foreign_key "recording_transcripts", "atoms"
+  add_foreign_key "recording_transcripts", "recordings"
+  add_foreign_key "recording_transcripts", "users", column: "created_by_id"
+  add_foreign_key "recording_transcripts", "users", column: "discarded_by_id"
+  add_foreign_key "recording_transcripts", "users", column: "undiscarded_by_id"
+  add_foreign_key "recording_transcripts", "users", column: "updated_by_id"
   add_foreign_key "recordings", "atoms"
   add_foreign_key "recordings", "users"
   add_foreign_key "recordings", "users", column: "created_by_id"

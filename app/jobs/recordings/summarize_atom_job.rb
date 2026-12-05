@@ -6,7 +6,7 @@
 # inline made "End recording" fail on the device even though the atom had
 # already been created.
 class Recordings::SummarizeAtomJob < ApplicationJob
-  queue_as :default
+  queue_as :ai
 
   # Provider hiccups (429 rate limits, 503 spikes) recover on their own; a
   # summary must not be dropped just because a single call failed. After all
@@ -22,7 +22,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     )
   end
 
-  def perform(atom_id, transcript, locale = nil)
+  def perform(atom_id, transcript = nil, locale = nil)
     atom = Atom.find_by(id: atom_id)
     return if atom.nil?
     # Idempotent: a retried finish (or a second enqueue) never re-summarizes.
@@ -31,6 +31,13 @@ class Recordings::SummarizeAtomJob < ApplicationJob
         atom.update!(status: AtomConstants::Status::COMPLETED)
         broadcast_atom_updated(atom)
       end
+      return
+    end
+
+    full_transcript = Recording::TranscriptService.full_text_for(atom).presence || transcript.to_s
+    if full_transcript.blank?
+      atom.update!(status: AtomConstants::Status::COMPLETED)
+      broadcast_atom_updated(atom)
       return
     end
 
@@ -53,11 +60,11 @@ class Recordings::SummarizeAtomJob < ApplicationJob
 
     result = Ai::RunService.execute_summarize(
       user: atom.user,
-      text: transcript.to_s,
+      text: full_transcript,
       locale: locale,
-      request_metadata: { "atom_id" => atom.id, "flow" => "recording_finish" }
+      metadata: { atom_id: atom.id, flow: "recording_finish" }
     )
-    summary = AiService::Client.text_from(result)
+    summary = Ai::Providers::Client.text_from(result)
     if summary.blank?
       # Raise so ActiveJob retries with backoff instead of dropping the summary.
       raise "empty summary: #{result[:error].presence || 'no response'}"
@@ -98,6 +105,9 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       push_body: "\"#{title}\" has finished processing.",
       link: "/atoms/#{atom.id}",
       clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      operation_id: "atom_summary:#{atom.id}",
+      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+      operation_status: NotificationConstants::OperationStatus::COMPLETED,
       data: {
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
         atom_id: atom.id

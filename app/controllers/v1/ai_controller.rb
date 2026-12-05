@@ -192,7 +192,8 @@ class V1::AiController < V1::ApplicationController
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = AiService::Client.chat(
+    result = Ai::Providers::Client.chat(
+      provider: AiConstants::Provider::DEFAULT,
       messages: messages,
       temperature: 0.5,
       max_tokens: 3_000
@@ -205,7 +206,7 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
-      response_text = AiService::Client.text_from(result).presence ||
+      response_text = Ai::Providers::Client.text_from(result).presence ||
                       ai_message(MessageService::Ai::NO_RESPONSE)
 
       persisted = persist_action_to_room(
@@ -243,7 +244,8 @@ class V1::AiController < V1::ApplicationController
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = AiService::Client.chat(
+    result = Ai::Providers::Client.chat(
+      provider: AiConstants::Provider::DEFAULT,
       messages: messages,
       temperature: 0.3,
       max_tokens: 3_000
@@ -256,7 +258,7 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
-      response_text = AiService::Client.text_from(result).presence ||
+      response_text = Ai::Providers::Client.text_from(result).presence ||
                       ai_message(MessageService::Ai::NO_RESPONSE)
 
       render_json_response(
@@ -297,7 +299,8 @@ class V1::AiController < V1::ApplicationController
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = AiService::Client.chat(
+    result = Ai::Providers::Client.chat(
+      provider: AiConstants::Provider::DEFAULT,
       messages: messages,
       temperature: 0.3,
       max_tokens: 3_000
@@ -310,7 +313,7 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
-      response_text = AiService::Client.text_from(result).presence ||
+      response_text = Ai::Providers::Client.text_from(result).presence ||
                       ai_message(MessageService::Ai::NO_RESPONSE)
 
       render_json_response(
@@ -512,10 +515,15 @@ class V1::AiController < V1::ApplicationController
       { role: AiConstants::ChatRole::SYSTEM, content: prompt },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
-    result = AiService::Client.chat(messages: messages, temperature: 0.3, max_tokens: 3_000)
+    result = Ai::Providers::Client.chat(
+      provider: AiConstants::Provider::DEFAULT,
+      messages: messages,
+      temperature: 0.3,
+      max_tokens: 3_000
+    )
     return { error: result[:error] } if result[:error]
 
-    response_text = AiService::Client.text_from(result)
+    response_text = Ai::Providers::Client.text_from(result)
     { data: parse_ai_json(response_text) }
   end
 

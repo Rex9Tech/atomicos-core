@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe Ai::RunService do
   let(:user) { create(:user) }
-  let!(:profile) { Ai::ProfileService.resolve!(AiConstants::ProfileKey::CHAT_DEFAULT) }
+  let!(:profile) { Ai::ProfileService.resolve!(AiConstants::ProfileKey::CHAT) }
 
   describe ".execute_chat" do
     it "records an Ai::Run and updates telemetry on completion" do
@@ -51,6 +51,38 @@ RSpec.describe Ai::RunService do
     end
   end
 
+  describe ".execute_summarize" do
+    let!(:summarize_profile) { Ai::ProfileService.resolve!(AiConstants::ProfileKey::SUMMARIZE) }
+
+    it "runs map-reduce summarization for long transcripts without truncation and uses device locale" do
+      stub_const("AppConfig::AI_SUMMARY_CHUNK_MAX_CHARS", 1_000)
+      long_transcript = Array.new(3) { |i| "Section #{i} discussion: #{'detail ' * 100}." }.join("\n\n")
+      captured_prompts = []
+
+      allow(Ai::Providers::Client).to receive(:chat) do |kwargs|
+        captured_prompts << kwargs[:messages].first[:content]
+        {
+          "choices" => [ { "message" => { "content" => "Chunk or final summary" } } ],
+          "usage" => { "prompt_tokens" => 50, "completion_tokens" => 20, "total_tokens" => 70 }
+        }
+      end
+
+      result = described_class.execute_summarize(
+        user: user,
+        text: long_transcript,
+        profile_key: summarize_profile.key,
+        locale: "my-MM",
+        metadata: { flow: "recording_finish" }
+      )
+
+      expect(result[:error]).to be_nil
+      expect(captured_prompts.size).to be >= 3
+      expect(captured_prompts.first).to include("Burmese (Myanmar language)")
+      expect(captured_prompts.last).to include("Burmese (Myanmar language)")
+      expect(Ai::Run.where(feature: AiConstants::RunFeature::SUMMARIZE).count).to eq(captured_prompts.size)
+    end
+  end
+
   describe ".list" do
     it "filters runs by feature, status, and user" do
       run1 = create(:ai_run, user: user, feature: AiConstants::RunFeature::CHAT, status: AiConstants::RunStatus::COMPLETED)
@@ -70,7 +102,7 @@ RSpec.describe Ai::RunService do
         user: user,
         provider: AiConstants::Provider::GEMINI,
         model: AppConfig::GEMINI_LIVE_MODEL,
-        request_metadata: { "endpoint" => "speech_live", "language" => "my-MM" }
+        metadata: { "endpoint" => "speech_live", "language" => "my-MM" }
       )
 
       expect(run.feature).to eq(AiConstants::RunFeature::TRANSCRIBE)
@@ -83,18 +115,18 @@ RSpec.describe Ai::RunService do
       expect(run.status).to eq(AiConstants::RunStatus::COMPLETED)
       expect(run.output_chars).to eq(120)
       expect(run.latency_ms).to eq(95_000)
-      expect(run.request_metadata["audio_seconds"]).to eq(90.0)
-      expect(run.cost_usd).to be_within(0.000001).of(0.00225)
+      expect(run.metadata.audio_seconds).to eq(90.0)
+      expect(run.cost).to be_within(0.000001).of(0.00225)
     end
 
-    it "leaves cost empty for non-Gemini live providers (no rate configured)" do
+    it "leaves cost at 0.0 for non-Gemini live providers (no rate configured)" do
       run = described_class.start_transcribe(user: user, provider: AiConstants::Provider::AZURE, model: "azure-speech")
 
       described_class.finish_transcribe(run, audio_seconds: 60.0)
 
       run.reload
       expect(run.status).to eq(AiConstants::RunStatus::COMPLETED)
-      expect(run.cost_usd).to be_nil
+      expect(run.cost.to_f).to eq(0.0)
     end
 
     it "records errors onto the run" do

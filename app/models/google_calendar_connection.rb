@@ -20,4 +20,8 @@ class GoogleCalendarConnection < ApplicationRecord
   def expired?
     expires_at.nil? || expires_at <= Time.current
   end
+
+  def watch_expiring_soon?(window: 48.hours)
+    watch_channel_id.blank? || watch_expires_at.nil? || watch_expires_at <= window.from_now
+  end
 end

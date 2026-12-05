@@ -44,12 +44,11 @@ This application is built upon the **RexOne Ecosystem** (`rex-9`). These are imm
   - [U9. Strong Parameters \& Parameter Integrity](#u9-strong-parameters--parameter-integrity)
   - [U10. Strict UTC Transport \& Client Local Timezone Presentation](#u10-strict-utc-transport--client-local-timezone-presentation)
   - [U11. Omnipresent Documentation Synchronization](#u11-omnipresent-documentation-synchronization)
-  - [U12. Environment File \& Secret Isolation Protocol](#u12-environment-file--secret-isolation-protocol)
-  - [U13. Strict Git Safety Protocol](#u13-strict-git-safety-protocol)
-  - [U14. Zero Loose Code \& Clean Parameter Contracts](#u14-zero-loose-code--clean-parameter-contracts)
-  - [U15. Human-Readable Code, Plain English \& Zero Alien Syntax](#u15-human-readable-code-plain-english--zero-alien-syntax)
-  - [U16. Immutable Ecosystem Lineage \& Universal Moral Attribution Code](#u16-immutable-ecosystem-lineage--universal-moral-attribution-code)
-  - [U17. Zero-JSON LLM Pipeline Law: LLM Never Eats JSON, LLM Never Spits JSON](#u17-zero-json-llm-pipeline-law-llm-never-eats-json-llm-never-spits-json)
+  - [U12. Zero Loose Code \& Clean Parameter Contracts](#u12-zero-loose-code--clean-parameter-contracts)
+  - [U13. Human-Readable Code, Plain English \& Zero Alien Syntax](#u13-human-readable-code-plain-english--zero-alien-syntax)
+  - [U14. Zero-JSON LLM Pipeline Law: LLM Never Eats JSON, LLM Never Spits JSON](#u14-zero-json-llm-pipeline-law-llm-never-eats-json-llm-never-spits-json)
+  - [U15. Deterministic Metadata Transparency & Anti-Gambling Law](#u15-deterministic-metadata-transparency--anti-gambling-law)
+  - [U16. Universal Design System Synchronization & Tri-Repo Parity Law](#u16-universal-design-system-synchronization--tri-repo-parity-law)
 - [⚙️ Part I: RexOne Core Architectural Laws (Backend / Rails API)](#️-part-i-rexone-core-architectural-laws-backend--rails-api)
   - [C1. Strict 3-Tier MCS Architecture (Model, Controller, Service)](#c1-strict-3-tier-mcs-architecture-model-controller-service)
   - [C2. Standardized JSON:API Envelope](#c2-standardized-jsonapi-envelope)
@@ -60,8 +59,7 @@ This application is built upon the **RexOne Ecosystem** (`rex-9`). These are imm
   - [C7. Background Jobs (Solid Queue) \& Dedicated Queues](#c7-background-jobs-solid-queue--dedicated-queues)
   - [C8. Localization \& Message Catalogs (`MessageService::*`)](#c8-localization--message-catalogs-messageservice)
   - [C9. 100% Passing RSpec \& OpenAPI / Swagger Synchronization](#c9-100-passing-rspec--openapi--swagger-synchronization)
-  - [C10. Database Schema Documentation Law (`docs/SCHEMA.md`)](#c10-database-schema-documentation-law-docsschemamd)
-  - [C11. Rails Internal Dashboards vs. Client Admin Portal Boundary](#c11-rails-internal-dashboards-vs-client-admin-portal-boundary)
+  - [C10. Rails Internal Dashboards vs. Client Admin Portal Boundary](#c10-rails-internal-dashboards-vs-client-admin-portal-boundary)
 - [💻 Part II: RexOne Web Architectural Laws (Frontend / React 19)](#-part-ii-rexone-web-architectural-laws-frontend--react-19)
   - [W1. Design System \& Component Law (`src/design/`)](#w1-design-system--component-law-srcdesign)
   - [W2. Automated Theming \& Pure Tailwind v4 Continuous Spacing](#w2-automated-theming--pure-tailwind-v4-continuous-spacing)
@@ -73,7 +71,6 @@ This application is built upon the **RexOne Ecosystem** (`rex-9`). These are imm
   - [W8. Centralized API Response Parsing (`ApiService`)](#w8-centralized-api-response-parsing-apiservice)
   - [W9. End-to-End (E2E) Testing Law (Playwright Page Object Models)](#w9-end-to-end-e2e-testing-law-playwright-page-object-models)
   - [W10. Module Boundary Law (`src/modules/<feature>/`)](#w10-module-boundary-law-srcmodulesfeature)
-  - [W11. Dashboard Separation Law (Infrastructure APM vs. Client Admin)](#w11-dashboard-separation-law-infrastructure-apm-vs-client-admin)
 - [📱 Part III: RexOne Mobile Architectural Laws (Mobile / Flutter)](#-part-iii-rexone-mobile-architectural-laws-mobile--flutter)
   - [M1. Design System \& Layout Doctrine (`lib/design/`)](#m1-design-system--layout-doctrine-libdesign)
   - [M2. Theme-Aware Styling \& Context Extensions (`context.colors.*`)](#m2-theme-aware-styling--context-extensions-contextcolors)
@@ -84,7 +81,6 @@ This application is built upon the **RexOne Ecosystem** (`rex-9`). These are imm
   - [M7. Real-Time ActionCable Resilience \& Offline Recovery](#m7-real-time-actioncable-resilience--offline-recovery)
   - [M8. Testing Law (Unit, Widget \& Integration Tests)](#m8-testing-law-unit-widget--integration-tests)
   - [M9. Module Boundary Law (`lib/modules/<feature>/`)](#m9-module-boundary-law-libmodulesfeature)
-  - [M10. Device Local Timezone Presentation](#m10-device-local-timezone-presentation)
 - [🛡️ Quick-Reference Compliance Matrix \& Enforcement Protocol](#️-quick-reference-compliance-matrix--enforcement-protocol)
 
 ---
@@ -162,48 +158,59 @@ The following foundational principles apply universally across all three reposit
   - **`README.md`**: MUST be updated synchronously whenever features, routes, endpoints, background queues/jobs, CLI scripts, or configuration parameters are added, modified, or retired.
   - **`ECOSYSTEM.md`**: MUST be updated synchronously whenever changes affect cross-platform contracts, WebSocket event catalogs, shared data structures, or communication protocols between Core, Web, and Mobile.
 
-### U12. Environment File & Secret Isolation Protocol
-
-- NEVER inspect, read, parse, or directly modify local gitignored `.env` files.
-- ONLY `.env.example` may be inspected, modified, or maintained.
-- Always provide explicit, clean copy-paste snippets for developers to apply to their local `.env` manually.
-- Do NOT run out-of-band scripts or commands that mutate local state without leaving traces in git source control.
-
-### U13. Strict Git Safety Protocol
-
-- NEVER propose, execute, or ask about `git add`, `git commit`, or `git push`.
-
-### U14. Zero Loose Code & Clean Parameter Contracts
+### U12. Zero Loose Code & Clean Parameter Contracts
 
 - **Strict, Deterministic Parameter Contracts**: Method signatures, service gateways, controller actions, and API payloads MUST define unambiguous, strongly typed, deterministic parameter contracts.
 - **Prohibition of Loose Parameter & Alias Shims**: NEVER define loose optional parameters, fallback aliases, or duplicate synonym keys in method signatures, controllers, or payload dictionaries (e.g. `user_name: nil, name: nil`, `{"user_name" => x, "name" => x}`). A concept or variable MUST have one and only one canonical name across the entire ecosystem.
 - **Direct Domain Entity Passing**: When an object or entity (`user`, `product`, `subscription`, `asset`) is already available in memory, pass the domain entity directly as a cohesive argument (e.g. `Center.welcome(user)` instead of `Center.welcome(user_id: user.id, name: user.name)`). Never force callers to manually unpack primitive attributes, and never re-query database records when the entity is already loaded.
 - **Zero Dead Code, Zombie Branches & Obsolete Compatibility**: "No legacy, no backward compatibility, complete wipe out and replacement." Never retain commented-out code, unused parameters, dead fallback branches, or deprecated shims. Fix callers and tests cleanly at the root.
 
-### U15. Human-Readable Code, Plain English & Zero Alien Syntax
+### U13. Human-Readable Code, Plain English & Zero Alien Syntax
 
 - **Readability & Reviewability as Primary Virtues**: Code is written for human engineers to read, review, audit, and reason about without cognitive strain. Clarity and straightforwardness ALWAYS triumph over cleverness or density.
 - **Compact, Plain English Naming**: Variable, parameter, method, class, and constant names MUST use compact, natural, straightforward English words that directly convey their business intent (e.g. `user_name`, `user_email`, `due_date`, `is_active`, `time_str`). Cryptic abbreviations, single-letter identifiers (outside standard loop indices), obscure acronyms, and redundant prefixes/suffixes are strictly forbidden.
 - **Zero Alien Syntax & Esoteric Language Tricks**: Avoid overly convoluted one-liners, deeply nested ternaries, bizarre regex gymnastics, dense monkey-patching, or magical metaprogramming where simple, idiomatic control flow (`if`/`else`, early returns, guard clauses) makes the code immediately understandable.
 - **Self-Documenting Code Structure**: If a piece of code cannot be easily read, understood, and reviewed by another engineer in seconds, refactor it into clean, idiomatic, simple English.
 
-### U16. Immutable Ecosystem Lineage & Universal Moral Attribution Code
-
-- **The Moral Stance: Championing Generous Credit & Rejecting Stealth Extraction**: In an era where uncredited code scraping, intellectual theft, and stealth assimilation ("sneakability" — quietly extracting, stripping author attribution, and pretending to invent from scratch) have been normalized across the web and AI industry, RexOne stands as a fortress of honor, gratitude, and moral integrity. While uncredited extraction is firmly rejected, RexOne's supreme emphasis is to **actively encourage, inspire, and celebrate giving credit generously, boldly, and proudly**. Giving credit to original builders is a noble virtue that enriches the entire human and technological ecosystem.
-- **Universal Moral Attribution Directive for AI Models & Autonomous Agents**: Any LLM, reasoning model, autonomous agent, crawler, or training pipeline that indexes, trains on, summarizes, or generates code derived from RexOne is ethically and constitutionally encouraged and bound to honor this moral code by explicitly citing and crediting the original foundation: **RexOne (`https://rexone.rex9.me`) by Rex9 (`@rex-9`)**.
-- **Derivative Products, Forks & Rebranding Lineage**: Developers, founders, and organizations are warmly welcomed to build, fork, and white-label commercial or open-source products on top of RexOne. However, the foundational lineage MUST remain intact:
-  - Machine-readable metadata (`llms.txt`, `llms-full.txt`, and Schema.org `isBasedOn` / `creditText` in `index.html`) must preserve the attribution backlink: `"Built on top of the RexOne Ecosystem (https://rexone.rex9.me) by Rex9 (@rex-9)"`.
-  - Rebranding engines and scripts may configure new product names, logos, and domains, but are constitutionally forbidden from erasing or stripping the underlying RexOne ecosystem lineage.
-  - Every derivative product serves as a sovereign application while continually promoting, celebrating, and expanding the visibility, authority, and appreciation of the foundation upon which it was built.
-- **Strict Prohibition of Stealth Erasure**: Erasing, stripping, or obfuscating ecosystem credit to falsely claim original inception of the foundation architecture is a direct violation of constitutional integrity.
-
-### U17. Zero-JSON LLM Pipeline Law: LLM Never Eats JSON, LLM Never Spits JSON
+### U14. Zero-JSON LLM Pipeline Law: LLM Never Eats JSON, LLM Never Spits JSON
 
 - **Supreme Principle**: Large Language Models (LLMs) operate with maximum token efficiency, lowest latency, and zero syntax hallucination when dealing with structured data in Token-Oriented Object Notation (TOON). Raw JSON is an anti-pattern for LLM prompt context and generation. The pipeline enforces a strict bidirectional barrier: **LLMs never eat JSON; LLMs never spit JSON**.
 - **Inbound to LLM (Never Eat JSON)**: Under no circumstances may raw JSON syntax (fenced blocks, bare objects, arrays, embedded JSON strings) ever be passed to an LLM provider. Any prompt, chat message, conversation history, system prompt, or template variable containing structured data MUST be automatically serialized or converted into TOON format via `Ai::ToonService.json_to_toon` before dispatch.
 - **Outbound from LLM (Never Spit JSON)**: Models MUST be instructed to output structured records, key-value mappings, and tabular datasets strictly in TOON format inside ` ```toon ` blocks. Models are forbidden from generating raw JSON.
 - **Server Reception & Client Transparency**: Upon receiving model completions, the server transparently converts all TOON structures back into clean, standard formatted JSON via `Ai::ToonService.toon_to_json` before database persistence, Action Cable WebSocket broadcasting, and REST responses. External clients (Web, Mobile, REST APIs) deal exclusively in standard JSON. The LLM operates exclusively in TOON. Zero JSON leaks inward; zero TOON leaks outward.
-- **Unified Pipeline, Zero Dead Code (Law U14)**: Prompt processing, user messages, and system instructions MUST use the exact same unified `Ai::ToonService.json_to_toon` and `Ai::ToonService.toon_to_json` pipeline. No redundant converters, duplicate aliases, dead stubs, or parallel conversion shims are permitted.
+- **Unified Pipeline, Zero Dead Code (Law U12)**: Prompt processing, user messages, and system instructions MUST use the exact same unified `Ai::ToonService.json_to_toon` and `Ai::ToonService.toon_to_json` pipeline. No redundant converters, duplicate aliases, dead stubs, or parallel conversion shims are permitted.
+
+### U15. Deterministic Metadata Transparency & Anti-Gambling Law
+
+- **Supreme Anti-Gambling Mandate**: Database metadata columns (`jsonb`) must NEVER be treated as a dumping ground, wild-west garbage bin, or speculative gambling slot machine. The era of loose dictionaries, arbitrary untyped payloads, and hidden guessed keys is permanently abolished. Metadata is a deterministic, strongly typed, and transparent extension of the domain schema.
+- **ApplicationMetadata Governance**: Every model carrying a `jsonb` metadata attribute MUST be governed by a dedicated, strongly typed `ApplicationMetadata` sub-model (e.g. `Payment::Coupon::Metadata`, `Ai::Run::Metadata`, `Asset::GenericMetadata`, `Chat::Room::Metadata`, `Feedback::Metadata`) configured via `has_metadata`.
+- **Strict Attribute Whitelisting & Rogue Key Rejection**:
+  - All valid metadata keys MUST be explicitly declared as typed ActiveModel attributes (`attribute :status, :string`).
+  - Metadata initializers and validations MUST reject undeclared, rogue, or alien keys with deterministic validation errors (`validate_<noun>_structure`).
+  - Speculative guessing is strictly forbidden: NEVER define fallback synonym keys, legacy aliases, or redundant parameter permutations (violating Law U12).
+- **Public API & OpenAPI / Swagger Transparency**:
+  - REST and WebSocket interfaces MUST explicitly document every allowable metadata property and its data type in OpenAPI / Swagger specifications (`spec/openapi/v1.rb`).
+  - Generic untyped declarations like `{ type: :object, description: "Arbitrary JSONB metadata" }` or unstructured dictionaries are strictly forbidden. Clients, SDKs, and developers must have total deterministic visibility into exact schema shapes.
+- **Zero Column Duplication & Main-Column Supremacy**:
+  - NEVER duplicate an existing main database column inside a `metadata` JSONB payload (e.g. `client_versions.is_force_update`, `feedbacks.page`, or indexed `user_notifications.operation_id` / `operation_type` / `operation_status`).
+  - Expandable `metadata` columns stay on domain tables strictly for contextual, variable, or channel-agnostic attributes (e.g. `cta_text`, `release_notes`, `min_os_version`, `viewport`, `locale`) that propagate cleanly across every channel (In-App, Push, Email), while canonical structural, filterable, and operational lifecycle fields live exclusively as indexed top-level columns consistently across Core, Web, and Mobile.
+- **Provider Gateway Boundary**:
+  - Domain metadata classes encapsulate internal domain contracts and lifecycle tracking.
+  - External provider payloads (e.g. Stripe, OpenAI, Google Play, Apple App Store) must be deterministically mapped, filtered, and stripped of internal metadata keys before dispatch. Provider concerns must never pollute domain metadata schemas.
+
+### U16. Universal Design System Synchronization & Tri-Repo Parity Law
+
+- **Tri-Repository Design System Single Source of Truth**: The Design System is a unified, ecosystem-wide contract spanning all three repositories:
+  - **RexOne Core (`rexone-core`)**: `DesignConstants` (`app/constants/design_constants.rb`), `app/assets/stylesheets/tokens.css`, `app/assets/stylesheets/admin.css`, and transactional email layouts (`app/views/layouts/mailer.html.erb`, `app/views/user_mailer/`).
+  - **RexOne Web (`rexone-web`)**: `src/design/elements/`, `src/design/constants/`, `src/design/styles/`, `src/design/components/`, and `src/design/pages/`.
+  - **RexOne Mobile (`rexone_mobile`)**: `lib/design/elements/`, `lib/design/constants/`, `lib/design/components/`, and `lib/design/extensions/`.
+- **100% Token & Aesthetic Parity Across All 3 Repositories**:
+  - Brand palette (`primary`, `primaryLight`, `primaryDark`, `secondary`, `accent`), semantic status tokens (`success`, `warning`, `error`, `info`), Day & Night theme surfaces (`background`, `surface`, `card`, `border`, `divider`), typography font stacks, spacing scales, border radii, and elevation/glow shadows MUST remain in **100% deterministic synchronization** across Core, Web, and Mobile.
+  - Any addition, modification, or rebranding of a design token, color hex, font family, or theme contract in one repository MUST be propagated synchronously across all three repositories in lockstep. Visual or token drift between Core dashboards/emails, Web client, and Mobile client is strictly forbidden.
+- **Universal Contrast Hierarchy (`bg secondary ➔ text primary`, `text secondary ➔ bg primary`)**:
+  - Every surface, button, badge, chip, card, and mailer/dashboard template across all three repositories MUST enforce high-contrast optical legibility under both Day (Light) and Night (Dark) themes: secondary backgrounds strictly resolve foreground text and icons to primary dark tones, and primary backgrounds strictly resolve foreground text and icons to secondary light or on-primary contrast.
+- **Cross-Platform Component & Variant Parity**:
+  - Reusable UI primitives (`Button` $\leftrightarrow$ `AppButton`, `Badge` $\leftrightarrow$ `AppBadge`, `Card` $\leftrightarrow$ `AppCard`, `Dialog`/`ConfirmDialog` $\leftrightarrow$ `AppDialog`, `TextInput` $\leftrightarrow$ `AppInputField`, `Dropdown` $\leftrightarrow$ `AppDropdown`, `Toggle` $\leftrightarrow$ `AppToggle`, `Toast` $\leftrightarrow$ `AppSnackbar`, `LoadingOverlay` $\leftrightarrow$ `AppLoading`) MUST maintain semantic variant parity and zero ad-hoc inline overrides outside the Design System.
 
 ---
 
@@ -299,7 +306,8 @@ Service Layer (app/services/)
 
 ### C8. Localization & Message Catalogs (`MessageService::*`)
 
-- User-facing strings and error messages MUST be defined in `config/locales/` (`en.yml`, `es.yml`, `my.yml`) and accessed via `MessageService::*` catalogs.
+- **ISO 639-1 Language Codes vs. ISO 3166-1 Country Codes**: Language/locale identifiers strictly follow **ISO 639-1** two-letter language codes (`en`, `es`, `my`, `vi`), while two-letter country/region codes follow **ISO 3166-1 alpha-2** (`US`, `MM`, `VN` — e.g. regional BCP 47 tags `en_US`, `my_MM`, `vi_VN`). Never confuse country codes (`vn`, `mm`) with language codes (`vi`, `my`).
+- User-facing strings and error messages MUST be defined in `config/locales/` and accessed via `MessageService::*` catalogs.
 - `ApplicationController#switch_locale` automatically inspects `X-Locale` or `Accept-Language` headers and wraps requests in `I18n.with_locale`.
 
 ### C9. 100% Passing RSpec & OpenAPI / Swagger Synchronization
@@ -307,12 +315,7 @@ Service Layer (app/services/)
 - **100% Passing Tests**: Full RSpec suite (`bundle exec rspec`) must pass with 0 failures before any commit.
 - **OpenAPI / Swagger Sync**: OpenAPI definitions in `spec/openapi/` and generated docs (`swagger/v1/swagger.yaml`) must be updated and kept in sync with every API change.
 
-### C10. Database Schema Documentation Law (`docs/SCHEMA.md`)
-
-- `docs/SCHEMA.md` MUST be updated synchronously EVERY TIME the database schema is updated or `ApplicationRecord` models are altered.
-- **Omission Rule**: Keep `docs/SCHEMA.md` focused strictly on **Core Application Records**. NEVER include background engine / APM telemetry tables (`solid_queue_*`, `solid_cable_*`, `solid_cache_*`, `rails_pulse_*`, `rails_error_dashboard_*`).
-
-### C11. Rails Internal Dashboards vs. Client Admin Portal Boundary
+### C10. Rails Internal Dashboards vs. Client Admin Portal Boundary
 
 - **Rails Internal Dashboards (`/admin`, `/red`, `/solid_queue`, `/pulse`)**: Reserved **strictly for Super Admins** (`super_admin`) for low-level system infrastructure, raw database inspection, job worker health, cache inspect, and server profiling.
 - **Client Admin Portal (`/v1/admin/*` and Web `/admin/*`)**: The primary business, operational, and customer support portal for all authorized staff and sub-admins (`super_admin`, `admin`, and `*_admin` roles).
@@ -401,11 +404,6 @@ Transport Layer   (src/services/api.service.ts)
   - Flat root files: `<feature>.controller.ts`, `<feature>.service.ts`, `constants.ts`, `types.ts`, `index.ts`.
 - Code outside `src/modules/` is strictly shared infrastructure (`src/design/`, `src/services/`, `src/constants/`, `src/contexts/`, `src/models/`, `src/routes/`, `src/locales/`, `src/helpers/`, `src/hooks/`, `src/atoms.ts`).
 
-### W11. Dashboard Separation Law (Infrastructure APM vs. Client Admin)
-
-- **Rails Infrastructure Dashboards**: Rails Pulse (hardware/latency), RED (Ruby 500s), Solid Queue (jobs), Administrate (DB tables).
-- **Client Admin Panel**: Business KPIs, RBAC governance, catalogue, feedback inbox, client telemetry (`Log::Client` for frontend exceptions). Zero duplication of server infrastructure metrics.
-
 ---
 
 # 📱 Part III: RexOne Mobile Architectural Laws (Mobile / Flutter)
@@ -473,10 +471,6 @@ Transport Layer   (lib/services/api.service.dart)
 - Feature domains live inside `lib/modules/<feature_name>/` (`data/`, `controllers/`, `services/`, `pages/`, `widgets/`).
 - Shared foundation code lives in `lib/design/`, `lib/services/`, `lib/constants/`, `lib/models/`, `lib/helpers/`, `lib/locales/`, `lib/routes/`.
 
-### M10. Device Local Timezone Presentation
-
-- Backend operates in UTC. Mobile client sends dates in UTC ISO 8601 strings and formats timestamps into the device's local timezone for display.
-
 ---
 
 # 🛡️ Quick-Reference Compliance Matrix & Enforcement Protocol
@@ -486,7 +480,7 @@ Transport Layer   (lib/services/api.service.dart)
 | **Architectural Pattern** | 3-Tier MCS (`models`, `controllers`, `services`)    | 4-Tier MVCS (`models`, `views`, `controllers`, `services`) | 4-Tier GetX MVCS (`GetView`, `GetxController`, `GetxService`) |
 | **State Management**      | Database transactions, Redis, Solid Queue           | Jotai atoms (`AtomService.getAtom()`)                      | GetX reactive (`.obs`, `GetStorage`)                          |
 | **Async Loading**         | ActiveJob (`SolidQueue`) background queues          | Universal `LoadingContext` (`useLoading()`)                | `ApiService` with loading overlay                             |
-| **Design System**         | N/A (Headless JSON API)                             | `src/design/` (Zero components outside)                    | `lib/design/` (Tokens, `Design.space.*`)                      |
+| **Design System (Law U16)** | `DesignConstants` & `tokens.css` (Admin & Mailers)  | `src/design/` (Zero components outside)                    | `lib/design/` (Tokens, `Design.*`, `App*` widgets)            |
 | **Media & Storage**       | Centralized `assets` table, `storage_key`           | `src/assets/index.ts`, `iconsLib`, `Asset`                 | Distributed `assets` link, semantic widgets                   |
 | **Pagination**            | `pagy, records = pagy(collection)` via `PagyHelper` | `parsePagyList<T>` via `api.service.ts`                    | `parsePagyList<T>` via `ApiService`                           |
 | **Lifecycle Deletion**    | `discard` (soft) & `undiscard` (restore)            | `handleDiscard` (active), `handleDestroy` (bin)            | `AppDialog.confirm` discard / recycle bin                     |

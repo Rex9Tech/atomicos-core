@@ -31,7 +31,7 @@ fi
 
 echo "📖 Reading brand configuration from: $(basename "$CONFIG_FILE")..."
 
-# Helper to read JSON values via ruby, node, or python3
+# Helper to read JSON values via node, python3, or ruby
 read_json() {
   local key_path="$1"
   if command -v node >/dev/null 2>&1 && node -e "process.exit(0)" 2>/dev/null; then
@@ -247,7 +247,8 @@ if [ -f "$CORE_DIR/config/app_config.rb" ]; then
   sedi -E "s/\/rexone_core_test/\/${BRAND_SLUG_SNAKE}_core_test/g" "$CORE_DIR/config/app_config.rb"
   sedi -E "s/\/[a-z0-9_]+_core_test/\/${BRAND_SLUG_SNAKE}_core_test/g" "$CORE_DIR/config/app_config.rb"
   core_url_scheme="${BRAND_SLUG_FLAT}"
-  sedi -E "s/\"[a-z0-9_-]+:\/\/\"/\"${core_url_scheme}:\/\/\"/g" "$CORE_DIR/config/app_config.rb"
+  sedi -E "s/env_or\.call\(\"APP_SLUG\", \"[^\"]*\"\)/env_or.call(\"APP_SLUG\", \"${BRAND_SLUG_KEBAB}\")/g" "$CORE_DIR/config/app_config.rb"
+  sedi -E "s/env_or\.call\(\"APP_DEEP_LINK_SCHEME\", \"[^\"]*\"\)/env_or.call(\"APP_DEEP_LINK_SCHEME\", \"${core_url_scheme}\")/g" "$CORE_DIR/config/app_config.rb"
   echo "  ✅ Core: Synchronized config/app_config.rb fallbacks"
 fi
 
@@ -459,23 +460,6 @@ if [ -n "$WEB_DIR" ] && [ -d "$WEB_DIR" ]; then
     sedi -E "s|using .* Core STT|using ${BRAND_NAME} Core STT|g" "$WEB_DIR/src/modules/speech/speech.controller.ts"
   fi
 
-  # Update Web docker-compose.yaml
-  if [ -f "$WEB_DIR/docker-compose.yaml" ]; then
-    sed -i '' -E "s|container_name: \\\$\{WEB_CONTAINER_NAME:-[^}]*\}|container_name: \${WEB_CONTAINER_NAME:-prod-${BRAND_SLUG_KEBAB}-web}|g" "$WEB_DIR/docker-compose.yaml"
-    sed -i '' -E "s|name: \\\$\{DOCKER_NETWORK:-[^}]*\}|name: \${DOCKER_NETWORK:-prod-${BRAND_SLUG_KEBAB}-net}|g" "$WEB_DIR/docker-compose.yaml"
-    sed -i '' -E "s|VITE_REACT_APP_NAME: \\\$\{VITE_REACT_APP_NAME:-[^}]*\}|VITE_REACT_APP_NAME: \${VITE_REACT_APP_NAME:-${BRAND_SLUG_FLAT}.me}|g" "$WEB_DIR/docker-compose.yaml"
-    sed -i '' -E "s|VITE_REACT_APP_SERVER_BASE_URL: \\\$\{VITE_REACT_APP_SERVER_BASE_URL:-[^}]*\}|VITE_REACT_APP_SERVER_BASE_URL: \${VITE_REACT_APP_SERVER_BASE_URL:-https://api.${BRAND_SLUG_FLAT}.me}|g" "$WEB_DIR/docker-compose.yaml"
-    sed -i '' -E "s|VITE_REACT_APP_CLIENT_BASE_URL: \\\$\{VITE_REACT_APP_CLIENT_BASE_URL:-[^}]*\}|VITE_REACT_APP_CLIENT_BASE_URL: \${VITE_REACT_APP_CLIENT_BASE_URL:-https://${BRAND_SLUG_FLAT}.me}|g" "$WEB_DIR/docker-compose.yaml"
-    sed -i '' -E "s|VITE_REACT_APP_SERVER_WS_BASE_URL: \\\$\{VITE_REACT_APP_SERVER_WS_BASE_URL:-[^}]*\}|VITE_REACT_APP_SERVER_WS_BASE_URL: \${VITE_REACT_APP_SERVER_WS_BASE_URL:-wss://api.${BRAND_SLUG_FLAT}.me}|g" "$WEB_DIR/docker-compose.yaml"
-    echo "  ✅ Web: Synchronized docker-compose.yaml with prod-${BRAND_SLUG_KEBAB}-web"
-  fi
-
-  # Update Web docker-compose.dev.yaml
-  if [ -f "$WEB_DIR/docker-compose.dev.yaml" ]; then
-    sed -i '' -E "s|container_name: dev-[^ ]*|container_name: dev-${BRAND_SLUG_KEBAB}-web|g" "$WEB_DIR/docker-compose.dev.yaml"
-    echo "  ✅ Web: Synchronized docker-compose.dev.yaml (dev-${BRAND_SLUG_KEBAB}-web)"
-  fi
-
   # Copy logo if provided
   if [ -n "$RESOLVED_LOGO_PATH" ]; then
     mkdir -p "$WEB_DIR/public/brand"
@@ -512,6 +496,45 @@ if [ -n "$MOBILE_DIR" ] && [ -d "$MOBILE_DIR" ]; then
 else
   echo "ℹ️  Mobile repository not found at $MOBILE_DIR (skipping)"
 fi
+
+# ------------------------------------------------------------
+# 4. Synchronize Multi-Root Workspace (.code-workspace)
+# ------------------------------------------------------------
+target_web_rel=""
+target_mobile_rel=""
+if [ -n "$WEB_DIR" ]; then
+  target_web_rel="../$(basename "$WEB_DIR")"
+fi
+if [ -n "$MOBILE_DIR" ]; then
+  target_mobile_rel="../$(basename "$MOBILE_DIR")"
+fi
+
+for ws_file in "$CORE_DIR"/*.code-workspace "$WORKSPACE_DIR"/*.code-workspace; do
+  if [ -f "$ws_file" ]; then
+    python3 -c "
+import os, re
+
+f = '$ws_file'
+web_rel = '$target_web_rel'
+mobile_rel = '$target_mobile_rel'
+
+if os.path.exists(f):
+    try:
+        with open(f, 'r+', encoding='utf-8') as fp:
+            c = fp.read()
+            if web_rel:
+                c = re.sub(r'\"path\":\s*\"(\.\./[^\"]*(?:web)[^\"]*)\"', f'\"path\": \"{web_rel}\"', c)
+            if mobile_rel:
+                c = re.sub(r'\"path\":\s*\"(\.\./[^\"]*(?:mobile)[^\"]*)\"', f'\"path\": \"{mobile_rel}\"', c)
+            fp.seek(0)
+            fp.write(c)
+            fp.truncate()
+    except Exception:
+        pass
+" 2>/dev/null || true
+    echo "  ✅ Workspace: Synchronized $(basename "$ws_file") folder paths"
+  fi
+done
 
 echo "============================================================"
 echo "🎉 REBRANDING COMPLETED SUCCESSFULLY FOR: $BRAND_NAME"

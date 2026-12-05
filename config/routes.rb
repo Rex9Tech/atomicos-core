@@ -86,6 +86,7 @@ Rails.application.routes.draw do
     namespace :ai do
       resources :profiles, only: %i[index show new create edit update destroy]
       resources :runs, only: %i[index show destroy]
+      resources :prices, only: %i[index show new create edit update destroy]
     end
 
     resources :notifications, only: %i[index show new create edit update destroy]
@@ -126,6 +127,7 @@ Rails.application.routes.draw do
   # ===== WEBHOOKS =====
   post "webhooks/stripe", to: "webhooks/stripe#create"
   post "webhooks/myanmyanpay", to: "webhooks/myanmyanpay#create"
+  post "webhooks/google_calendar", to: "webhooks/google_calendar#create"
 
   # ===== OAUTH RETURNS (public — the provider redirects here) =====
   get "integrations/google_calendar/callback", to: "integrations/google_calendar_callbacks#show"
@@ -235,7 +237,12 @@ Rails.application.routes.draw do
       end
 
       namespace :ai do
-        resources :profiles, only: %i[index show create update]
+        resources :profiles, only: %i[index show create update destroy] do
+          collection do
+            get :read_config, path: "config"
+            post :update_sync_prices, path: "sync_prices"
+          end
+        end
         resources :runs, only: %i[index show]
       end
 
@@ -463,6 +470,7 @@ Rails.application.routes.draw do
     # ===== RECORDINGS =====
     resources :recordings do
       member do
+        post :create_transcript, path: "transcripts"
         post :create_finish, path: "finish"
         post :reprocess
       end

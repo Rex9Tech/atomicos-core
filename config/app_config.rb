@@ -2,7 +2,7 @@
 
 # config/app_config.rb
 # ==============================================================================
-# 🏛️ RexOne Core Centralized Application Configuration (Law U2 & Law U14)
+# 🏛️ AtomicOS Core Centralized Application Configuration (Law U2 & Law U14)
 # ==============================================================================
 # Single source of truth for all environment variables, system timeouts, third-party
 # provider keys, and hardware concurrency limits.
@@ -29,7 +29,7 @@ module AppConfig
   # ----------------------------------------------------------------------------
   SECRET_KEY_BASE              = env_or.call("RAILS_SECRET_KEY_BASE") || env_or.call("SECRET_KEY_BASE") || "secret-key-base"
   MASTER_KEY                  = env_or.call("RAILS_MASTER_KEY") || env_or.call("MASTER_KEY") || "master-key"
-  JWT_SECRET_KEY              = env_or.call("RAILS_JWT_SECRET_KEY", "rexone")
+  JWT_SECRET_KEY              = env_or.call("RAILS_JWT_SECRET_KEY", "atomicos")
   JWT_TOKEN                   = ->(user) { Warden::JWTAuth::UserEncoder.new.call(user, :user, nil).first }
 
   # ----------------------------------------------------------------------------
@@ -38,6 +38,10 @@ module AppConfig
   RAILS_ENV                   = env_or.call("RAILS_ENV", "development")
   RAILS_LOG_LEVEL             = env_or.call("RAILS_LOG_LEVEL", "info")
   PORT                        = env_or.call("PORT", "3000").to_i
+  APP_SLUG                    = env_or.call("APP_SLUG", "atomicos").freeze
+  APP_DEEP_LINK_SCHEME        = env_or.call("APP_DEEP_LINK_SCHEME", "atomicos").freeze
+  CLIENT_URL_SCHEMES          = [ "http://", "https://", "mailto:", "tel:", "#{APP_DEEP_LINK_SCHEME}://" ].freeze
+  SERVER_URL_SCHEMES          = [ "http://", "https://", "mailto:", "tel:" ].freeze
   RAILS_SERVER_HOST           = env_or.call("RAILS_SERVER_HOST", "localhost")
   SERVER_BASE_URL             = env_or.call("RAILS_SERVER_BASE_URL", "http://localhost:3000")
   # Google Calendar API (server-side OAuth — the app connects through the
@@ -61,7 +65,7 @@ module AppConfig
   RAILS_MAX_THREADS           = env_or.call("RAILS_MAX_THREADS", "7").to_i
   DB_POOL                     = env_or.call("DB_POOL", RAILS_MAX_THREADS.to_s).to_i
   DATABASE_URL                = env_or.call("RAILS_DATABASE_URL") || env_or.call("DATABASE_URL")
-  TEST_DATABASE_URL           = env_or.call("RAILS_TEST_DATABASE_URL") || DATABASE_URL&.sub(%r{/[^/]+\z}, "/rexone_core_test")
+  TEST_DATABASE_URL           = env_or.call("RAILS_TEST_DATABASE_URL") || DATABASE_URL&.sub(%r{/[^/]+\z}, "/atomicos_core_test")
 
   # ----------------------------------------------------------------------------
   # ⚡ Solid Queue, Concurrency & Workers
@@ -91,7 +95,7 @@ module AppConfig
   STORAGE_PROVIDER            = env_or.call("STORAGE_PROVIDER", "garage")
 
   # Garage S3 Self-Hosted Storage
-  S3_BUCKET                   = env_or.call("S3_BUCKET", "rexone")
+  S3_BUCKET                   = env_or.call("S3_BUCKET", "atomicos")
   S3_ENDPOINT                 = env_or.call("S3_ENDPOINT", "http://garage:3100")
   S3_PUBLIC_ENDPOINT          = env_or.call("S3_PUBLIC_ENDPOINT", "http://localhost:3100")
   S3_REGION                   = env_or.call("S3_REGION", "garage")
@@ -149,6 +153,16 @@ module AppConfig
   MEDIA_MAX_COMPRESSION_PASSES = env_or.call("MEDIA_MAX_COMPRESSION_PASSES", "2").to_i
   MEDIA_PLAYBACK_URL_TTL      = env_or.call("MEDIA_PLAYBACK_URL_TTL", "3600").to_i
 
+  # Meeting Transcript Chunking, Live Speech Limits & Map-Reduce Summarization
+  MEETING_TRANSCRIPT_MAX_CHARS            = env_or.call("MEETING_TRANSCRIPT_MAX_CHARS", "8000").to_i
+  MEETING_TRANSCRIPT_MAX_SEGMENTS         = env_or.call("MEETING_TRANSCRIPT_MAX_SEGMENTS", "100").to_i
+  AI_SUMMARY_CHUNK_MAX_CHARS              = env_or.call("AI_SUMMARY_CHUNK_MAX_CHARS", "12000").to_i
+  SPEECH_LIVE_IDLE_TIMEOUT_SECONDS        = env_or.call("SPEECH_LIVE_IDLE_TIMEOUT_SECONDS", "30").to_i
+  SPEECH_LIVE_MAX_SESSION_SECONDS         = env_or.call("SPEECH_LIVE_MAX_SESSION_SECONDS", "480").to_i
+  SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS  = env_or.call("SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS", "300").to_i
+  SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS  = env_or.call("SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS", "60").to_i
+  SPEECH_LIVE_DIARIZATION_MIN_SECONDS     = env_or.call("SPEECH_LIVE_DIARIZATION_MIN_SECONDS", "8").to_i
+
   # ----------------------------------------------------------------------------
   # 💳 Payments & Stripe
   # ----------------------------------------------------------------------------
@@ -177,7 +191,7 @@ module AppConfig
   BREVO_BASE_URL              = env_or.call("BREVO_BASE_URL", "https://api.brevo.com/v3")
   SMTP_ADDRESS                = env_or.call("SMTP_ADDRESS", "smtp.gmail.com")
   SMTP_PORT                   = env_or.call("SMTP_PORT", "587").to_i
-  SMTP_DOMAIN                 = env_or.call("SMTP_DOMAIN", "rexone.com")
+  SMTP_DOMAIN                 = env_or.call("SMTP_DOMAIN", "atomicos.io")
   SMTP_USERNAME               = env_or.call("SMTP_USERNAME", "")
   SMTP_PASSWORD               = env_or.call("SMTP_PASSWORD", "")
 
@@ -192,11 +206,13 @@ module AppConfig
   NOTIFICATION_DISCARDED_RETENTION_DAYS = env_or.call("NOTIFICATION_DISCARDED_RETENTION_DAYS", "7").to_i
 
   # ----------------------------------------------------------------------------
-  # 🤖 AI Providers (DeepSeek & Gemini)
+  # 🤖 AI Providers (DeepSeek, Gemini, OpenAI & Anthropic)
   # ----------------------------------------------------------------------------
+  AI_DEFAULT_PROVIDER         = env_or.call("AI_DEFAULT_PROVIDER", "deepseek").downcase.freeze
+  AI_PRICING_REGISTRY_URL     = env_or.call("AI_PRICING_REGISTRY_URL", "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json").freeze
   DEEPSEEK_API_KEY            = env_or.call("DEEPSEEK_API_KEY", "")
   DEEPSEEK_BASE_URL           = env_or.call("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
-  DEEPSEEK_MODEL              = env_or.call("DEEPSEEK_MODEL", "deepseek-v4-flash")
+  DEEPSEEK_MODEL              = env_or.call("DEEPSEEK_MODEL", "deepseek-chat")
   GEMINI_API_KEY              = env_or.call("GEMINI_API_KEY", "")
   # Native Gemini API root — services append their own /v1beta/... paths.
   # Do NOT put /v1beta/openai here: that is the OpenAI-compatibility base and
@@ -204,6 +220,12 @@ module AppConfig
   GEMINI_BASE_URL             = env_or.call("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com")
   GEMINI_OPENAI_BASE_URL      = env_or.call("GEMINI_OPENAI_BASE_URL", "#{GEMINI_BASE_URL.chomp('/')}/v1beta/openai")
   GEMINI_MODEL                = env_or.call("GEMINI_MODEL", "gemini-2.5-flash")
+  OPENAI_API_KEY              = env_or.call("OPENAI_API_KEY", "")
+  OPENAI_BASE_URL             = env_or.call("OPENAI_BASE_URL", "https://api.openai.com/v1")
+  OPENAI_MODEL                = env_or.call("OPENAI_MODEL", "gpt-4o-mini")
+  ANTHROPIC_API_KEY           = env_or.call("ANTHROPIC_API_KEY", "")
+  ANTHROPIC_BASE_URL          = env_or.call("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1")
+  ANTHROPIC_MODEL             = env_or.call("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest")
 
   # ----------------------------------------------------------------------------
   # 🎙️ Speech Services (Azure & Custom TTS/STT)
@@ -219,9 +241,8 @@ module AppConfig
   # ----------------------------------------------------------------------------
   # 🤖 AI & STT provider routing (AtomicOS re-apply)
   # ----------------------------------------------------------------------------
-  # The mobile stack routes chat + batch STT through OpenRouter's paid key and
+  # The mobile stack routes batch STT through OpenRouter's paid key and
   # keeps the direct Gemini session for live STT (see SpeechService::OpenRouterSpeech).
-  AI_SERVICE_PROVIDER         = env_or.call("AI_SERVICE_PROVIDER", "deepseek")
   OPENROUTER_API_KEY          = env_or.call("OPENROUTER_API_KEY", "")
   OPENROUTER_BASE_URL         = env_or.call("OPENROUTER_BASE_URL", "https://openrouter.ai/api")
   OPENROUTER_MODEL            = env_or.call("OPENROUTER_MODEL", "google/gemini-3.8-flash")
@@ -235,7 +256,7 @@ module AppConfig
   GEMINI_STT_MODEL            = env_or.call("GEMINI_STT_MODEL", "gemini-3.5-flash")
   GEMINI_LIVE_MODEL           = env_or.call("GEMINI_LIVE_MODEL", "gemini-3.5-transcribe-live")
   # Live transcription is billed by audio duration (≈$1 per 1M audio tokens
-  # at ~25 tokens/sec); used by Ai::PricingService for ai_runs "transcribe"
+  # at ~25 tokens/sec); used by Ai::RunService for ai_runs "transcribe"
   # cost estimates — tune to the provider's current rate card.
   GEMINI_LIVE_AUDIO_USD_PER_MINUTE = env_or.call("GEMINI_LIVE_AUDIO_USD_PER_MINUTE", "0.0015")
   GEMINI_STT_FALLBACK_MODEL   = env_or.call("GEMINI_STT_FALLBACK_MODEL", "gemini-3.5-flash-lite")
@@ -278,7 +299,7 @@ module AppConfig
       return base if path.blank?
 
       p = path.to_s.strip
-      return p if p.start_with?("http://", "https://", "mailto:", "tel:", "rexone://")
+      return p if p.start_with?(*CLIENT_URL_SCHEMES)
 
       p = "/#{p}" unless p.start_with?("/")
       "#{base}#{p}"
@@ -289,7 +310,7 @@ module AppConfig
       return base if path.blank?
 
       p = path.to_s.strip
-      return p if p.start_with?("http://", "https://", "mailto:", "tel:")
+      return p if p.start_with?(*SERVER_URL_SCHEMES)
 
       p = "/#{p}" unless p.start_with?("/")
       "#{base}#{p}"

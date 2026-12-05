@@ -674,7 +674,7 @@ module Openapi
           type: :string,
           nullable: true,
           enum: AiConstants::ProfileKey::ALL,
-          default: AiConstants::ProfileKey::CHAT_DEFAULT,
+          default: AiConstants::ProfileKey::CHAT,
           description: "Server-controlled AI profile. Raw provider parameters are not accepted from clients."
         }
       ),

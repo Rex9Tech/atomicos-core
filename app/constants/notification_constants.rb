@@ -90,6 +90,7 @@ module NotificationConstants
     RECORDING_COMPLETED     = "recording_completed".freeze
     ATOM_UPDATED            = "atom_updated".freeze
     ASSET_PROCESSED         = "asset_processed".freeze
+    MEETING_REMINDER        = "meeting_reminder".freeze
   end
 
   module DefaultNotifications

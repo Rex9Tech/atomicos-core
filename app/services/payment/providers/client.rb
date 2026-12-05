@@ -6,10 +6,13 @@ module Payment
     class Client
       class << self
         delegate :create_customer,
-                 :get_session,
                  :cancel_subscription,
                  :resume_subscription,
                  to: :stripe_provider
+
+        def get_session(session_id, provider: nil)
+          provider(provider).get_session(session_id)
+        end
 
         # Coupons: Stripe sync only makes sense when the Stripe rail is
         # configured. The MMPay deployment keeps coupons fully local — the

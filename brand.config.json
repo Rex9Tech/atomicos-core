@@ -1,29 +1,29 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "brand": {
-    "name": "RexOne",
-    "slug": "rexone",
-    "shortName": "RexOne",
-    "description": "Unified Cross-Platform Product Foundation",
+    "name": "AtomicOS",
+    "slug": "atomicos",
+    "shortName": "AtomicOS",
+    "description": "A Neural Network for your notes, meetings, and files",
     "company": "Rex9",
     "author": "Rex (Htet Naing)",
-    "website": "https://rex9.me",
-    "domain": "rexone.com",
-    "supportEmail": "support@rexone.com",
+    "website": "https://atomicos.io",
+    "domain": "atomicos.io",
+    "supportEmail": "support@atomicos.io",
     "logoPath": "brand/logo.png"
   },
   "mobile": {
-    "appName": "RexOne",
-    "packageName": "com.rex9.rexone",
-    "bundleId": "com.rex9.rexone"
+    "appName": "AtomicOS",
+    "packageName": "com.rex9.atomicos",
+    "bundleId": "com.rex9.atomicos"
   },
   "web": {
-    "appName": "RexOne Web",
-    "title": "RexOne — Product Foundation",
-    "shortName": "RexOne"
+    "appName": "AtomicOS",
+    "title": "AtomicOS — AI Neural Network",
+    "shortName": "AtomicOS"
   },
   "core": {
-    "appName": "RexOne Core",
-    "mailerSender": "support@rexone.com"
+    "appName": "AtomicOS Core",
+    "mailerSender": "support@atomicos.io"
   }
 }

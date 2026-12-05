@@ -17,7 +17,7 @@ class V1::Integrations::GoogleCalendarController < V1::ApplicationController
     )
   end
 
-  # GET /v1/integrations/google_calendar/authorize?scheme=atomic
+  # GET /v1/integrations/google_calendar/authorize?scheme=atomicos
   def authorize
     render_json_response(
       status_code: 200,
@@ -84,6 +84,7 @@ class V1::Integrations::GoogleCalendarController < V1::ApplicationController
       attributes[:alert_lead_minutes] = params[:alert_lead_minutes].to_i.clamp(1, 1440)
     end
     @connection.update!(attributes)
+    Calendar::SyncGoogleEventsJob.perform_later(@connection.id) if @connection.alerts_enabled?
 
     render_json_response(
       status_code: 200,
@@ -95,6 +96,7 @@ class V1::Integrations::GoogleCalendarController < V1::ApplicationController
   # DELETE /v1/integrations/google_calendar
   def destroy
     connection = current_user.google_calendar_connection
+    stop_watch_channel(connection)
     revoke_google_token(connection)
     connection&.destroy!
 
@@ -154,7 +156,7 @@ class V1::Integrations::GoogleCalendarController < V1::ApplicationController
   def oauth_state
     scheme = params[:scheme].to_s[/\A[a-z0-9-]{3,30}\z/]
     Rails.application.message_verifier(:google_calendar_oauth).generate(
-      { "user_id" => current_user.id, "scheme" => scheme || "atomic" },
+      { "user_id" => current_user.id, "scheme" => scheme || AppConfig::APP_DEEP_LINK_SCHEME },
       expires_in: 30.minutes
     )
   end
@@ -166,6 +168,15 @@ class V1::Integrations::GoogleCalendarController < V1::ApplicationController
     Time.zone.parse(value.to_s)
   rescue ArgumentError, TypeError
     nil
+  end
+
+  def stop_watch_channel(connection)
+    return if connection&.watch_channel_id.blank? || connection.watch_resource_id.blank?
+
+    Google::CalendarClient.new(connection).stop_watch(
+      channel_id: connection.watch_channel_id,
+      resource_id: connection.watch_resource_id
+    )
   end
 
   def revoke_google_token(connection)

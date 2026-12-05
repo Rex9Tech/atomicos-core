@@ -177,10 +177,10 @@ module Chat
         result = Ai::RunService.execute_chat(
           user: message.room.user,
           feature: AiConstants::RunFeature::CHAT,
-          profile_key: message.ai_profile&.key || AiConstants::ProfileKey::CHAT_DEFAULT,
+          profile_key: message.ai_profile&.key || AiConstants::ProfileKey::CHAT,
           messages: conversation_for(message),
           chat_message: message,
-          request_metadata: { AiConstants::RequestMetadata::ROOM_ID => message.room_id }
+          metadata: { AiConstants::RequestMetadata::ROOM_ID => message.room_id }
         )
 
         raise Ai::Providers::Error, result[:error] if result[:error].present?

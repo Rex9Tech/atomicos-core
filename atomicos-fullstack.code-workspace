@@ -1,0 +1,27 @@
+{
+  "folders": [
+    {
+      "name": "Core",
+      "path": ".",
+    },
+    {
+      "name": "Web",
+      "path": "../atomicos-web",
+    },
+    {
+      "name": "Mobile",
+      "path": "../atomicos-mobile",
+    },
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.git": true,
+    },
+    "flutterTools.displayGetxContextMenu": false,
+    "flutterTools.displayMobxContextMenu": false,
+    "flutterTools.displayRiverpodContextMenu": false,
+    "flutterTools.displayModularContextMenu": false,
+    "flutterTools.displaySignalsContextMenu": false,
+    "yaml.maxItemsComputed": 20000,
+  },
+}

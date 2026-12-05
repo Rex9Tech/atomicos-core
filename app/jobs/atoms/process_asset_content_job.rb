@@ -8,7 +8,7 @@
 class Atoms::ProcessAssetContentJob < ApplicationJob
   LOG_PREFIX = "[ATOM-ASSET]".freeze
 
-  queue_as :default
+  queue_as :ai
 
   # Transcription + summarization are provider calls that usually recover on
   # their own (503/429 windows roll within a minute): retry on a short fixed
@@ -73,17 +73,17 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   # Summaries run through Ai::RunService so each call is recorded in ai_runs
-  # (tokens + OpenRouter-priced cost) — previously they bypassed run logging.
+  # (tokens + Ai::CostCalculator cost).
   def summarize(atom, text, locale: nil)
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
       locale: locale,
-      request_metadata: { "atom_id" => atom.id, "flow" => "asset_upload" }
+      metadata: { atom_id: atom.id, flow: "asset_upload" }
     )
     raise "summarize error: #{result[:error]}" if result[:error].present?
 
-    AiService::Client.text_from(result).to_s.strip
+    Ai::Providers::Client.text_from(result).to_s.strip
   end
 
   def broadcast(atom)
@@ -107,6 +107,9 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       push_body: "\"#{title}\" has finished processing.",
       link: "/atoms/#{atom.id}",
       clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      operation_id: "atom_asset:#{atom.id}",
+      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+      operation_status: NotificationConstants::OperationStatus::COMPLETED,
       data: {
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
         atom_id: atom.id

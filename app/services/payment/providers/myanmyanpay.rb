@@ -34,18 +34,48 @@ module Payment
       RESUME_WINDOW = 15.minutes
       CHECKOUT_LOG_PREFIX = "[MMPay Checkout]".freeze
 
-      Error = Class.new(StandardError)
+      Error = Class.new(Payment::Providers::Error)
+      SignatureVerificationError = Class.new(Payment::Providers::Error)
+      WebhookEvent = Struct.new(:id, :type, :livemode, :payload, keyword_init: true)
+      SUPPORTED_WEBHOOK_EVENT_TYPES = %w[
+        tx:success
+        tx:failed
+        tx:refunded
+        tx:cancel
+        tx:expire
+      ].freeze
 
       # ===== Webhook (callback) verification =====
       #
-      # [raw_body] must be the exact bytes received — the signature covers them.
-      def verify_webhook(raw_body, nonce, signature)
+      # [payload] must be the exact bytes received — the signature covers them.
+      # [signature] is a Hash `{ nonce: ..., signature: ... }` from request headers.
+      def verify_webhook(payload, signature)
+        nonce, sig = extract_signature_parts(signature)
         secret = secret_key
-        return false if secret.empty?
-        return false if nonce.to_s.empty? || signature.to_s.empty?
 
-        expected = sign(nonce, raw_body)
-        ActiveSupport::SecurityUtils.secure_compare(expected, signature.to_s.downcase)
+        if secret.empty? || nonce.empty? || sig.empty?
+          raise SignatureVerificationError, "Missing MyanMyanPay webhook signature or secret"
+        end
+
+        expected = sign(nonce, payload)
+        unless ActiveSupport::SecurityUtils.secure_compare(expected, sig.downcase)
+          raise SignatureVerificationError, "Invalid MyanMyanPay webhook signature"
+        end
+
+        parsed = JSON.parse(payload)
+        provider_event_id = parsed["transactionRefId"].presence ||
+                            "#{parsed["status"]}:#{parsed["orderId"]}"
+
+        WebhookEvent.new(
+          id: provider_event_id,
+          type: event_type_for(parsed),
+          livemode: !sandbox?,
+          payload: parsed
+        )
+      end
+
+      def supported_webhook_event?(event_type)
+        SUPPORTED_WEBHOOK_EVENT_TYPES.include?(event_type.to_s)
       end
 
       # Heartbeats (SUCCESS + TOUCHED) and PENDING creations carry no final
@@ -108,6 +138,9 @@ module Payment
 
       # ===== Server-side client (checkout create-payment rail) =====
       #
+      # TODO(myanmyanpay): Verify live MMQR merchant endpoints, sandbox-* path
+      # convention, handshake/create/get/cancel fields, and webhook callback
+      # payload keys (transactionRefId, condition, status) against MMPay docs.
       # The gateway handshakes before every create/get/cancel with the SAME
       # orderId + nonce it sends in the follow-up payload.
       def handshake(order_id:, nonce: nil)
@@ -164,7 +197,14 @@ module Payment
       # The QR payload is stored verbatim on the purchase (metadata) so that
       # refresh/resume re-displays the SAME QR without a second create.
       def create_checkout_session(user_id:, product_id:, success_url: nil, cancel_url: nil, coupon: nil, final_amount: nil, **)
+        unless AppSetting.current.myanmyanpay_enabled?
+          return { error: "MyanMyanPay is currently disabled." }
+        end
+
         product = Payment::Product.find(product_id)
+        unless product.available_on_myanmyanpay?
+          return { error: "This product is not available via MyanMyanPay." }
+        end
 
         live = live_pending_purchase(user_id: user_id, product_id: product_id)
         if live && live.metadata&.dig("qr").present?
@@ -235,6 +275,35 @@ module Payment
       rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
         Rails.logger.error("#{CHECKOUT_LOG_PREFIX} persist failed: #{e.class} #{e.message}")
         { error: "Unable to record the payment session. Please try again." }
+      end
+
+      def get_session(session_id)
+        order_id = session_id.to_s
+        purchase = Payment::Purchase
+                   .where(provider: PaymentConstants::Provider::MYANMYANPAY)
+                   .where("metadata ->> 'order_id' = ?", order_id)
+                   .order(created_at: :desc)
+                   .first
+
+        if purchase.nil?
+          return { error: MessageService::Payment.t(MessageService::Payment::SESSION_NOT_FOUND) }
+        end
+
+        status = session_status(purchase)
+        window_end = purchase.created_at + RESUME_WINDOW
+
+        {
+          provider: PaymentConstants::Provider::MYANMYANPAY,
+          order_id: order_id,
+          purchase_id: purchase.id,
+          product_id: purchase.product_id,
+          status: status,
+          amount: purchase.unit_amount,
+          currency: purchase.currency.to_s.upcase,
+          paid_at: purchase.paid_at&.iso8601,
+          expires_at: window_end.utc.iso8601,
+          qr: status == "pending" ? purchase.metadata&.dig("qr") : nil
+        }
       end
 
       # ===== Entitlement fulfilment (runs from process_webhook on SUCCESS) =====
@@ -525,9 +594,30 @@ module Payment
         subscription
       end
 
+      def extract_signature_parts(signature)
+        if signature.is_a?(Hash)
+          [
+            (signature[:nonce] || signature["nonce"]).to_s,
+            (signature[:signature] || signature["signature"]).to_s
+          ]
+        else
+          [ "", signature.to_s ]
+        end
+      end
+
+      def session_status(purchase)
+        return "succeeded" if purchase.succeeded?
+        return "failed" if purchase.failed?
+
+        window_end = purchase.created_at + RESUME_WINDOW
+        return "expired" if window_end < Time.current
+
+        "pending"
+      end
+
       def webhook_url
         base = AppConfig::SERVER_BASE_URL.to_s
-        base = "https://atomicos-core.khantsithu.tech" if base.blank? || base.include?("localhost")
+        base = "https://core.atomicos.io" if base.blank? || base.include?("localhost")
         "#{base.chomp('/')}/webhooks/myanmyanpay"
       end
 
@@ -556,6 +646,7 @@ module Payment
       end
 
       def post_json(path, body, nonce:, btoken: nil)
+        # TODO(myanmyanpay): Confirm production MMQR API base URL and auth headers.
         base = sanitize(AppConfig::MMPAY_API_BASE_URL.to_s)
         base = "https://ezapi.myanmyanpay.com" if base.empty?
         uri = URI.join(base, path)

@@ -7,7 +7,7 @@ RSpec.describe Payment::ProcessWebhookJob, type: :job do
 
     described_class.perform_now(event.id)
 
-    expect(Payment::Providers::Client).to have_received(:process_webhook).with(event.payload)
+    expect(Payment::Providers::Client).to have_received(:process_webhook).with(event.payload, provider: event.provider)
     expect(event.reload).to have_attributes(status: "processed", attempt_count: 1, last_error: nil)
   end
 

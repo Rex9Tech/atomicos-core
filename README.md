@@ -463,6 +463,14 @@ Solid Queue is part of the application architecture, not an afterthought. RexOne
 
 The API, worker (`waka`), and media processor run as separate services in Docker, keeping request handling, async I/O, and CPU-intensive operations independently scalable.
 
+#### Long-Meeting Transcript Streaming, Waka AI Processing & Map-Reduce Summarization
+
+- **Unified Always-Array Ingest (`POST /v1/recordings/:id/transcripts`)**: Long and short meetings alike use one unified ordered array format (`recording_transcripts` / `Recording::Transcript` keyed by `(recording_id, sequence_index)`), automatically splitting oversized batches by `MEETING_TRANSCRIPT_MAX_CHARS` / `MEETING_TRANSCRIPT_MAX_SEGMENTS` so client timeouts never drop meeting data.
+- **Seamless Live STT Socket Rotation**: `SpeechService::GeminiSession` rotates upstream live WebSockets cleanly at `SPEECH_LIVE_MAX_SESSION_SECONDS` (and recovers on unexpected closes while buffering audio in flight) so devs can test multi-hour session behavior in 30s–1m runs by tuning `SPEECH_LIVE_*` in `.env`.
+- **Waka `:ai` Queue & Zero-Truncation Summarization**: `Recordings::SummarizeAtomJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::DiarizeTranscriptJob` run asynchronously on the `ai` (Waka) queue—never blocking API requests—with deterministic `operation_id` notification tracking so retries never duplicate notifications. `Ai::RunService.execute_summarize` runs hierarchical map-reduce summarization above `AI_SUMMARY_CHUNK_MAX_CHARS`, writing summaries in the user's device locale while preserving original-language technical terms and key phrases.
+- **Event-Driven Google Calendar Watch & UTC Meeting Reminders**: Connecting Google Calendar registers an HTTPS push watch (`POST /webhooks/google_calendar`, renewed daily via `Calendar::RenewWatchesJob`) and runs `Calendar::SyncGoogleEventsJob` incrementally using Google's `syncToken`. Events normalize strictly to UTC (`start_at`, `end_at`) and schedule `Calendar::SendMeetingReminderJob` at `T - alert_lead_minutes` to deliver push + in-app notifications linking directly to `/live-activity` with `OperationTracker` deduplication (`calendar_reminder:<event_id>:<start_unix>`).
+- **Configurable Limits (ENV)**: `MEDIA_MAX_VIDEO_SIZE_MB` (default `300` / `10` without media container), `MEDIA_MAX_AUDIO_SIZE_MB` (`100` / `10`), `MEDIA_MAX_IMAGE_SIZE_MB` (`10` / `5`), `MEDIA_MAX_OTHER_SIZE_MB` (`30`), `MEETING_TRANSCRIPT_MAX_CHARS` (`8000`), `MEETING_TRANSCRIPT_MAX_SEGMENTS` (`100`), `AI_SUMMARY_CHUNK_MAX_CHARS` (`12000`), `SPEECH_LIVE_IDLE_TIMEOUT_SECONDS` (`30`), `SPEECH_LIVE_MAX_SESSION_SECONDS` (`480`), `SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS` (`300`), `SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS` (`60`), `SPEECH_LIVE_DIARIZATION_MIN_SECONDS` (`8`), `APP_SLUG`, and `APP_DEEP_LINK_SCHEME`.
+
 ## ⚡ Quick Start
 
 With Docker installed, you do **not** need multiple terminals. All Core services (PostgreSQL 18, Rails 8 API, Solid Queue workers, self-hosted Garage S3 storage, and media processor) run together in a single command:
@@ -498,7 +506,7 @@ cd ../rexone-web && ./scripts/dev.sh
 Built-in operational consoles are mounted directly into the engine, secured by administrative authorization and centralized through `AdminAuthService` (with automated attempt cooldowns, IP failure lockouts, and `Rack::Attack` rate limiting):
 
 - **Resource Administration**: `/admin` (Administrate engine for core models, users, and credentials)
-- **AI Profiles & Diagnostics**: `/admin/ai/profiles` (prompt models) & `/admin/ai/runs` (telemetry audit)
+- **AI Profiles, Prices & Diagnostics**: `/admin/ai/profiles` (prompt models), `/admin/ai/prices` (token rate cards), & `/admin/ai/runs` (telemetry audit)
 - **Application Performance Monitoring (APM)**: `/admin/pulse` (request, SQL query, and job latency metrics)
 - **Error Tracking**: `/admin/red` (Rails Error Dashboard with stack traces and request parameters)
 - **Queue & Real-Time Inspection**: `/admin/queue` (Solid Queue), `/admin/cache`, and `/admin/cable`

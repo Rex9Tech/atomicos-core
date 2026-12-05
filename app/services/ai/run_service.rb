@@ -3,19 +3,20 @@
 # app/services/ai/run_service.rb
 module Ai
   class RunService
-    Error = Class.new(StandardError)
-
     class << self
       def list(params = {})
         scope = Ai::Run.includes(:profile, :user, :chat_message)
-        scope = scope.where(feature: params[:feature]) if params[:feature].present? && params[:feature] != "all"
-        scope = scope.where(status: params[:status]) if params[:status].present? && params[:status] != "all"
-        scope = scope.where(provider: params[:provider]) if params[:provider].present? && params[:provider] != "all"
-        scope = scope.where(model: params[:model]) if params[:model].present? && params[:model] != "all"
+        scope = scope.where(feature: params[:feature]) if params[:feature].present? && params[:feature] != AiConstants::Filter::ALL
+        scope = scope.where(status: params[:status]) if params[:status].present? && params[:status] != AiConstants::Filter::ALL
+        scope = scope.where(provider: params[:provider]) if params[:provider].present? && params[:provider] != AiConstants::Filter::ALL
+        scope = scope.where(model: params[:model]) if params[:model].present? && params[:model] != AiConstants::Filter::ALL
         scope = scope.where(ai_profile_id: params[:profile_id]) if params[:profile_id].present?
         scope = scope.where(user_id: params[:user_id]) if params[:user_id].present?
         if params[:search].present?
-          scope = scope.where("ai_runs.model ILIKE :q OR ai_runs.feature ILIKE :q", q: "%#{params[:search]}%")
+          scope = scope.left_joins(:profile).where(
+            "ai_runs.model ILIKE :q OR ai_runs.feature ILIKE :q OR ai_runs.provider ILIKE :q OR ai_profiles.key ILIKE :q",
+            q: "%#{params[:search]}%"
+          )
         end
         scope
       end
@@ -24,11 +25,11 @@ module Ai
         Ai::Run.includes(:profile, :user, :chat_message).find(id)
       end
 
-      def execute_chat(user:, feature:, profile_key:, messages:, chat_message: nil, prompt_values: {}, request_metadata: {})
+      def execute_chat(user:, feature:, profile_key:, messages:, chat_message: nil, prompt_values: {}, metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key)
         prepared_messages = with_system_prompt(profile, messages, prompt_values)
         llm_messages = Ai::ToonService.prepare_messages_for_llm(prepared_messages)
-        run = create_run!(user, profile, feature, llm_messages, chat_message, request_metadata)
+        run = create_run!(user, profile, feature, llm_messages, chat_message, metadata)
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         result = Ai::Providers::Client.chat(
@@ -41,15 +42,15 @@ module Ai
         )
 
         latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
-        choice = result.dig("choices", 0) || {}
-        message_obj = choice["message"] || {}
-        output = message_obj["content"].to_s
+        choice = result.dig(AiConstants::ResponseKeys::CHOICES, 0) || {}
+        message_obj = choice[AiConstants::ResponseKeys::MESSAGE] || {}
+        output = message_obj[AiConstants::ResponseKeys::CONTENT].to_s
 
         if result[:error].present?
           fail_run!(run, result[:error], latency_ms, result)
         elsif output.blank?
-          finish_reason = choice["finish_reason"]
-          error_msg = if finish_reason == "length"
+          finish_reason = choice[AiConstants::ResponseKeys::FINISH_REASON]
+          error_msg = if finish_reason == AiConstants::ResponseKeys::LENGTH
             "AI provider token limit exceeded during generation (finish_reason: length)"
           else
             ::MessageService::Ai.t(::MessageService::Ai::NO_RESPONSE)
@@ -58,7 +59,7 @@ module Ai
           result[:error] = error_msg
         else
           converted_output = Ai::ToonService.toon_to_json(output)
-          message_obj["content"] = converted_output
+          message_obj[AiConstants::ResponseKeys::CONTENT] = converted_output
           complete_run!(run, result, latency_ms)
         end
         result
@@ -68,60 +69,33 @@ module Ai
         raise
       end
 
-      # Text summarization (meeting transcripts, atom processing, …): records
-      # an ai_runs row (feature: "summarize") with tokens, latency and the
-      # OpenRouter-priced cost, so admins can audit summary usage alongside chat.
-      def execute_summarize(user:, text:, profile_key: nil, locale: nil, request_metadata: {})
-        profile = Ai::ProfileService.resolve!(profile_key)
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, metadata: {})
+        profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
         language = summary_language_for(locale)
-        messages = [
-          {
-            role: AiConstants::ChatRole::SYSTEM,
-            content: format(
-              AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
-              today: Time.zone.today.strftime("%A, %Y-%m-%d"),
-              language: language
-            )
-          },
-          { role: AiConstants::ChatRole::USER, content: text.to_s.truncate(12_000) }
-        ]
-        run = create_run!(user, profile, AiConstants::RunFeature::SUMMARIZE, messages, nil, request_metadata)
-        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        clean_text = text.to_s.strip
+        max_chars = [ AppConfig::AI_SUMMARY_CHUNK_MAX_CHARS, 1_000 ].max
 
-        result = Ai::Providers::Client.chat(
-          provider: profile.provider,
-          messages: messages,
-          model: profile.model,
-          temperature: 0.5,
-          max_tokens: 3_000,
-          timeout_seconds: profile.timeout_seconds
-        )
-
-        latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
-        output = AiService::Client.text_from(result)
-
-        if result[:error].present?
-          fail_run!(run, result[:error], latency_ms, result)
-        elsif output.blank?
-          error_msg = ::MessageService::Ai.t(::MessageService::Ai::NO_RESPONSE)
-          fail_run!(run, error_msg, latency_ms, result)
-          result[:error] = error_msg
-        else
-          complete_run!(run, result, latency_ms)
+        if clean_text.length <= max_chars
+          return summarize_single_pass(
+            user: user,
+            profile: profile,
+            text: clean_text,
+            language: language,
+            metadata: metadata
+          )
         end
-        result
-      rescue StandardError => error
-        latency_ms = started_at ? ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round : nil
-        fail_run!(run, error.message, latency_ms) if run
-        raise
+
+        summarize_map_reduce(
+          user: user,
+          profile: profile,
+          text: clean_text,
+          language: language,
+          max_chars: max_chars,
+          metadata: metadata
+        )
       end
 
-      # ---- Live transcription (SpeechLiveChannel) --------------------------
-      # One ai_runs row per live STT session (feature "transcribe") so admins
-      # can audit duration and cost alongside chat/summarize runs. These are
-      # speech sessions, not LLM calls, so they carry no AI profile.
-
-      def start_transcribe(user:, provider:, model:, request_metadata: {})
+      def start_transcribe(user:, provider:, model:, metadata: {})
         Ai::Run.create!(
           user: user,
           profile: nil,
@@ -129,24 +103,20 @@ module Ai
           provider: provider,
           model: model,
           status: AiConstants::RunStatus::PROCESSING,
-          request_metadata: request_metadata
+          metadata: metadata
         )
       end
 
-      # Finalizes a live-transcription run; auditing never breaks the speech
-      # path — worst case the row keeps its "processing" status.
       def finish_transcribe(run, audio_seconds: nil, transcript_chars: nil, latency_ms: nil, error: nil)
-        metadata = run.request_metadata.to_h
-        metadata["audio_seconds"] = audio_seconds.round(2) if audio_seconds.present?
-
+        run.metadata.audio_seconds = audio_seconds.round(2) if audio_seconds.present?
         cost = transcribe_cost(run, audio_seconds)
+
         run.update!(
           status: error.present? ? AiConstants::RunStatus::FAILED : AiConstants::RunStatus::COMPLETED,
           output_chars: transcript_chars.to_i,
           latency_ms: latency_ms,
           error: error,
-          cost_usd: cost,
-          request_metadata: metadata
+          cost: cost || 0.0
         )
 
         if error.blank? && run.user.present? && audio_seconds.to_f.positive?
@@ -166,23 +136,142 @@ module Ai
 
       private
 
+      SUMMARY_LANGUAGES = {
+        "en" => "English",
+        "my" => "Burmese (Myanmar language)"
+      }.freeze
+
       def summary_language_for(locale)
         code = (locale.presence || I18n.locale).to_s.downcase.split(/[-_,;\s]/).first
-        case code
-        when "my" then "Burmese (Myanmar language)"
-        else "English"
+        SUMMARY_LANGUAGES.fetch(code, "English")
+      end
+
+      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, metadata: {})
+        resolved_prompt = system_prompt || format(
+          AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
+          today: Time.zone.today.strftime("%A, %Y-%m-%d"),
+          language: language
+        )
+        messages = [
+          { role: AiConstants::ChatRole::SYSTEM, content: resolved_prompt },
+          { role: AiConstants::ChatRole::USER, content: text }
+        ]
+        run = create_run!(user, profile, AiConstants::RunFeature::SUMMARIZE, messages, nil, metadata)
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+        result = Ai::Providers::Client.chat(
+          provider: profile.provider,
+          messages: messages,
+          model: profile.model,
+          temperature: 0.5,
+          max_tokens: 3_000,
+          timeout_seconds: profile.timeout_seconds
+        )
+
+        latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+        output = Ai::Providers::Client.text_from(result)
+
+        if result[:error].present?
+          fail_run!(run, result[:error], latency_ms, result)
+        elsif output.blank?
+          error_msg = ::MessageService::Ai.t(::MessageService::Ai::NO_RESPONSE)
+          fail_run!(run, error_msg, latency_ms, result)
+          result[:error] = error_msg
+        else
+          complete_run!(run, result, latency_ms)
         end
+        result
+      rescue StandardError => error
+        latency_ms = started_at ? ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round : nil
+        fail_run!(run, error.message, latency_ms) if run
+        raise
+      end
+
+      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, metadata: {})
+        chunks = split_text_for_summary(text, max_chars)
+        total_chunks = chunks.size
+        today = Time.zone.today.strftime("%A, %Y-%m-%d")
+        base_meta = metadata.respond_to?(:to_h) ? metadata.to_h.dup : {}
+
+        partial_summaries = []
+        chunks.each_with_index do |chunk, idx|
+          chunk_prompt = format(
+            AiConstants::AiPrompt::SUMMARIZE_CHUNK,
+            chunk_number: idx + 1,
+            total_chunks: total_chunks,
+            today: today,
+            language: language
+          )
+          chunk_result = summarize_single_pass(
+            user: user,
+            profile: profile,
+            text: chunk,
+            language: language,
+            system_prompt: chunk_prompt,
+            metadata: base_meta.merge("chunk_index" => idx, "total_chunks" => total_chunks)
+          )
+          return chunk_result if chunk_result[:error].present?
+
+          partial_summaries << Ai::Providers::Client.text_from(chunk_result)
+        end
+
+        combined = partial_summaries.each_with_index.map do |part, idx|
+          "### Section #{idx + 1}/#{total_chunks}\n#{part}"
+        end.join("\n\n")
+
+        if combined.length > max_chars
+          return summarize_map_reduce(
+            user: user,
+            profile: profile,
+            text: combined,
+            language: language,
+            max_chars: max_chars,
+            metadata: base_meta
+          )
+        end
+
+        summarize_single_pass(
+          user: user,
+          profile: profile,
+          text: combined,
+          language: language,
+          metadata: base_meta.merge("total_chunks" => total_chunks)
+        )
+      end
+
+      def split_text_for_summary(text, max_chars)
+        return [ text ] if text.length <= max_chars
+
+        chunks = []
+        remaining = text.dup
+
+        until remaining.empty?
+          if remaining.length <= max_chars
+            chunks << remaining.strip
+            break
+          end
+
+          slice = remaining[0, max_chars]
+          split_at = slice.rindex("\n\n") || slice.rindex(/\n/) || slice.rindex(/[.!?]\s/) || slice.rindex(/\s/)
+          split_at = max_chars if split_at.nil? || split_at < (max_chars / 2)
+
+          part = remaining[0, split_at].strip
+          chunks << part if part.present?
+          remaining = remaining[split_at..].to_s.strip
+        end
+
+        chunks
       end
 
       def with_system_prompt(profile, messages, prompt_values)
         prompt = Ai::ProfileService.prompt_for(profile, **prompt_values)
         return messages if prompt.blank?
-        return messages if messages.any? { |msg| msg[:role] == AiConstants::ChatRole::SYSTEM || msg["role"] == AiConstants::ChatRole::SYSTEM }
+        return messages if messages.any? { |msg| msg[:role] == AiConstants::ChatRole::SYSTEM || msg[AiConstants::ResponseKeys::ROLE] == AiConstants::ChatRole::SYSTEM }
 
         [ { role: AiConstants::ChatRole::SYSTEM, content: prompt }, *messages ]
       end
 
-      def create_run!(user, profile, feature, messages, chat_message, request_metadata)
+      def create_run!(user, profile, feature, messages, chat_message, metadata)
         Ai::Run.create!(
           user: user,
           profile: profile,
@@ -192,36 +281,87 @@ module Ai
           model: profile.model,
           status: AiConstants::RunStatus::PROCESSING,
           input_messages_count: messages.size,
-          input_chars: messages.sum { |msg| msg[:content].to_s.length + msg["content"].to_s.length },
-          request_metadata: request_metadata
+          input_chars: messages.sum { |msg| msg[:content].to_s.length + msg[AiConstants::ResponseKeys::CONTENT].to_s.length },
+          metadata: metadata
         )
       end
 
       def complete_run!(run, result, latency_ms)
-        usage = result["usage"] || {}
-        choice = result.dig("choices", 0) || {}
-        message_obj = choice["message"] || {}
-        output = message_obj["content"].to_s
-        cost = cost_for(run, usage)
+        usage = result[AiConstants::UsageKeys::USAGE] || {}
+        choice = result.dig(AiConstants::ResponseKeys::CHOICES, 0) || {}
+        message_obj = choice[AiConstants::ResponseKeys::MESSAGE] || {}
+        output = message_obj[AiConstants::ResponseKeys::CONTENT].to_s
+        prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
+        completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
+        cached_tokens = extract_cached_tokens(usage)
+
+        cost = Ai::CostCalculator.calculate(
+          provider: run.provider,
+          model: run.model,
+          prompt_tokens: prompt_tokens,
+          completion_tokens: completion_tokens,
+          cached_tokens: cached_tokens
+        )
+
+        run.metadata.cached_tokens = cached_tokens if cached_tokens.positive?
         run.update!(
           status: AiConstants::RunStatus::COMPLETED,
           output_chars: output.length,
-          prompt_tokens: usage["prompt_tokens"],
-          completion_tokens: usage["completion_tokens"],
-          total_tokens: usage["total_tokens"],
+          prompt_tokens: prompt_tokens,
+          completion_tokens: completion_tokens,
+          total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
+          cost: cost,
           latency_ms: latency_ms,
-          error: nil,
-          cost_usd: cost
+          error: nil
         )
 
-        charge_completed_run_credits(run, usage, cost)
+        charge_completed_run_credits(run, prompt_tokens, completion_tokens, cost)
       end
 
-      def charge_completed_run_credits(run, usage, cost)
+      def fail_run!(run, error, latency_ms, result = nil)
+        usage = result ? (result[AiConstants::UsageKeys::USAGE] || {}) : {}
+        prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
+        completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
+        cached_tokens = extract_cached_tokens(usage)
+
+        cost = if prompt_tokens.positive? || completion_tokens.positive?
+          Ai::CostCalculator.calculate(
+            provider: run.provider,
+            model: run.model,
+            prompt_tokens: prompt_tokens,
+            completion_tokens: completion_tokens,
+            cached_tokens: cached_tokens
+          )
+        else
+          0.0
+        end
+
+        run.metadata.cached_tokens = cached_tokens if cached_tokens.positive?
+        run.update!(
+          status: AiConstants::RunStatus::FAILED,
+          output_chars: 0,
+          prompt_tokens: prompt_tokens,
+          completion_tokens: completion_tokens,
+          total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
+          cost: cost,
+          latency_ms: latency_ms,
+          error: error
+        )
+      end
+
+      def extract_cached_tokens(usage)
+        return 0 unless usage.is_a?(Hash)
+
+        usage.dig(AiConstants::UsageKeys::PROMPT_TOKENS_DETAILS, AiConstants::UsageKeys::CACHED_TOKENS) ||
+          usage[AiConstants::UsageKeys::CACHE_READ_INPUT_TOKENS] ||
+          usage.dig(AiConstants::UsageKeys::USAGE_METADATA, AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT) ||
+          usage[AiConstants::UsageKeys::CACHED_TOKENS] ||
+          0
+      end
+
+      def charge_completed_run_credits(run, prompt_tokens, completion_tokens, cost)
         return if run.user.nil?
 
-        prompt_tokens = usage["prompt_tokens"].to_i
-        completion_tokens = usage["completion_tokens"].to_i
         meta = { "ai_run_id" => run.id, "feature" => run.feature }
 
         if run.feature.to_s == AiConstants::RunFeature::SUMMARIZE.to_s
@@ -245,35 +385,11 @@ module Ai
         Rails.logger.warn("[AI-RUNS] credit deduction skipped for run #{run.id}: #{e.message}")
       end
 
-      def fail_run!(run, error, latency_ms, result = nil)
-        usage = result ? (result["usage"] || {}) : {}
-        run.update!(
-          status: AiConstants::RunStatus::FAILED,
-          output_chars: 0,
-          prompt_tokens: usage["prompt_tokens"],
-          completion_tokens: usage["completion_tokens"],
-          total_tokens: usage["total_tokens"],
-          latency_ms: latency_ms,
-          error: error,
-          cost_usd: cost_for(run, usage)
-        )
-      end
-
-      # USD estimate via the OpenRouter catalog; nil-safe.
-      def cost_for(run, usage)
-        Ai::PricingService.cost_usd(
-          model: run.model,
-          prompt_tokens: usage["prompt_tokens"],
-          completion_tokens: usage["completion_tokens"]
-        )
-      end
-
-      # Live transcription cost: duration-priced. The configured rate card
-      # covers the Gemini Live API, so other providers show "—" for now.
       def transcribe_cost(run, audio_seconds)
         return nil unless run.provider == AiConstants::Provider::GEMINI
+        return nil if audio_seconds.nil? || audio_seconds.to_f <= 0
 
-        Ai::PricingService.transcribe_cost_usd(audio_seconds: audio_seconds)
+        (audio_seconds.to_f / 60.0 * AppConfig::GEMINI_LIVE_AUDIO_USD_PER_MINUTE.to_f).round(AiConstants::Pricing::DECIMAL_PRECISION)
       end
     end
   end

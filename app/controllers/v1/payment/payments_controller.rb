@@ -103,52 +103,6 @@ class V1::Payment::PaymentsController < V1::ApplicationController
 
     provider_name = selected_checkout_provider(product)
 
-    # ===== MyanMyanPay (MMQR) checkout: create the QR payload to render =====
-    if provider_name == PaymentConstants::Provider::MYANMYANPAY
-      unless AppSetting.current.myanmyanpay_enabled?
-        render_json_response(
-          status_code: 422,
-          message: payment_message(MessageService::Payment::CHECKOUT_CREATE_FAILED),
-          error: "MyanMyanPay is currently disabled."
-        )
-        return
-      end
-
-      unless product.available_on_myanmyanpay?
-        render_json_response(
-          status_code: 422,
-          message: payment_message(MessageService::Payment::CHECKOUT_CREATE_FAILED),
-          error: "This product is not available via MyanMyanPay."
-        )
-        return
-      end
-
-      result = Payment::Providers::Client.create_checkout_session(
-        provider: provider_name,
-        user_id: current_user.id,
-        product_id: product.id,
-        coupon: coupon,
-        final_amount: validation&.dig(:final_amount),
-        success_url: payment_params[:success_url],
-        cancel_url: payment_params[:cancel_url]
-      )
-
-      if result[:error]
-        render_json_response(
-          status_code: 422,
-          message: payment_message(MessageService::Payment::CHECKOUT_CREATE_FAILED),
-          error: result[:error]
-        )
-      else
-        render_json_response(
-          status_code: 200,
-          message: payment_message(MessageService::Payment::CHECKOUT_CREATED),
-          data: result.stringify_keys.merge("provider" => provider_name)
-        )
-      end
-      return
-    end
-
     checkout_kwargs = {
       user_id: current_user.id,
       product_id: product.id,
@@ -156,6 +110,11 @@ class V1::Payment::PaymentsController < V1::ApplicationController
       cancel_url: payment_params[:cancel_url]
     }
     checkout_kwargs[:coupon] = coupon if coupon.present?
+    if provider_name == PaymentConstants::Provider::MYANMYANPAY
+      checkout_kwargs[:provider] = provider_name
+      final_amount = validation&.dig(:final_amount)
+      checkout_kwargs[:final_amount] = final_amount if final_amount.present?
+    end
 
     result = Payment::Providers::Client.create_checkout_session(**checkout_kwargs)
 
@@ -164,6 +123,12 @@ class V1::Payment::PaymentsController < V1::ApplicationController
         status_code: 422,
         message: payment_message(MessageService::Payment::CHECKOUT_CREATE_FAILED),
         error: result[:error]
+      )
+    elsif provider_name == PaymentConstants::Provider::MYANMYANPAY
+      render_json_response(
+        status_code: 200,
+        message: payment_message(MessageService::Payment::CHECKOUT_CREATED),
+        data: result.stringify_keys.merge("provider" => provider_name)
       )
     else
       render_json_response(
@@ -201,41 +166,24 @@ class V1::Payment::PaymentsController < V1::ApplicationController
   # webhook), never the gateway. Pending responses re-include the stored QR so
   # refreshes re-display the SAME transaction.
   def mmpay_status
-    order_id = params[:order_id].to_s
-    purchase = Payment::Purchase
-               .where(provider: PaymentConstants::Provider::MYANMYANPAY)
-               .where("metadata ->> 'order_id' = ?", order_id)
-               .order(created_at: :desc)
-               .first
+    result = Payment::Providers::Client.get_session(
+      params[:order_id].to_s,
+      provider: PaymentConstants::Provider::MYANMYANPAY
+    )
 
-    if purchase.nil?
+    if result[:error]
       render_json_response(
         status_code: 404,
         message: payment_message(MessageService::Payment::SESSION_NOT_FOUND),
-        error: payment_message(MessageService::Payment::SESSION_NOT_FOUND)
+        error: result[:error]
       )
-      return
+    else
+      render_json_response(
+        status_code: 200,
+        message: payment_message(MessageService::Payment::SESSION_STATUS),
+        data: result
+      )
     end
-
-    status = mmpay_client_status(purchase)
-    window_end = purchase.created_at + Payment::Providers::Myanmyanpay::RESUME_WINDOW
-
-    render_json_response(
-      status_code: 200,
-      message: payment_message(MessageService::Payment::SESSION_STATUS),
-      data: {
-        provider: PaymentConstants::Provider::MYANMYANPAY,
-        order_id: order_id,
-        purchase_id: purchase.id,
-        product_id: purchase.product_id,
-        status: status,
-        amount: purchase.unit_amount,
-        currency: purchase.currency.to_s.upcase,
-        paid_at: purchase.paid_at&.iso8601,
-        expires_at: window_end.utc.iso8601,
-        qr: status == "pending" ? purchase.metadata&.dig("qr") : nil
-      }
-    )
   end
 
   # POST /payment/verify
@@ -318,16 +266,6 @@ class V1::Payment::PaymentsController < V1::ApplicationController
       mmpay: PaymentConstants::Provider::MYANMYANPAY,
       now: Time.current
     ).exists?
-  end
-
-  def mmpay_client_status(purchase)
-    return "succeeded" if purchase.succeeded?
-    return "failed" if purchase.failed?
-
-    window_end = purchase.created_at + Payment::Providers::Myanmyanpay::RESUME_WINDOW
-    return "expired" if window_end < Time.current
-
-    "pending"
   end
 
   def status_params

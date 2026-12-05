@@ -1,6 +1,6 @@
 # app/controllers/v1/recordings_controller.rb
 class V1::RecordingsController < V1::ApplicationController
-  before_action :set_recording, only: [ :show, :update, :create_finish, :reprocess ]
+  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :reprocess ]
 
   # POST /v1/recordings — start a recording session
   def create
@@ -58,6 +58,41 @@ class V1::RecordingsController < V1::ApplicationController
         error: @recording.errors.full_messages.to_sentence
       )
     end
+  end
+
+  # POST /v1/recordings/:id/transcripts — append ordered transcript slices (always-array)
+  def create_transcript
+    sequence_index = params[:sequence_index].presence || @recording.transcripts.count
+    transcripts = Recording::TranscriptService.append!(
+      recording: @recording,
+      sequence_index: sequence_index,
+      segments: params[:segments],
+      text: params[:text],
+      started_at_secs: params[:started_at_secs],
+      ended_at_secs: params[:ended_at_secs]
+    )
+
+    if transcripts.empty?
+      render_json_response(
+        status_code: 422,
+        message: recording_message(MessageService::Recording::UPDATE_FAILED),
+        error: "Transcript text or segments are required."
+      )
+      return
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: recording_message(MessageService::Recording::RECORDING_UPDATED),
+      data: {
+        recording_id: @recording.id,
+        transcripts: transcripts.map do |row|
+          { id: row.id, sequence_index: row.sequence_index, char_count: row.char_count }
+        end,
+        next_sequence_index: transcripts.last.sequence_index + 1,
+        total_transcripts: @recording.transcripts.count
+      }
+    )
   end
 
   # POST /v1/recordings/:id/finish — end recording and turn it into an Atom
@@ -166,18 +201,35 @@ class V1::RecordingsController < V1::ApplicationController
     updates = {}
     updates[:note] = note if note.present?
 
-    normalized_segments = normalize_transcript_segments(segments)
+    Recording::TranscriptService.attach_to_atom!(recording: @recording, atom: atom)
+
+    if @recording.transcripts.exists?
+      stored_segments = Recording::TranscriptService.all_segments_for(atom)
+      stored_text = Recording::TranscriptService.full_text_for(atom)
+      full_transcript = stored_text.presence || transcript
+      normalized_segments = stored_segments.presence || normalize_transcript_segments(segments)
+    else
+      normalized_segments = normalize_transcript_segments(segments)
+      Recording::TranscriptService.store_full!(
+        recording: @recording,
+        atom: atom,
+        segments: normalized_segments,
+        text: transcript
+      )
+      full_transcript = Recording::TranscriptService.full_text_for(atom).presence || transcript
+    end
+
     if segments_cover_recording?(normalized_segments, atom.duration_secs)
       updates[:transcript_segments] = normalized_segments
     end
-    updates[:transcript_segments] ||= [ { "speaker" => "Speaker", "text" => transcript } ] if transcript.present?
+    updates[:transcript_segments] ||= [ { "speaker" => "Speaker", "text" => full_transcript } ] if full_transcript.present?
 
     # Keep atom.status in "processing" while SummarizeAtomJob is queued so the
     # UI never prematurely shows "Completed" or a Retry button before the AI
     # summary lands. When live captions were off (no transcript), mark the atom
     # completed immediately since there is nothing left to summarize.
     updates[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
-    updates[:status] = transcript.present? ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
+    updates[:status] = full_transcript.present? ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
 
     if updates[:transcript_segments].present?
       speakers = updates[:transcript_segments].filter_map { |segment| segment["speaker"] }.uniq
@@ -186,8 +238,9 @@ class V1::RecordingsController < V1::ApplicationController
 
     atom.update!(updates) if updates.present?
 
-    if transcript.present?
-      Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
+    if full_transcript.present?
+      job_transcript = atom.transcripts.exists? ? nil : full_transcript
+      Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)
     end
   rescue StandardError => e
     Rails.logger.error("[ATOM-RECORDING] Failed to process recording atom #{atom.id}: #{e.message}")
@@ -196,6 +249,9 @@ class V1::RecordingsController < V1::ApplicationController
   # Live diarization trails the captions by a window. When its last labelled
   def transcript_text_for(atom)
     return "" if atom.nil?
+
+    stored_text = Recording::TranscriptService.full_text_for(atom)
+    return stored_text if stored_text.present?
 
     Array(atom.transcript_segments)
       .filter_map { |segment| segment["text"].presence }
@@ -223,23 +279,8 @@ class V1::RecordingsController < V1::ApplicationController
     last_end >= duration - tolerance || last_end >= duration * 0.85
   end
 
-  # Keeps only well-formed speaker turns, capped so a buggy client cannot
-  # store an unbounded payload on the atom.
   def normalize_transcript_segments(segments)
-    Array(segments).first(2000).filter_map do |segment|
-      next unless segment.respond_to?(:[])
-
-      text = segment[:text].to_s.strip
-      next if text.empty?
-
-      speaker = segment[:speaker].to_s.strip.presence || "Speaker"
-      {
-        "speaker" => speaker,
-        "text" => text,
-        "start" => segment[:start].to_f.round(2),
-        "end" => segment[:end].to_f.round(2)
-      }
-    end
+    Recording::TranscriptService.normalize_segments(segments)
   end
 
   # The broadcast text must match the event: starting a session used to be

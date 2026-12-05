@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 # app/constants/speech_constants.rb
+require "rbconfig"
+
 module SpeechConstants
   module Live
     TYPE_PARTIAL = "partial".freeze
@@ -30,8 +32,17 @@ module SpeechConstants
 
     RECOGNITION_PATH = "/speech/recognition/conversation/cognitiveservices/v1".freeze
     FORMAT = "simple".freeze
-    IDLE_TIMEOUT_SECONDS = 30
+    IDLE_TIMEOUT_SECONDS = AppConfig::SPEECH_LIVE_IDLE_TIMEOUT_SECONDS
+    MAX_SESSION_SECONDS = AppConfig::SPEECH_LIVE_MAX_SESSION_SECONDS
     STREAM_PREFIX = "speech_live_user".freeze
+    SYSTEM_NAME = "#{AppConfig::APP_SLUG}-core".freeze
+    SYSTEM_VERSION = (AppConfig::APP_VERSION.presence || "1.0.0").freeze
+    OS_PLATFORM = case RbConfig::CONFIG["host_os"].to_s.downcase
+    when /darwin/ then "macOS"
+    when /linux/ then "Linux"
+    when /mswin|mingw|cygwin/ then "Windows"
+    else "Unknown"
+    end.freeze
 
     # Speaker diarization happens over recent audio windows: the streaming
     # provider transcribes but cannot label voices, so finalized turns trigger
@@ -39,9 +50,9 @@ module SpeechConstants
     # segments are pushed to the client as "diarized" events. Every window
     # carries short voice samples of the speakers known so far so the model
     # keeps their numbers stable across windows.
-    DIARIZATION_BUFFER_SECONDS = 300
-    DIARIZATION_WINDOW_SECONDS = 60
-    DIARIZATION_MIN_SECONDS = 8
+    DIARIZATION_BUFFER_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS
+    DIARIZATION_WINDOW_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS
+    DIARIZATION_MIN_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_MIN_SECONDS
     DIARIZATION_MIN_GAP_SECONDS = 8
     DIARIZATION_MAX_SPEAKERS = 6
     DIARIZATION_SAMPLE_SECONDS = 3
@@ -65,7 +76,7 @@ module SpeechConstants
     AZURE_PATH = "/cognitiveservices/v1".freeze
     AZURE_OUTPUT_FORMAT = "audio-16khz-128kbitrate-mono-mp3".freeze
     AZURE_SSML_CONTENT_TYPE = "application/ssml+xml".freeze
-    AZURE_USER_AGENT = "rexone-core".freeze
+    AZURE_USER_AGENT = "atomicos-core".freeze
     HEADER_OUTPUT_FORMAT = "X-Microsoft-OutputFormat".freeze
     HEADER_USER_AGENT = "User-Agent".freeze
   end

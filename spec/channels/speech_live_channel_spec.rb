@@ -116,7 +116,7 @@ RSpec.describe SpeechLiveChannel, type: :channel do
       unsubscribe
 
       run = Ai::Run.where(feature: AiConstants::RunFeature::TRANSCRIBE).last.reload
-      expect(run.request_metadata["audio_seconds"]).to eq(1.0)
+      expect(run.metadata.audio_seconds).to eq(1.0)
       expect(run.output_chars).to eq("hello world".length)
     end
   end

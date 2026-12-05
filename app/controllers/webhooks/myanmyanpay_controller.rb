@@ -17,27 +17,27 @@ class Webhooks::MyanmyanpayController < ActionController::API
     nonce = request.headers[AuthConstants::Headers::MMPAY_NONCE]
     signature = request.headers[AuthConstants::Headers::MMPAY_SIGNATURE]
 
-    provider = Payment::Providers::Myanmyanpay.new
+    mmpay_event = Payment::Providers::Client.verify_webhook(
+      raw_body,
+      { nonce: nonce, signature: signature },
+      provider: PaymentConstants::Provider::MYANMYANPAY
+    )
 
-    unless provider.verify_webhook(raw_body, nonce, signature)
-      Rails.logger.warn("#{LOG_PREFIX} Rejected callback: invalid or missing signature (nonce=#{nonce})")
-      render json: { received: false, error: "invalid signature" }, status: :bad_request
-      return
-    end
-
-    payload = JSON.parse(raw_body)
-
-    # Heartbeats / PENDING carry no final state — ack so the gateway stops.
-    if provider.ignorable_event?(payload)
+    unless Payment::Providers::Client.supported_webhook_event?(
+      mmpay_event.type,
+      provider: PaymentConstants::Provider::MYANMYANPAY
+    )
+      Rails.logger.info("#{LOG_PREFIX} Ignored unsupported webhook event: #{mmpay_event.type}")
       render json: {
         received: true,
+        event_id: mmpay_event.id,
         status: "ignored",
-        order_id: payload["orderId"]
+        order_id: mmpay_event.payload["orderId"]
       }, status: :ok
       return
     end
 
-    webhook_event = persist_webhook_event!(payload, provider)
+    webhook_event = persist_webhook_event!(mmpay_event)
 
     if webhook_event.processed?
       render json: {
@@ -63,6 +63,9 @@ class Webhooks::MyanmyanpayController < ActionController::API
       operation_type: NotificationConstants::OperationType::PAYMENT_WEBHOOK,
       job_id: job.job_id
     }, status: :ok
+  rescue Payment::Providers::Myanmyanpay::SignatureVerificationError => error
+    Rails.logger.warn("#{LOG_PREFIX} Invalid webhook signature: #{error.message}")
+    render json: { received: false, error: "invalid signature" }, status: :bad_request
   rescue JSON::ParserError => error
     Rails.logger.warn("#{LOG_PREFIX} Invalid callback payload: #{error.message}")
     render json: { received: false, error: "invalid payload" }, status: :bad_request
@@ -82,23 +85,20 @@ class Webhooks::MyanmyanpayController < ActionController::API
 
   private
 
-  def persist_webhook_event!(payload, provider)
-    provider_event_id = payload["transactionRefId"].presence ||
-                        "#{payload["status"]}:#{payload["orderId"]}"
-
+  def persist_webhook_event!(mmpay_event)
     Payment::WebhookEvent.find_or_create_by!(
       provider: PaymentConstants::Provider::MYANMYANPAY,
-      provider_event_id: provider_event_id
+      provider_event_id: mmpay_event.id
     ) do |webhook_event|
-      webhook_event.event_type = provider.event_type_for(payload)
-      webhook_event.livemode = !provider.sandbox?
-      webhook_event.payload = payload
+      webhook_event.event_type = mmpay_event.type
+      webhook_event.livemode = mmpay_event.livemode
+      webhook_event.payload = mmpay_event.payload
       webhook_event.received_at = Time.current
     end
   rescue ActiveRecord::RecordNotUnique
     Payment::WebhookEvent.find_by!(
       provider: PaymentConstants::Provider::MYANMYANPAY,
-      provider_event_id: provider_event_id
+      provider_event_id: mmpay_event.id
     )
   end
 end

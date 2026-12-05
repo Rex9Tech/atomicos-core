@@ -739,10 +739,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                 | Type       | Nullable | Default             | Description / Notes                    |
 | :--------------------- | :--------- | :------: | :------------------ | :------------------------------------- |
 | `id`                   | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                            |
-| `ai_profile_id`        | `uuid`     |    ❌    | —                   | FK to `ai_profiles.id`                 |
+| `ai_profile_id`        | `uuid`     |    ✔️    | `NULL`              | Optional FK to `ai_profiles.id` (null for `transcribe` runs) |
 | `user_id`              | `uuid`     |    ❌    | —                   | FK to `users.id`                       |
 | `chat_message_id`      | `uuid`     |    ✔️    | `NULL`              | Optional FK to `chat_messages.id`      |
-| `feature`              | `string`   |    ❌    | —                   | AI feature key                         |
+| `feature`              | `string`   |    ❌    | —                   | AI feature key (`chat`, `summarize`, `translate`, `analyze`, `transcribe`) |
 | `provider`             | `string`   |    ❌    | —                   | Provider used                          |
 | `model`                | `string`   |    ❌    | —                   | Provider model used                    |
 | `status`               | `string`   |    ❌    | —                   | `processing`, `completed`, or `failed` |
@@ -753,8 +753,9 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `completion_tokens`    | `integer`  |    ✔️    | `NULL`              | Provider completion token count        |
 | `total_tokens`         | `integer`  |    ✔️    | `NULL`              | Provider total token count             |
 | `latency_ms`           | `integer`  |    ✔️    | `NULL`              | End-to-end provider latency            |
+| `cost`                 | `decimal`  |    ❌    | `0.0`               | Calculated USD cost (precision 12,6)   |
 | `error`                | `text`     |    ✔️    | `NULL`              | Normalized failure message             |
-| `request_metadata`     | `jsonb`    |    ❌    | `{}`                | Lightweight context labels             |
+| `metadata`             | `jsonb`    |    ❌    | `{}`                | Typed metadata sub-model (`Ai::Run::Metadata`) |
 | `created_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                      |
 | `updated_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                     |
 | `discarded_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                    |
@@ -774,6 +775,37 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 - `index_ai_runs_on_created_at` (`created_at`)
 - `index_ai_runs_on_discarded_at` (`discarded_at`)
 - FK to `ai_profiles(id)`, `users(id)`, and `chat_messages(id)`.
+
+---
+
+### 6.5. `ai_prices`
+
+- **Model**: [`Ai::Price`](file:///Users/rex/Desktop/Dev/Hysan/atomicos-core/app/models/ai/price.rb)
+- **Description**: Model pricing table storing token cost rates (per million tokens) for input, cached input, and output tokens in USD. Synced dynamically from the upstream open pricing registry.
+
+| Column                    | Type       | Nullable | Default             | Description / Notes                                    |
+| :------------------------ | :--------- | :------: | :------------------ | :----------------------------------------------------- |
+| `id`                      | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                            |
+| `provider`                | `string`   |    ❌    | —                   | Provider key (`deepseek`, `gemini`, `openai`, `anthropic`, `openrouter`) |
+| `model`                   | `string`   |    ❌    | —                   | Model identifier (`deepseek-chat`, `gpt-4o`, etc.)     |
+| `currency`                | `string`   |    ❌    | `'usd'`             | Pricing currency (standardized to 3-letter lowercase usd) |
+| `input_cost_per_million`  | `decimal`  |    ❌    | `0.0`               | Cost per 1,000,000 uncached input tokens (12,6)        |
+| `cached_cost_per_million` | `decimal`  |    ❌    | `0.0`               | Cost per 1,000,000 prompt cache hit tokens (12,6)      |
+| `output_cost_per_million` | `decimal`  |    ❌    | `0.0`               | Cost per 1,000,000 generated output tokens (12,6)      |
+| `created_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                      |
+| `updated_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                     |
+| `discarded_by_id`         | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                    |
+| `undiscarded_by_id`       | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                     |
+| `discarded_at`            | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                  |
+| `undiscarded_at`          | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                      |
+| `created_at`              | `datetime` |    ❌    | —                   | Timestamp                                              |
+| `updated_at`              | `datetime` |    ❌    | —                   | Timestamp                                              |
+
+**Indexes & Foreign Keys**:
+
+- `index_ai_prices_on_provider_and_model` (`provider, model`, unique, where: `discarded_at IS NULL`)
+- `index_ai_prices_on_discarded_at` (`discarded_at`)
+- FK to `users(id)` for created/updated/discarded/undiscarded user references.
 
 ---
 
@@ -885,6 +917,114 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 - `index_feedbacks_on_discarded_at` (`discarded_at`)
 - `index_feedbacks_on_version_id` (`version_id`)
 - FK to `users(id)`; FK to `client_versions(id)` `ON DELETE NULL`.
+
+---
+
+### 11.3. `recording_transcripts`
+
+- **Model**: [`Recording::Transcript`](app/models/recording/transcript.rb)
+- **Description**: Unified always-array ordered transcript slices streamed during long meetings (`1h–8h+`) via `POST /v1/recordings/:id/transcripts` or split automatically at recording finish. Even a short meeting uses the same `[0..N]` array shape (`sequence_index`), eliminating payload/timeout limits and transcript truncation before map-reduce AI summarization.
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `recording_id`      | `uuid`     |    ❌    | —                   | FK to `recordings.id`                                         |
+| `atom_id`           | `uuid`     |    ✔️    | `NULL`              | Optional FK to `atoms.id` (linked on recording finish)        |
+| `sequence_index`    | `integer`  |    ❌    | —                   | Zero-based sequential slice index (`>= 0`)                    |
+| `started_at_secs`   | `float`    |    ✔️    | `NULL`              | Slice start offset in seconds                                 |
+| `ended_at_secs`     | `float`    |    ✔️    | `NULL`              | Slice end offset in seconds                                   |
+| `segments`          | `jsonb`    |    ❌    | `[]`                | Speaker-labeled transcript segments for this slice            |
+| `text`              | `text`     |    ❌    | `""`                | Plain transcript text for this slice                          |
+| `char_count`        | `integer`  |    ❌    | `0`                 | Character count of `text`                                     |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_recording_transcripts_on_recording_and_sequence` (`recording_id`, `sequence_index`, unique, where: `discarded_at IS NULL`)
+- `index_recording_transcripts_on_atom_id` (`atom_id`)
+- `index_recording_transcripts_on_discarded_at` (`discarded_at`)
+- FKs to `recordings(id)`, `atoms(id)`, and `users(id)` (audit columns).
+
+---
+
+### 11.4. `calendar_events`
+
+- **Model**: [`CalendarEvent`](app/models/calendar_event.rb)
+- **Description**: User meetings stored strictly in UTC (`start_at`, `end_at`), either manually created (`source: "manual"`) or synced incrementally via Google Calendar Push Watch webhooks (`source: "google_calendar"`).
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                              |
+| `title`             | `string`   |    ❌    | —                   | Meeting / event title                                         |
+| `start_at`          | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                 |
+| `end_at`            | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                   |
+| `description`       | `text`     |    ✔️    | `NULL`              | Optional notes or agenda                                      |
+| `status`            | `string`   |    ❌    | `"scheduled"`       | `scheduled`, `completed`, `cancelled`                         |
+| `source`            | `string`   |    ❌    | `"manual"`          | Origin (`manual` or `google_calendar`)                        |
+| `external_id`       | `string`   |    ✔️    | `NULL`              | Provider event identifier for idempotent upserts              |
+| `meeting_url`       | `string`   |    ✔️    | `NULL`              | Event / conference link                                       |
+| `metadata`          | `jsonb`    |    ✔️    | `{}`                | Optional structured event payload                             |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_calendar_events_on_user_source_external_id` (`user_id`, `source`, `external_id`, unique, where: `external_id IS NOT NULL AND discarded_at IS NULL`)
+- `index_calendar_events_on_user_id_and_start_at` (`user_id`, `start_at`)
+
+---
+
+### 11.5. `google_calendar_connections`
+
+- **Model**: [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)
+- **Description**: Per-user Google Calendar OAuth tokens, reminder lead preferences, incremental `sync_token`, and active Google Push Watch channel state (`POST /webhooks/google_calendar`).
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `user_id`           | `uuid`     |    ❌    | —                   | Unique FK to `users.id`                                       |
+| `google_email`      | `string`   |    ✔️    | `NULL`              | Connected Google account email                                |
+| `access_token`      | `text`     |    ✔️    | `NULL`              | OAuth access token                                            |
+| `refresh_token`     | `text`     |    ✔️    | `NULL`              | OAuth offline refresh token                                   |
+| `expires_at`        | `datetime` |    ✔️    | `NULL`              | Access token expiration (UTC)                                 |
+| `scope`             | `string`   |    ✔️    | `NULL`              | Granted OAuth scopes                                          |
+| `alerts_enabled`    | `boolean`  |    ❌    | `true`              | Enables Waka pre-meeting reminder notifications               |
+| `alert_lead_minutes`| `integer`  |    ❌    | `10`                | Minutes before `start_at` to deliver reminder (UTC-based)     |
+| `notified_events`   | `jsonb`    |    ❌    | `{}`                | Legacy client dedupe map                                      |
+| `connected_at`      | `datetime` |    ✔️    | `NULL`              | Initial consent timestamp (UTC)                               |
+| `watch_channel_id`  | `string`   |    ✔️    | `NULL`              | Active Google Push Watch UUID (`X-Goog-Channel-ID`)           |
+| `watch_resource_id` | `string`   |    ✔️    | `NULL`              | Google resource identifier (`X-Goog-Resource-ID`)             |
+| `watch_token`       | `string`   |    ✔️    | `NULL`              | Channel verification secret (`X-Goog-Channel-Token`)          |
+| `watch_expires_at`  | `datetime` |    ✔️    | `NULL`              | Watch expiration timestamp (UTC; renewed daily at 3 AM UTC)   |
+| `sync_token`        | `text`     |    ✔️    | `NULL`              | Google Calendar incremental `nextSyncToken`                   |
+| `last_synced_at`    | `datetime` |    ✔️    | `NULL`              | Last completed delta sync timestamp (UTC)                     |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_google_calendar_connections_on_watch_channel_id` (`watch_channel_id`, unique, where: `watch_channel_id IS NOT NULL`)
+- `index_google_calendar_connections_on_watch_expires_at` (`watch_expires_at`)
 
 ---
 
@@ -1099,6 +1239,114 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 ---
 
+### 11.3. `recording_transcripts`
+
+- **Model**: [`Recording::Transcript`](app/models/recording/transcript.rb)
+- **Description**: Unified always-array ordered transcript slices streamed during long meetings (`1h–8h+`) via `POST /v1/recordings/:id/transcripts` or split automatically at recording finish. Even a short meeting uses the same `[0..N]` array shape (`sequence_index`), eliminating payload/timeout limits and transcript truncation before map-reduce AI summarization.
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `recording_id`      | `uuid`     |    ❌    | —                   | FK to `recordings.id`                                         |
+| `atom_id`           | `uuid`     |    ✔️    | `NULL`              | Optional FK to `atoms.id` (linked on recording finish)        |
+| `sequence_index`    | `integer`  |    ❌    | —                   | Zero-based sequential slice index (`>= 0`)                    |
+| `started_at_secs`   | `float`    |    ✔️    | `NULL`              | Slice start offset in seconds                                 |
+| `ended_at_secs`     | `float`    |    ✔️    | `NULL`              | Slice end offset in seconds                                   |
+| `segments`          | `jsonb`    |    ❌    | `[]`                | Speaker-labeled transcript segments for this slice            |
+| `text`              | `text`     |    ❌    | `""`                | Plain transcript text for this slice                          |
+| `char_count`        | `integer`  |    ❌    | `0`                 | Character count of `text`                                     |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_recording_transcripts_on_recording_and_sequence` (`recording_id`, `sequence_index`, unique, where: `discarded_at IS NULL`)
+- `index_recording_transcripts_on_atom_id` (`atom_id`)
+- `index_recording_transcripts_on_discarded_at` (`discarded_at`)
+- FKs to `recordings(id)`, `atoms(id)`, and `users(id)` (audit columns).
+
+---
+
+### 11.4. `calendar_events`
+
+- **Model**: [`CalendarEvent`](app/models/calendar_event.rb)
+- **Description**: User meetings stored strictly in UTC (`start_at`, `end_at`), either manually created (`source: "manual"`) or synced incrementally via Google Calendar Push Watch webhooks (`source: "google_calendar"`).
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                              |
+| `title`             | `string`   |    ❌    | —                   | Meeting / event title                                         |
+| `start_at`          | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                 |
+| `end_at`            | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                   |
+| `description`       | `text`     |    ✔️    | `NULL`              | Optional notes or agenda                                      |
+| `status`            | `string`   |    ❌    | `"scheduled"`       | `scheduled`, `completed`, `cancelled`                         |
+| `source`            | `string`   |    ❌    | `"manual"`          | Origin (`manual` or `google_calendar`)                        |
+| `external_id`       | `string`   |    ✔️    | `NULL`              | Provider event identifier for idempotent upserts              |
+| `meeting_url`       | `string`   |    ✔️    | `NULL`              | Event / conference link                                       |
+| `metadata`          | `jsonb`    |    ✔️    | `{}`                | Optional structured event payload                             |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_calendar_events_on_user_source_external_id` (`user_id`, `source`, `external_id`, unique, where: `external_id IS NOT NULL AND discarded_at IS NULL`)
+- `index_calendar_events_on_user_id_and_start_at` (`user_id`, `start_at`)
+
+---
+
+### 11.5. `google_calendar_connections`
+
+- **Model**: [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)
+- **Description**: Per-user Google Calendar OAuth tokens, reminder lead preferences, incremental `sync_token`, and active Google Push Watch channel state (`POST /webhooks/google_calendar`).
+
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `user_id`           | `uuid`     |    ❌    | —                   | Unique FK to `users.id`                                       |
+| `google_email`      | `string`   |    ✔️    | `NULL`              | Connected Google account email                                |
+| `access_token`      | `text`     |    ✔️    | `NULL`              | OAuth access token                                            |
+| `refresh_token`     | `text`     |    ✔️    | `NULL`              | OAuth offline refresh token                                   |
+| `expires_at`        | `datetime` |    ✔️    | `NULL`              | Access token expiration (UTC)                                 |
+| `scope`             | `string`   |    ✔️    | `NULL`              | Granted OAuth scopes                                          |
+| `alerts_enabled`    | `boolean`  |    ❌    | `true`              | Enables Waka pre-meeting reminder notifications               |
+| `alert_lead_minutes`| `integer`  |    ❌    | `10`                | Minutes before `start_at` to deliver reminder (UTC-based)     |
+| `notified_events`   | `jsonb`    |    ❌    | `{}`                | Legacy client dedupe map                                      |
+| `connected_at`      | `datetime` |    ✔️    | `NULL`              | Initial consent timestamp (UTC)                               |
+| `watch_channel_id`  | `string`   |    ✔️    | `NULL`              | Active Google Push Watch UUID (`X-Goog-Channel-ID`)           |
+| `watch_resource_id` | `string`   |    ✔️    | `NULL`              | Google resource identifier (`X-Goog-Resource-ID`)             |
+| `watch_token`       | `string`   |    ✔️    | `NULL`              | Channel verification secret (`X-Goog-Channel-Token`)          |
+| `watch_expires_at`  | `datetime` |    ✔️    | `NULL`              | Watch expiration timestamp (UTC; renewed daily at 3 AM UTC)   |
+| `sync_token`        | `text`     |    ✔️    | `NULL`              | Google Calendar incremental `nextSyncToken`                   |
+| `last_synced_at`    | `datetime` |    ✔️    | `NULL`              | Last completed delta sync timestamp (UTC)                     |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+
+**Indexes & Foreign Keys**:
+
+- `index_google_calendar_connections_on_watch_channel_id` (`watch_channel_id`, unique, where: `watch_channel_id IS NOT NULL`)
+- `index_google_calendar_connections_on_watch_expires_at` (`watch_expires_at`)
+
+---
+
 ## 12. Summary Matrix of Core Tables
 
 | Table Name               | Model                                                                                                           | Domain         | Soft Deletion | Audited | Polymorphic Targets                  |
@@ -1124,8 +1372,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `client_logs`            | [`Client::Log`](app/models/client/log.rb)                                                                       | Diagnostics    |      ✔️       |   ✔️    | —                                    |
 | `notifications`          | [`Notification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/notification.rb)                   | Notifications  |      ✔️       |   ✔️    | —                                    |
 | `user_notifications`     | [`UserNotification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user_notification.rb)          | Notifications  |      ✔️       |   ✔️    | —                                    |
-| `client_versions`        | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | —                                    |
-| `client_user_versions`   | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | —                                    |
+| `client_versions`             | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | —                                    |
+| `client_user_versions`        | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | —                                    |
+| `recording_transcripts`       | [`Recording::Transcript`](app/models/recording/transcript.rb)                                                   | Recordings     |      ✔️       |   ✔️    | —                                    |
+| `calendar_events`             | [`CalendarEvent`](app/models/calendar_event.rb)                                                                 | Calendar       |      ✔️       |   ✔️    | —                                    |
+| `google_calendar_connections` | [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)                                          | Calendar       |      ✔️       |   ✔️    | —                                    |
 
 ---
 
