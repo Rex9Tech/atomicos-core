@@ -11,7 +11,7 @@ class ApplicationController < ActionController::API
   include PlatformSession
 
   around_action :switch_locale
-  before_action :enforce_active_platform_session!, :set_current_auditor
+  before_action :enforce_active_platform_session!, :set_current_context
   before_action :authenticate_user!
 
   private
@@ -35,8 +35,14 @@ class ApplicationController < ActionController::API
     I18n.default_locale
   end
 
-  def set_current_auditor
+  def request_timezone
+    request.headers[AuthConstants::Headers::TIMEZONE].presence ||
+      request.headers[AuthConstants::Headers::TIMEZONE_OFFSET].presence
+  end
+
+  def set_current_context
     Current.auditor = current_user if current_user
+    Current.timezone = request_timezone
   end
 
   def enforce_active_platform_session!

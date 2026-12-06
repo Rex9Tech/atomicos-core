@@ -50,7 +50,11 @@ end
    - **Zero Raw SQL Partial Indexes**: Raw SQL `WHERE` clauses (e.g. `where: "discarded_at IS NULL"`) in migrations are prohibited.
    - **Zero Sequence/Reordering Collisions**: Multi-column sequence unique indexes on ordering/positional columns are banned to prevent drag-and-drop / re-indexing deadlocks.
    - **Model-Led Business Validation Authority**: Model validations enforce uniqueness across all records (including discarded/recycled records). This ensures administrators are immediately alerted if an entity already exists in the Recycle Bin ("has already been taken"), prompting them to restore it (`undiscard`) or permanently purge it from the bin (`destroy`) before creating a duplicate.
-5. **Scope of this Document**:
+5. **Database Migration Generator Standard (Mandatory)**:
+   - Always generate new table migrations using `bin/rails generate migration Create<TableName>` (never hand-write `create_table` files from scratch).
+   - The custom template [`lib/templates/active_record/migration/create_table_migration.rb.tt`](file:///Users/rex/Desktop/Dev/Hysan/atomicos/atomicos-core/lib/templates/active_record/migration/create_table_migration.rb.tt) automatically injects the mandatory `created_by`, `updated_by`, `discarded_by`, and `undiscarded_by` references, `discarded_at` / `undiscarded_at` timestamps, and `discarded_at` index so audit and soft-delete columns are never omitted.
+   - Keep domain columns documented with concise inline `#` comments directly inside the migration file.
+6. **Scope of this Document**:
    - Covers only **Application Records** representing business entities.
    - **Explicitly Excluded**: Background engine & telemetry tables (Solid Queue, Solid Cable, Solid Cache, Rails Pulse, and Rails Error Dashboard). See [Excluded Infrastructure Tables](#excluded-infrastructure-tables).
 
@@ -117,6 +121,8 @@ erDiagram
 | `encrypted_password`     | `string`   |    ❌    | `""`                | Bcrypt encrypted hash                    |
 | `jti`                    | `string`   |    ❌    | —                   | Devise JWT revocation identifier         |
 | `stripe_customer_id`     | `string`   |    ✔️    | `NULL`              | Stripe Customer ID (`cus_...`)           |
+| `credits`                | `decimal`  |    ❌    | `0.0`               | Unified decimal credit balance `(14,4)`  |
+| `preferences`            | `jsonb`    |    ❌    | `{}`                | Typed `User::Preferences` (`alerts_enabled`, `alert_lead_minutes`) |
 | `provider`               | `string`   |    ✔️    | `NULL`              | Auth provider (e.g. OAuth)               |
 | `confirmation_token`     | `string`   |    ✔️    | `NULL`              | Devise confirmation token                |
 | `confirmation_code`      | `string`   |    ✔️    | `NULL`              | 6-digit numeric verification code        |
@@ -303,7 +309,10 @@ erDiagram
 | `code`                   | `string`   |    ❌    | —                   | Immutable unique product code (10 alphanumeric chars)                                                       |
 | `name`                   | `string`   |    ❌    | —                   | Product display name                                                                                        |
 | `description`            | `text`     |    ✔️    | `NULL`              | Marketing / plan description                                                                                |
-| `unit_amount`            | `integer`  |    ❌    | —                   | Price in smallest currency unit (cents, 0 = Free)                                                           |
+| `unit_amount`              | `integer`  |    ❌    | —                   | Price in smallest currency unit (cents, 0 = Free)                                                           |
+| `mmk_amount`               | `integer`  |    ✔️    | `NULL`              | Fixed MMK checkout price for Myanmar / MyanMyanPay                                                          |
+| `available_on_myanmyanpay` | `boolean`  |    ❌    | `false`             | Enable MyanMyanPay checkout for this product                                                                |
+| `credits`                  | `decimal`  |    ❌    | `0.0`               | Unified decimal credits granted `(14,4)`                                                                    |
 | `currency`               | `string`   |    ❌    | —                   | Currency code (e.g. `usd`)                                                                                  |
 | `interval`               | `string`   |    ✔️    | `NULL`              | Billing interval: `day`, `week`, `month`, `year`, or `NULL` (one-time / free)                               |
 | `active`                 | `boolean`  |    ❌    | `true`              | Availability status                                                                                         |
@@ -341,7 +350,7 @@ erDiagram
 | `id`                            | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                |
 | `user_id`                       | `uuid`     |    ❌    | —                   | FK to `users.id`                                                           |
 | `product_id`                    | `uuid`     |    ❌    | —                   | FK to `payment_products.id`                                                |
-| `provider`                      | `string`   |    ❌    | `"stripe"`          | Payment provider: `stripe`, `google_play`, `app_store`                     |
+| `provider`                      | `string`   |    ❌    | `"stripe"`          | Payment provider: `stripe`, `google_play`, `app_store`, `myanmyanpay`      |
 | `provider_subscription_id`      | `string`   |    ❌    | —                   | Universal provider subscription identifier (e.g. `sub_...` or store token) |
 | `provider_customer_id`          | `string`   |    ✔️    | `NULL`              | Provider Customer ID (e.g. `cus_...`)                                      |
 | `provider_subscription_item_id` | `string`   |    ✔️    | `NULL`              | Provider Subscription Item ID (e.g. `si_...`)                              |
@@ -399,7 +408,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `id`                     | `uuid`     |    ❌    | `gen_random_uuid()`         | Primary Key                                            |
 | `user_id`                | `uuid`     |    ❌    | —                           | FK to `users.id`                                       |
 | `product_id`             | `uuid`     |    ❌    | —                           | FK to `payment_products.id`                            |
-| `provider`               | `string`   |    ❌    | `"stripe"`                  | Payment provider: `stripe`, `google_play`, `app_store` |
+| `provider`               | `string`   |    ❌    | `"stripe"`                  | Payment provider: `stripe`, `google_play`, `app_store`, `myanmyanpay` |
 | `provider_payment_id`    | `string`   |    ❌    | —                           | Universal provider payment/order/transaction ID        |
 | `provider_charge_id`     | `string`   |    ✔️    | `NULL`                      | Universal provider charge identifier                   |
 | `provider_customer_id`   | `string`   |    ✔️    | `NULL`                      | Universal provider customer identifier                 |
@@ -448,7 +457,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                  | Type       | Nullable | Default             | Description / Notes                            |
 | :---------------------- | :--------- | :------: | :------------------ | :--------------------------------------------- |
 | `id`                    | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                    |
-| `provider`              | `string`   |    ❌    | `"stripe"`          | Provider: `stripe`, `google_play`, `app_store` |
+| `provider`              | `string`   |    ❌    | `"stripe"`          | Provider: `stripe`, `google_play`, `app_store`, `myanmyanpay` |
 | `provider_event_id`     | `string`   |    ❌    | —                   | Unique provider event ID (e.g. `evt_...`)      |
 | `event_type`            | `string`   |    ❌    | —                   | Provider event name (e.g. `invoice.paid`)      |
 | `status`                | `string`   |    ❌    | `"pending"`         | `pending`, `processing`, `processed`, `failed` |
@@ -885,7 +894,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                                                        |
 | `user_id`           | `uuid`     |    ✔️    | `NULL`              | Submitting user (optional for guest feedback)                                                                                                      |
 | `content`           | `text`     |    ❌    | —                   | Feedback message / report                                                                                                                          |
-| `rating`            | `integer`  |    ✔️    | `NULL`              | Star rating (1..5)                                                                                                                                 |
+| `rating`            | `integer`  |    ✔️    | `NULL`              | User rating (1..10)                                                                                                                                |
 | `category`          | `string`   |    ❌    | `"general"`         | Enum: `general`, `bug`, `feature`, `improvement`, etc.                                                                                             |
 | `priority`          | `string`   |    ❌    | `"normal"`          | Enum: `low`, `normal`, `high`, `urgent`                                                                                                            |
 | `status`            | `string`   |    ❌    | `"new"`             | Enum: `new`, `in_progress`, `resolved`, `closed`                                                                                                   |
@@ -917,114 +926,6 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 - `index_feedbacks_on_discarded_at` (`discarded_at`)
 - `index_feedbacks_on_version_id` (`version_id`)
 - FK to `users(id)`; FK to `client_versions(id)` `ON DELETE NULL`.
-
----
-
-### 11.3. `recording_transcripts`
-
-- **Model**: [`Recording::Transcript`](app/models/recording/transcript.rb)
-- **Description**: Unified always-array ordered transcript slices streamed during long meetings (`1h–8h+`) via `POST /v1/recordings/:id/transcripts` or split automatically at recording finish. Even a short meeting uses the same `[0..N]` array shape (`sequence_index`), eliminating payload/timeout limits and transcript truncation before map-reduce AI summarization.
-
-| Column              | Type       | Nullable | Default             | Description / Notes                                           |
-| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
-| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `recording_id`      | `uuid`     |    ❌    | —                   | FK to `recordings.id`                                         |
-| `atom_id`           | `uuid`     |    ✔️    | `NULL`              | Optional FK to `atoms.id` (linked on recording finish)        |
-| `sequence_index`    | `integer`  |    ❌    | —                   | Zero-based sequential slice index (`>= 0`)                    |
-| `started_at_secs`   | `float`    |    ✔️    | `NULL`              | Slice start offset in seconds                                 |
-| `ended_at_secs`     | `float`    |    ✔️    | `NULL`              | Slice end offset in seconds                                   |
-| `segments`          | `jsonb`    |    ❌    | `[]`                | Speaker-labeled transcript segments for this slice            |
-| `text`              | `text`     |    ❌    | `""`                | Plain transcript text for this slice                          |
-| `char_count`        | `integer`  |    ❌    | `0`                 | Character count of `text`                                     |
-| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
-| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
-| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
-| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
-| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
-| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-
-**Indexes & Foreign Keys**:
-
-- `index_recording_transcripts_on_recording_and_sequence` (`recording_id`, `sequence_index`, unique, where: `discarded_at IS NULL`)
-- `index_recording_transcripts_on_atom_id` (`atom_id`)
-- `index_recording_transcripts_on_discarded_at` (`discarded_at`)
-- FKs to `recordings(id)`, `atoms(id)`, and `users(id)` (audit columns).
-
----
-
-### 11.4. `calendar_events`
-
-- **Model**: [`CalendarEvent`](app/models/calendar_event.rb)
-- **Description**: User meetings stored strictly in UTC (`start_at`, `end_at`), either manually created (`source: "manual"`) or synced incrementally via Google Calendar Push Watch webhooks (`source: "google_calendar"`).
-
-| Column              | Type       | Nullable | Default             | Description / Notes                                           |
-| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
-| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                              |
-| `title`             | `string`   |    ❌    | —                   | Meeting / event title                                         |
-| `start_at`          | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                 |
-| `end_at`            | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                   |
-| `description`       | `text`     |    ✔️    | `NULL`              | Optional notes or agenda                                      |
-| `status`            | `string`   |    ❌    | `"scheduled"`       | `scheduled`, `completed`, `cancelled`                         |
-| `source`            | `string`   |    ❌    | `"manual"`          | Origin (`manual` or `google_calendar`)                        |
-| `external_id`       | `string`   |    ✔️    | `NULL`              | Provider event identifier for idempotent upserts              |
-| `meeting_url`       | `string`   |    ✔️    | `NULL`              | Event / conference link                                       |
-| `metadata`          | `jsonb`    |    ✔️    | `{}`                | Optional structured event payload                             |
-| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
-| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
-| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
-| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
-| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
-| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-
-**Indexes & Foreign Keys**:
-
-- `index_calendar_events_on_user_source_external_id` (`user_id`, `source`, `external_id`, unique, where: `external_id IS NOT NULL AND discarded_at IS NULL`)
-- `index_calendar_events_on_user_id_and_start_at` (`user_id`, `start_at`)
-
----
-
-### 11.5. `google_calendar_connections`
-
-- **Model**: [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)
-- **Description**: Per-user Google Calendar OAuth tokens, reminder lead preferences, incremental `sync_token`, and active Google Push Watch channel state (`POST /webhooks/google_calendar`).
-
-| Column              | Type       | Nullable | Default             | Description / Notes                                           |
-| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
-| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `user_id`           | `uuid`     |    ❌    | —                   | Unique FK to `users.id`                                       |
-| `google_email`      | `string`   |    ✔️    | `NULL`              | Connected Google account email                                |
-| `access_token`      | `text`     |    ✔️    | `NULL`              | OAuth access token                                            |
-| `refresh_token`     | `text`     |    ✔️    | `NULL`              | OAuth offline refresh token                                   |
-| `expires_at`        | `datetime` |    ✔️    | `NULL`              | Access token expiration (UTC)                                 |
-| `scope`             | `string`   |    ✔️    | `NULL`              | Granted OAuth scopes                                          |
-| `alerts_enabled`    | `boolean`  |    ❌    | `true`              | Enables Waka pre-meeting reminder notifications               |
-| `alert_lead_minutes`| `integer`  |    ❌    | `10`                | Minutes before `start_at` to deliver reminder (UTC-based)     |
-| `notified_events`   | `jsonb`    |    ❌    | `{}`                | Legacy client dedupe map                                      |
-| `connected_at`      | `datetime` |    ✔️    | `NULL`              | Initial consent timestamp (UTC)                               |
-| `watch_channel_id`  | `string`   |    ✔️    | `NULL`              | Active Google Push Watch UUID (`X-Goog-Channel-ID`)           |
-| `watch_resource_id` | `string`   |    ✔️    | `NULL`              | Google resource identifier (`X-Goog-Resource-ID`)             |
-| `watch_token`       | `string`   |    ✔️    | `NULL`              | Channel verification secret (`X-Goog-Channel-Token`)          |
-| `watch_expires_at`  | `datetime` |    ✔️    | `NULL`              | Watch expiration timestamp (UTC; renewed daily at 3 AM UTC)   |
-| `sync_token`        | `text`     |    ✔️    | `NULL`              | Google Calendar incremental `nextSyncToken`                   |
-| `last_synced_at`    | `datetime` |    ✔️    | `NULL`              | Last completed delta sync timestamp (UTC)                     |
-| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
-| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
-| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
-| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
-| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
-| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-
-**Indexes & Foreign Keys**:
-
-- `index_google_calendar_connections_on_watch_channel_id` (`watch_channel_id`, unique, where: `watch_channel_id IS NOT NULL`)
-- `index_google_calendar_connections_on_watch_expires_at` (`watch_expires_at`)
 
 ---
 
@@ -1273,24 +1174,20 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 ---
 
-### 11.4. `calendar_events`
+### 11.4. `credit_transactions`
 
-- **Model**: [`CalendarEvent`](app/models/calendar_event.rb)
-- **Description**: User meetings stored strictly in UTC (`start_at`, `end_at`), either manually created (`source: "manual"`) or synced incrementally via Google Calendar Push Watch webhooks (`source: "google_calendar"`).
+- **Model**: [`CreditTransaction`](app/models/credit_transaction.rb)
+- **Description**: Unified decimal credit ledger recording every grant and AI spend (`amount` and `balance_after` in `decimal(14,4)`), with typed `CreditTransaction::Metadata` (`atom_id`, `ai_run_id`, `room_id`, `order_id`, `product_id`, `prompt_tokens`, `completion_tokens`, `audio_seconds`, `cost_usd`).
 
 | Column              | Type       | Nullable | Default             | Description / Notes                                           |
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
 | `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                              |
-| `title`             | `string`   |    ❌    | —                   | Meeting / event title                                         |
-| `start_at`          | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                 |
-| `end_at`            | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                   |
-| `description`       | `text`     |    ✔️    | `NULL`              | Optional notes or agenda                                      |
-| `status`            | `string`   |    ❌    | `"scheduled"`       | `scheduled`, `completed`, `cancelled`                         |
-| `source`            | `string`   |    ❌    | `"manual"`          | Origin (`manual` or `google_calendar`)                        |
-| `external_id`       | `string`   |    ✔️    | `NULL`              | Provider event identifier for idempotent upserts              |
-| `meeting_url`       | `string`   |    ✔️    | `NULL`              | Event / conference link                                       |
-| `metadata`          | `jsonb`    |    ✔️    | `{}`                | Optional structured event payload                             |
+| `amount`            | `decimal`  |    ❌    | —                   | Credit delta (`(14,4)`: `+` grant, `-` spend)                 |
+| `balance_after`     | `decimal`  |    ❌    | —                   | Resulting user balance `(14,4)`                               |
+| `kind`              | `string`   |    ❌    | —                   | `grant` or `spend` (`CreditConstants::Kind::ALL`)             |
+| `source`            | `string`   |    ✔️    | `NULL`              | `signup`, `backfill`, `purchase:*`, `subscription:*`, `subscription_reset`, `feedback_reward`, `chat`, `meeting_summary`, `transcription` |
+| `metadata`          | `jsonb`    |    ✔️    | `{}`                | Typed `CreditTransaction::Metadata`                           |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
@@ -1299,51 +1196,122 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
 | `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
 | `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-
-**Indexes & Foreign Keys**:
-
-- `index_calendar_events_on_user_source_external_id` (`user_id`, `source`, `external_id`, unique, where: `external_id IS NOT NULL AND discarded_at IS NULL`)
-- `index_calendar_events_on_user_id_and_start_at` (`user_id`, `start_at`)
 
 ---
 
-### 11.5. `google_calendar_connections`
+### 11.5. `app_settings`
 
-- **Model**: [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)
-- **Description**: Per-user Google Calendar OAuth tokens, reminder lead preferences, incremental `sync_token`, and active Google Push Watch channel state (`POST /webhooks/google_calendar`).
+- **Model**: [`AppSetting`](app/models/app_setting.rb)
+- **Description**: Singleton global settings table managed via `GET/PUT /v1/admin/settings` and Administrate (`/admin/app_settings`), exposed publicly via `GET /v1/settings/public`.
 
-| Column              | Type       | Nullable | Default             | Description / Notes                                           |
-| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
-| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `user_id`           | `uuid`     |    ❌    | —                   | Unique FK to `users.id`                                       |
-| `google_email`      | `string`   |    ✔️    | `NULL`              | Connected Google account email                                |
-| `access_token`      | `text`     |    ✔️    | `NULL`              | OAuth access token                                            |
-| `refresh_token`     | `text`     |    ✔️    | `NULL`              | OAuth offline refresh token                                   |
-| `expires_at`        | `datetime` |    ✔️    | `NULL`              | Access token expiration (UTC)                                 |
-| `scope`             | `string`   |    ✔️    | `NULL`              | Granted OAuth scopes                                          |
-| `alerts_enabled`    | `boolean`  |    ❌    | `true`              | Enables Waka pre-meeting reminder notifications               |
-| `alert_lead_minutes`| `integer`  |    ❌    | `10`                | Minutes before `start_at` to deliver reminder (UTC-based)     |
-| `notified_events`   | `jsonb`    |    ❌    | `{}`                | Legacy client dedupe map                                      |
-| `connected_at`      | `datetime` |    ✔️    | `NULL`              | Initial consent timestamp (UTC)                               |
-| `watch_channel_id`  | `string`   |    ✔️    | `NULL`              | Active Google Push Watch UUID (`X-Goog-Channel-ID`)           |
-| `watch_resource_id` | `string`   |    ✔️    | `NULL`              | Google resource identifier (`X-Goog-Resource-ID`)             |
-| `watch_token`       | `string`   |    ✔️    | `NULL`              | Channel verification secret (`X-Goog-Channel-Token`)          |
-| `watch_expires_at`  | `datetime` |    ✔️    | `NULL`              | Watch expiration timestamp (UTC; renewed daily at 3 AM UTC)   |
-| `sync_token`        | `text`     |    ✔️    | `NULL`              | Google Calendar incremental `nextSyncToken`                   |
-| `last_synced_at`    | `datetime` |    ✔️    | `NULL`              | Last completed delta sync timestamp (UTC)                     |
-| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
-| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
-| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
-| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
-| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
-| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| Column                    | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                      | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `free_credits_enabled`    | `boolean`  |    ❌    | `true`              | Enable welcome credits on signup                              |
+| `free_credits_amount`     | `decimal`  |    ❌    | `10.0`              | Welcome credit grant `(14,4)`                                 |
+| `credits_per_usd`         | `decimal`  |    ❌    | `30.0`              | Dynamic credits per `$1.00 USD` provider cost `(14,4)`        |
+| `subscription_credits_rollover` | `boolean` | ❌    | `false`             | Roll over unused subscription credits on renewal (`false` = reset) |
+| `feedback_reward_enabled` | `boolean`  |    ❌    | `false`             | Enable one-time feedback reward                               |
+| `feedback_reward_credits` | `decimal`  |    ❌    | `0.0`               | One-time feedback reward credits `(14,4)`                     |
+| `myanmyanpay_enabled`     | `boolean`  |    ❌    | `true`              | Enable MyanMyanPay checkout option                            |
+| `ios_store_url`           | `string`   |    ✔️    | `NULL`              | Apple App Store listing URL                                   |
+| `android_store_url`       | `string`   |    ✔️    | `NULL`              | Google Play Store listing URL                                 |
+| `created_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`         | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id`       | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`            | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`          | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`              | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `updated_at`              | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
 
-**Indexes & Foreign Keys**:
+---
 
-- `index_google_calendar_connections_on_watch_channel_id` (`watch_channel_id`, unique, where: `watch_channel_id IS NOT NULL`)
-- `index_google_calendar_connections_on_watch_expires_at` (`watch_expires_at`)
+### 11.6. `atoms`
+
+- **Model**: [`Atom`](app/models/atom.rb)
+- **Description**: Core AtomicOS knowledge captures (meetings, uploaded assets, URLs, notes, shared text) with structured summaries, speaker-attributed transcripts, recall keywords/entities, typed `Atom::Metadata` (device timezone & AI follow-up reminders), and PostgreSQL `tsvector` full-text search.
+
+| Column               | Type       | Nullable | Default             | Description / Notes                                                           |
+| :------------------- | :--------- | :------: | :------------------ | :---------------------------------------------------------------------------- |
+| `id`                 | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                   |
+| `user_id`            | `uuid`     |    ❌    | —                   | FK to `users.id`                                                              |
+| `category_id`        | `uuid`     |    ✔️    | `NULL`              | Optional FK to `categories.id` (`ON DELETE NULL`)                             |
+| `room_id`            | `uuid`     |    ✔️    | `NULL`              | Optional FK to `chat_rooms.id`                                                |
+| `title`              | `string`   |    ❌    | —                   | Concise atom headline                                                         |
+| `source`             | `string`   |    ❌    | `"note"`            | Origin: `note`, `url`, `asset`, `share`, `meeting`                            |
+| `status`             | `string`   |    ❌    | `"draft"`           | Lifecycle: `draft`, `processing`, `completed`, `failed`                       |
+| `duration_secs`      | `integer`  |    ✔️    | `NULL`              | Audio / meeting length in seconds                                             |
+| `participants_count` | `integer`  |    ✔️    | `NULL`              | Distinct speaker count detected                                               |
+| `summary_blocks`     | `jsonb`    |    ✔️    | `[]`                | Structured summary sections                                                   |
+| `transcript_segments`| `jsonb`    |    ✔️    | `[]`                | Speaker-attributed transcript turns                                           |
+| `note`               | `text`     |    ✔️    | `NULL`              | User-authored note body                                                       |
+| `recording_status`   | `string`   |    ✔️    | `NULL`              | Mirror of linked recording state                                              |
+| `metadata`           | `jsonb`    |    ✔️    | `{}`                | Typed `Atom::Metadata` (`timezone`, `reminders`, `suggested_speakers`, etc.) |
+| `meeting_started_at` | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                                 |
+| `meeting_ended_at`   | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                                   |
+| `keywords`           | `string[]` |    ❌    | `{}`                | Extracted topics for workspace recall (GIN indexed)                           |
+| `entities`           | `jsonb`    |    ❌    | `{}`                | Extracted people, organizations & projects (GIN indexed)                      |
+| `search_vector`      | `tsvector` |    ✔️    | `NULL`              | Weighted FTS column updated by `atoms_search_vector_update` trigger (GIN)     |
+| `created_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                             |
+| `updated_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                            |
+| `discarded_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                                           |
+| `undiscarded_by_id`  | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                            |
+| `discarded_at`       | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                         |
+| `undiscarded_at`     | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                                             |
+| `created_at`         | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                               |
+| `updated_at`         | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                               |
+
+---
+
+### 11.7. `categories`
+
+- **Model**: [`Category`](app/models/category.rb)
+- **Description**: User-owned Neurons (topic folders) grouping related `atoms` and an optional workspace `Chat::Room`.
+
+| Column            | Type       | Nullable | Default             | Description / Notes                                |
+| :---------------- | :--------- | :------: | :------------------ | :------------------------------------------------- |
+| `id`              | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                        |
+| `user_id`         | `uuid`     |    ✔️    | `NULL`              | FK to `users.id` (nullable for system rows)        |
+| `name`            | `string`   |    ❌    | —                   | Neuron display name                                |
+| `slug`            | `string`   |    ❌    | —                   | URL-safe slug (`unique` scoped to `user_id`)       |
+| `description`     | `string`   |    ✔️    | `NULL`              | Optional short summary                             |
+| `position`        | `integer`  |    ❌    | `0`                 | Custom workspace sort order                        |
+| `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                  |
+| `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                 |
+| `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                |
+| `undiscarded_by_id`| `uuid`    |    ✔️    | `NULL`              | Auditing: Restorer                                 |
+| `discarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                              |
+| `undiscarded_at`  | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                  |
+| `created_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                    |
+| `updated_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                    |
+
+---
+
+### 11.8. `recordings`
+
+- **Model**: [`Recording`](app/models/recording.rb)
+- **Description**: Live meeting recording sessions linked to a finalized `Atom` and ordered `recording_transcripts`.
+
+| Column            | Type       | Nullable | Default             | Description / Notes                                 |
+| :---------------- | :--------- | :------: | :------------------ | :-------------------------------------------------- |
+| `id`              | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                         |
+| `user_id`         | `uuid`     |    ❌    | —                   | FK to `users.id`                                    |
+| `atom_id`         | `uuid`     |    ✔️    | `NULL`              | FK to finalized `atoms.id`                          |
+| `title`           | `string`   |    ❌    | —                   | Session title prior to AI summary                   |
+| `status`          | `string`   |    ❌    | `"recording"`       | Lifecycle: `recording`, `paused`, `processing`, `completed` |
+| `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
+| `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
+| `ended_at`        | `datetime` |    ✔️    | `NULL`              | Session finish timestamp (UTC)                      |
+| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state                             |
+| `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
+| `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
+| `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |
+| `undiscarded_by_id`| `uuid`    |    ✔️    | `NULL`              | Auditing: Restorer                                  |
+| `discarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                               |
+| `undiscarded_at`  | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                   |
+| `created_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                     |
+| `updated_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                     |
 
 ---
 
@@ -1375,8 +1343,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `client_versions`             | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | —                                    |
 | `client_user_versions`        | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | —                                    |
 | `recording_transcripts`       | [`Recording::Transcript`](app/models/recording/transcript.rb)                                                   | Recordings     |      ✔️       |   ✔️    | —                                    |
-| `calendar_events`             | [`CalendarEvent`](app/models/calendar_event.rb)                                                                 | Calendar       |      ✔️       |   ✔️    | —                                    |
-| `google_calendar_connections` | [`GoogleCalendarConnection`](app/models/google_calendar_connection.rb)                                          | Calendar       |      ✔️       |   ✔️    | —                                    |
+| `credit_transactions`         | [`CreditTransaction`](app/models/credit_transaction.rb)                                                         | Billing        |      ✔️       |   ✔️    | `CreditTransaction::Metadata`        |
+| `app_settings`                | [`AppSetting`](app/models/app_setting.rb)                                                                       | Settings       |      ✔️       |   ✔️    | —                                    |
+| `atoms`                       | [`Atom`](app/models/atom.rb)                                                                                    | Knowledge      |      ✔️       |   ✔️    | `assets` (`assetable`), `keywords` / `entities` / `search_vector` (GIN + `atoms_search_vector_update` trigger) |
+| `categories`                  | [`Category`](app/models/category.rb)                                                                            | Knowledge      |      ✔️       |   ✔️    | —                                    |
+| `recordings`                  | [`Recording`](app/models/recording.rb)                                                                          | Recordings     |      ✔️       |   ✔️    | —                                    |
 
 ---
 

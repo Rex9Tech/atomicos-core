@@ -134,7 +134,7 @@ class V1::AtomsController < V1::ApplicationController
       title: params[:title].presence || atom_message(MessageService::Atom::DEFAULT_URL_TITLE),
       source: AtomConstants::Source::URL,
       status: AtomConstants::Status::DRAFT,
-      metadata: { url: url },
+      metadata: Atom::Metadata.new(url: url),
       category_id: resolved_category_id
     )
 
@@ -155,6 +155,7 @@ class V1::AtomsController < V1::ApplicationController
   # POST /v1/atoms/from-asset
   def create_from_asset
     asset = Asset.find_by(id: params[:asset_id])
+    asset = nil unless asset&.owned_by?(current_user)
 
     if asset.blank?
       render_json_response(
@@ -171,7 +172,7 @@ class V1::AtomsController < V1::ApplicationController
       status: AtomConstants::Status::DRAFT,
       duration_secs: asset.duration_secs,
       category_id: resolved_category_id,
-      metadata: { "stt_language" => params[:language].presence }.compact
+      metadata: Atom::Metadata.new(stt_language: params[:language].presence)
     )
     asset.update!(assetable: atom)
 
@@ -179,16 +180,13 @@ class V1::AtomsController < V1::ApplicationController
     # the provider can 503/429 transiently, and doing it inline made uploads
     # hang ~12s and skip silently when the call failed.
     if asset.format == AssetConstants::AssetFormat::AUDIO
-      # AI processing (transcript + summary) consumes credits, like chat.
-      unless CreditsService.charge_meeting_summary(
-        user: current_user,
-        metadata: { "atom_id" => atom.id, "flow" => "asset_upload" }
-      )
+      # AI processing (transcript + summary) consumes credits upon completion.
+      unless CreditsService.sufficient_credits?(current_user)
         render_json_response(
           status_code: 422,
           message: atom_message(MessageService::Atom::INSUFFICIENT_CREDITS),
           error: atom_message(MessageService::Atom::INSUFFICIENT_CREDITS),
-          data: { insufficient_credits: true, credits: current_user.reload.credits }
+          data: { insufficient_credits: true, credits: current_user.reload.credits.to_f.round(CreditConstants::Pricing::PRECISION) }
         )
         return
       end
@@ -230,7 +228,7 @@ class V1::AtomsController < V1::ApplicationController
       source: AtomConstants::Source::SHARE,
       note: text.presence,
       status: AtomConstants::Status::DRAFT,
-      metadata: { url: url }.compact,
+      metadata: Atom::Metadata.new(url: url),
       category_id: resolved_category_id
     )
 
@@ -259,61 +257,7 @@ class V1::AtomsController < V1::ApplicationController
   # Uses AI to extract real speaker names or clear roles directly from the
   # atom's transcript (Burmese or English) and caches them on metadata.
   def speaker_suggestions
-    cached = @atom.metadata["suggested_speakers"]
-    if cached.is_a?(Array) && params[:refresh] != "true"
-      render_json_response(
-        status_code: 200,
-        message: "OK",
-        data: { suggestions: cached }
-      )
-      return
-    end
-
-    transcript_text = Array(@atom.transcript_segments).filter_map do |seg|
-      seg.is_a?(Hash) ? (seg["text"] || seg["content"]).to_s.strip : seg.to_s.strip
-    end.reject(&:blank?).join("\n").truncate(6_000)
-
-    if transcript_text.blank?
-      render_json_response(status_code: 200, message: "OK", data: { suggestions: [] })
-      return
-    end
-
-    prompt = <<~PROMPT.strip
-      Read the following transcript and extract ONLY the real person names or clear speaker roles (e.g., Host, Commentator, Interviewer, Doctor, or actual names of people speaking or directly addressed) of the people speaking in this conversation.
-      Rules:
-      - Match the language of the transcript (Burmese or English).
-      - NEVER include generic labels like "Speaker 1", team names, leagues, companies, or random words.
-      - Return ONLY a valid JSON array of up to 5 short strings, e.g. ["John", "Sarah"] or ["Commentator"]. If no clear names or roles are present, return [].
-    PROMPT
-
-    result = Ai::Providers::Client.chat(
-      provider: AiConstants::Provider::DEFAULT,
-      messages: [
-        { role: AiConstants::ChatRole::SYSTEM, content: prompt },
-        { role: AiConstants::ChatRole::USER, content: "Title: #{@atom.title}\n\nTranscript:\n#{transcript_text}" }
-      ],
-      temperature: 0.1,
-      max_tokens: 200
-    )
-
-    suggestions = []
-    if result[:error].blank?
-      raw = Ai::Providers::Client.text_from(result).to_s.strip
-      raw = raw.gsub(/\A```(?:json)?\s*|\s*```\z/, "")
-      parsed = begin
-        JSON.parse(raw)
-      rescue JSON::ParserError
-        []
-      end
-      if parsed.is_a?(Array)
-        suggestions = parsed
-                      .map { |s| s.to_s.strip }
-                      .reject { |s| s.length < 2 || s.length > 32 || s.match?(/\Aspeaker(\s*\d+)?\z/i) }
-                      .uniq { |s| s.downcase }
-                      .first(5)
-      end
-      @atom.update(metadata: (@atom.metadata || {}).merge("suggested_speakers" => suggestions))
-    end
+    suggestions = Ai::SpeakerSuggester.suggest_for(@atom, refresh: params[:refresh] == "true")
 
     render_json_response(
       status_code: 200,
@@ -325,6 +269,7 @@ class V1::AtomsController < V1::ApplicationController
   # POST /v1/atoms/:id/assets (attach an existing uploaded asset)
   def create_asset
     asset = Asset.find_by(id: params[:asset_id])
+    asset = nil unless asset&.owned_by?(current_user)
 
     if asset.blank?
       render_json_response(
@@ -425,20 +370,19 @@ class V1::AtomsController < V1::ApplicationController
     # Caption-off meetings arrive as audio only: transcribe + summarize from
     # the uploaded audio (same as the upload flow) so they still get a summary.
     unless transcript_ready
-      return if @atom.metadata["server_stt_queued"]
+      return if @atom.metadata.server_stt_queued
 
-      unless CreditsService.charge_meeting_summary(
-        user: @atom.user,
-        metadata: { "atom_id" => @atom.id, "flow" => "recording_audio" }
-      )
+      unless CreditsService.sufficient_credits?(@atom.user)
         Rails.logger.info("[CREDITS] skipping server STT for atom #{@atom.id}: insufficient credits")
         return
       end
 
+      @atom.metadata.server_stt_queued = true
+      @atom.metadata.timezone ||= Current.timezone if Current.timezone.present?
       @atom.update!(
         status: AtomConstants::Status::PROCESSING,
         recording_status: AtomConstants::RecordingStatus::PROCESSING,
-        metadata: @atom.metadata.merge("server_stt_queued" => true)
+        metadata: @atom.metadata
       )
       Atoms::ProcessAssetContentJob.perform_later(@atom.id, request_summary_locale)
       return
@@ -449,9 +393,10 @@ class V1::AtomsController < V1::ApplicationController
     # slightly behind the audio (its tail can be missing) and short
     # recordings fall back to unlabelled text, so the atom is re-diarized
     # from the complete recording.
-    return if @atom.metadata["diarized"].present? || @atom.metadata["diarization_queued"].present?
+    return if @atom.metadata.diarized || @atom.metadata.diarization_queued
 
-    @atom.update!(metadata: @atom.metadata.merge("diarization_queued" => true))
+    @atom.metadata.diarization_queued = true
+    @atom.update!(metadata: @atom.metadata)
     Atoms::DiarizeTranscriptJob.perform_later(@atom.id)
   end
 
@@ -481,17 +426,20 @@ class V1::AtomsController < V1::ApplicationController
     summary = summarize_text(atom, source_text)
     return if summary.blank?
 
-    parsed = Ai::SummaryParser.parse(summary)
+    parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
     note_content = [ content.title, content.description ].compact_blank.join("\n\n")
+    atom.metadata.content = source_text.truncate(20_000)
+    atom.metadata.timezone ||= Current.timezone if Current.timezone.present?
+    atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
 
     atom.update!(
       title: parsed.title.presence || content.title.presence || atom.title,
       status: AtomConstants::Status::COMPLETED,
       note: note_content.presence,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
-      next_meeting_at: parsed.next_meeting_at,
-      metadata: atom.metadata.merge("content" => source_text.truncate(20_000))
+      metadata: atom.metadata
     )
+    Atoms::SendFollowUpPushJob.schedule_for(atom)
   rescue StandardError => e
     Rails.logger.error("[ATOM-URL] Failed to process URL for atom #{atom.id}: #{e.message}")
   end
@@ -499,6 +447,8 @@ class V1::AtomsController < V1::ApplicationController
   # Runs through Ai::RunService so each summary is recorded in ai_runs
   # (tokens + Ai::CostCalculator cost).
   def summarize_text(atom, text)
+    return "" unless CreditsService.sufficient_credits?(atom.user)
+
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
@@ -521,7 +471,8 @@ class V1::AtomsController < V1::ApplicationController
 
   def atom_params
     params.require(:atom).permit(
-      :title, :source, :status, :duration_secs, :participants_count, :note, :recording_status, :category_id, :meeting_at,
+      :title, :source, :status, :duration_secs, :participants_count, :note, :recording_status, :category_id,
+      :meeting_started_at, :meeting_ended_at,
       summary_blocks: [], transcript_segments: [ :speaker, :text, :start, :end ], metadata: {}
     )
   end
@@ -530,27 +481,29 @@ class V1::AtomsController < V1::ApplicationController
   # a foreign or unknown id clears the field instead of leaking a reference
   # into another user's list. Accepts an explicit null to clear.
   #
-  # meeting_at accepts an ISO-8601 string (parsed to the app timezone) or an
-  # explicit null to clear; an unparsable value clears rather than 500-ing.
+  # meeting_started_at / meeting_ended_at accept an ISO-8601 string (parsed to
+  # the app timezone) or an explicit null to clear; unparsable values clear
+  # rather than 500-ing.
   def sanitized_atom_params
     attrs = atom_params
     if attrs.key?(:category_id)
       attrs[:category_id] = current_user.categories.find_by(id: attrs[:category_id])&.id
     end
-    if attrs.key?(:meeting_at)
-      raw = attrs[:meeting_at].to_s
-      attrs[:meeting_at] =
-        if raw.blank?
-          nil
-        else
-          begin
-            Time.zone.parse(raw)
-          rescue ArgumentError
-            nil
-          end
-        end
+    %i[meeting_started_at meeting_ended_at].each do |field|
+      next unless attrs.key?(field)
+
+      attrs[field] = parse_optional_time(attrs[field])
     end
     attrs
+  end
+
+  def parse_optional_time(value)
+    raw = value.to_s
+    return nil if raw.blank?
+
+    Time.zone.parse(raw)
+  rescue ArgumentError
+    nil
   end
 
   # Resolves the optional category_id param to one of the CURRENT USER's kept

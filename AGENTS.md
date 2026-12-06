@@ -13,6 +13,7 @@
    - **`README.md`**: MUST be updated synchronously whenever features, routes, endpoints, background queues/jobs, CLI scripts, or configuration parameters are added, modified, or retired.
    - **`ECOSYSTEM.md`**: MUST be updated synchronously whenever changes affect cross-platform contracts, WebSocket event catalogs, shared data structures, or communication protocols between Core, Web, and Mobile.
    - **Same Turn Synchronization**: Documentation is NOT an afterthought; update documentation files in the exact same turn as code changes.
+   - **Database Migration Generator Standard**: ALWAYS generate new `create_table` migrations with `bin/rails generate migration Create<TableName>` instead of hand-writing migration files. The generator template (`lib/templates/active_record/migration/create_table_migration.rb.tt`) automatically injects audit (`created_by`, `updated_by`, `discarded_by`, `undiscarded_by`) and soft-delete (`discarded_at`, `undiscarded_at`) columns with standard indexes; keep column purpose clear with compact inline comments.
 
 3. **Storage Provider Standard**:
    - Default `STORAGE_PROVIDER` is `garage` (self-hosted S3-compatible storage on port 3100).

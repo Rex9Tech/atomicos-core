@@ -119,9 +119,10 @@ class V1::RecordingsController < V1::ApplicationController
     atom = nil
 
     @recording.with_lock do
+      ended_at = Time.current
       @recording.update!(
         status: RecordingConstants::Status::PROCESSING,
-        ended_at: Time.current,
+        ended_at: ended_at,
         duration_secs: params[:duration_secs].presence || @recording.duration_secs
       )
 
@@ -130,7 +131,9 @@ class V1::RecordingsController < V1::ApplicationController
         source: AtomConstants::Source::MEETING,
         status: AtomConstants::Status::PROCESSING,
         recording_status: AtomConstants::RecordingStatus::PROCESSING,
-        duration_secs: @recording.duration_secs
+        duration_secs: @recording.duration_secs,
+        meeting_started_at: @recording.started_at,
+        meeting_ended_at: ended_at
       )
 
       @recording.update!(atom: atom, status: RecordingConstants::Status::COMPLETED)
@@ -222,7 +225,9 @@ class V1::RecordingsController < V1::ApplicationController
     if segments_cover_recording?(normalized_segments, atom.duration_secs)
       updates[:transcript_segments] = normalized_segments
     end
-    updates[:transcript_segments] ||= [ { "speaker" => "Speaker", "text" => full_transcript } ] if full_transcript.present?
+    updates[:transcript_segments] ||= [
+      { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => full_transcript }
+    ] if full_transcript.present?
 
     # Keep atom.status in "processing" while SummarizeAtomJob is queued so the
     # UI never prematurely shows "Completed" or a Retry button before the AI

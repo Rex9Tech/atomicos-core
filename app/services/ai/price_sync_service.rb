@@ -67,8 +67,8 @@ module Ai
           price.cached_cost_per_million = cached_cost
           price.output_cost_per_million = output_cost
           price.currency = AiConstants::Pricing::DEFAULT_CURRENCY
-          price.discarded_at = nil
           price.save!
+          price.undiscard! if price.discarded?
           synced_count += 1
         end
 

@@ -41,21 +41,15 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       return
     end
 
-    # Charged once per atom: retries after transient provider errors must not
-    # stack charges. The flag survives across retry attempts.
-    unless atom.metadata["summary_charged"].present?
-      unless CreditsService.charge_meeting_summary(
-        user: atom.user,
-        metadata: { "atom_id" => atom.id, "flow" => "recording_finish" }
+    # Guard against queueing summarization when the user has zero credits.
+    # Actual token-based deduction runs on completion inside Ai::RunService.
+    unless CreditsService.sufficient_credits?(atom.user)
+      Rails.logger.info(
+        "[RECORDING-SUMMARY] skipping atom #{atom.id}: insufficient credits"
       )
-        Rails.logger.info(
-          "[RECORDING-SUMMARY] skipping atom #{atom.id}: insufficient credits"
-        )
-        atom.update!(status: AtomConstants::Status::FAILED)
-        broadcast_atom_updated(atom)
-        return
-      end
-      atom.update!(metadata: atom.metadata.merge("summary_charged" => true))
+      atom.update!(status: AtomConstants::Status::FAILED)
+      broadcast_atom_updated(atom)
+      return
     end
 
     result = Ai::RunService.execute_summarize(
@@ -70,14 +64,19 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       raise "empty summary: #{result[:error].presence || 'no response'}"
     end
 
-    parsed = Ai::SummaryParser.parse(summary)
+    parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
+    atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+
     updates = {
       status: AtomConstants::Status::COMPLETED,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
-      next_meeting_at: parsed.next_meeting_at
+      metadata: atom.metadata,
+      keywords: parsed.keywords,
+      entities: parsed.entities
     }
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
+    Atoms::SendFollowUpPushJob.schedule_for(atom)
     broadcast_atom_updated(atom)
     notify_completed(atom)
   end

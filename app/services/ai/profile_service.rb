@@ -58,8 +58,8 @@ module Ai
         normalized_key = attrs[:key].to_s.strip
         existing_profile = Ai::Profile.with_discarded.find_by(key: normalized_key) if normalized_key.present?
         if existing_profile && (existing_profile.discarded? || AiConstants::ProfileKey::ALL.include?(normalized_key))
-          existing_profile.assign_attributes(attrs.merge(discarded_at: nil))
-          existing_profile.save!
+          existing_profile.undiscard! if existing_profile.discarded?
+          existing_profile.update!(attrs)
           profile = existing_profile
         else
           profile = Ai::Profile.create!(attrs)
@@ -237,8 +237,8 @@ module Ai
           price.output_cost_per_million = pricing_attrs[:output_cost_per_million].to_d if pricing_attrs[:output_cost_per_million].present?
         end
 
-        price.discarded_at = nil
         price.save! if price.new_record? || price.changed?
+        price.undiscard! if price.discarded?
       end
 
       def ensure_defaults!
@@ -260,7 +260,10 @@ module Ai
             )
           )
         end
-        profile.update!(discarded_at: nil, enabled: true) if profile.discarded?
+        if profile.discarded?
+          profile.undiscard!
+          profile.update!(enabled: true)
+        end
         profile
       end
     end

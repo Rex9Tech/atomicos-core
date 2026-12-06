@@ -18,7 +18,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
   def perform(atom_id)
     atom = Atom.find(atom_id)
     return unless atom.source == AtomConstants::Source::MEETING
-    return if atom.metadata["diarized"].present?
+    return if atom.metadata.diarized
 
     asset = atom.assets
                 .where(format: AssetConstants::AssetFormat::AUDIO)
@@ -32,11 +32,12 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
     segments = SpeechService::Diarizer.diarize_full_audio(
       bytes: bytes,
-      language: atom.metadata["stt_language"]
+      language: atom.metadata.stt_language
     )
     raise "diarization produced no segments" if segments.blank?
 
     speaker_count = segments.map { |segment| segment[:speaker] }.uniq.length
+    atom.metadata.diarized = true
     updates = {
       transcript_segments: segments.map do |segment|
         {
@@ -46,7 +47,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
           "end" => segment[:end_s]
         }
       end,
-      metadata: atom.metadata.merge("diarized" => true)
+      metadata: atom.metadata
     }
     updates[:participants_count] = speaker_count if speaker_count > 1
     atom.update!(updates)

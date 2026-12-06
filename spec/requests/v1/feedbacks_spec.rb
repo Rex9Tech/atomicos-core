@@ -87,7 +87,7 @@ RSpec.describe "V1 Feedbacks API", type: :request do
       post "/v1/feedbacks", params: {
         feedback: {
           content: "",
-          rating: 5
+          rating: 10
         }
       }
 

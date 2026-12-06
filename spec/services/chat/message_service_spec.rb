@@ -173,4 +173,23 @@ RSpec.describe Chat::MessageService do
       expect { described_class.clear_history!(room) }.to change(room.messages, :count).from(3).to(0)
     end
   end
+
+  describe ".server_note_context_for" do
+    it "recalls matching atom memory via Ai::MemoryRetriever in TOON even when client_context is present" do
+      user.atoms.create!(
+        title: "Hysan Q1 Partnership",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        keywords: [ "Hysan", "budget" ],
+        entities: { "organizations" => [ "Hysan" ], "people" => [ "Rex" ] },
+        summary_blocks: [ { "type" => "summary", "text" => "Approved USD 50k pilot for Hysan." } ]
+      )
+      msg = create(:chat_message, room: room, role: AiConstants::ChatRole::USER, content: "What did we agree with Hysan?")
+
+      context = described_class.send(:server_note_context_for, msg, client_context: "Some client note snippet")
+
+      expect(context).to include("```toon")
+      expect(context).to include("Hysan Q1 Partnership")
+    end
+  end
 end

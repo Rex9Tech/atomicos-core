@@ -15,9 +15,18 @@ class Ai::PriceDashboard < Administrate::BaseDashboard
     input_cost_per_million: Field::Number.with_options(decimals: 6, prefix: "$"),
     cached_cost_per_million: Field::Number.with_options(decimals: 6, prefix: "$"),
     output_cost_per_million: Field::Number.with_options(decimals: 6, prefix: "$"),
+    created_by_id: Field::String,
+    creator: Field::BelongsTo.with_options(class_name: "User"),
+    updated_by_id: Field::String,
+    updater: Field::BelongsTo.with_options(class_name: "User"),
+    discarded_by_id: Field::String,
+    discarder: Field::BelongsTo.with_options(class_name: "User"),
+    undiscarded_by_id: Field::String,
+    undiscarder: Field::BelongsTo.with_options(class_name: "User"),
     created_at: Field::DateTime,
     updated_at: Field::DateTime,
-    discarded_at: Field::DateTime
+    discarded_at: Field::DateTime,
+    undiscarded_at: Field::DateTime
   }.freeze
 
   COLLECTION_ATTRIBUTES = %i[
@@ -37,9 +46,18 @@ class Ai::PriceDashboard < Administrate::BaseDashboard
     input_cost_per_million
     cached_cost_per_million
     output_cost_per_million
+    created_by_id
+    creator
+    updated_by_id
+    updater
+    discarded_by_id
+    discarder
+    undiscarded_by_id
+    undiscarder
     created_at
     updated_at
     discarded_at
+    undiscarded_at
   ].freeze
 
   FORM_ATTRIBUTES = %i[
@@ -49,6 +67,16 @@ class Ai::PriceDashboard < Administrate::BaseDashboard
     input_cost_per_million
     cached_cost_per_million
     output_cost_per_million
+    created_by_id
+    creator
+    updated_by_id
+    updater
+    discarded_by_id
+    discarder
+    undiscarded_by_id
+    undiscarder
+    discarded_at
+    undiscarded_at
   ].freeze
 
   COLLECTION_FILTERS = {}.freeze

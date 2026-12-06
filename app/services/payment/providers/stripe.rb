@@ -399,6 +399,8 @@ module Payment
         case event.type
         when PaymentConstants::StripeEvent::CHECKOUT_SESSION_COMPLETED
           handle_checkout_completed(event.data.object)
+        when PaymentConstants::StripeEvent::INVOICE_PAID
+          handle_invoice_paid(event.data.object)
         when PaymentConstants::StripeEvent::SUBSCRIPTION_CREATED
           handle_subscription_updated(event.data.object)
         when PaymentConstants::StripeEvent::SUBSCRIPTION_UPDATED
@@ -504,7 +506,7 @@ module Payment
         attrs[:google_play_product_id] = attributes[:google_play_product_id] if attributes.key?(:google_play_product_id)
         attrs[:app_store_product_id] = attributes[:app_store_product_id] if attributes.key?(:app_store_product_id)
         attrs[:mmk_amount] = attributes[:mmk_amount].presence&.to_i if attributes.key?(:mmk_amount)
-        attrs[:credits] = attributes[:credits].to_i if attributes.key?(:credits)
+        attrs[:credits] = attributes[:credits].to_d if attributes.key?(:credits)
         if attributes.key?(:available_on_myanmyanpay)
           attrs[:available_on_myanmyanpay] = ActiveModel::Type::Boolean.new.cast(attributes[:available_on_myanmyanpay]) || false
         end
@@ -553,7 +555,7 @@ module Payment
         attrs[:google_play_product_id] = attributes[:google_play_product_id] if attributes.key?(:google_play_product_id)
         attrs[:app_store_product_id] = attributes[:app_store_product_id] if attributes.key?(:app_store_product_id)
         attrs[:mmk_amount] = attributes[:mmk_amount].presence&.to_i if attributes.key?(:mmk_amount)
-        attrs[:credits] = attributes[:credits].to_i if attributes.key?(:credits)
+        attrs[:credits] = attributes[:credits].to_d if attributes.key?(:credits)
         if attributes.key?(:available_on_myanmyanpay)
           attrs[:available_on_myanmyanpay] = ActiveModel::Type::Boolean.new.cast(attributes[:available_on_myanmyanpay]) || false
         end
@@ -973,7 +975,8 @@ module Payment
           grant_stripe_product_credits(
             user: user,
             product: product,
-            source: "subscription:#{subscription.id}:#{period[:starts_at].to_i}"
+            source: "subscription:#{subscription.id}:#{period[:starts_at].to_i}",
+            recurring: true
           )
 
           if new_subscription
@@ -1129,6 +1132,27 @@ module Payment
         Rails.logger.error("#{STRIPE_LOG_PREFIX} Failed to handle coupon deleted webhook: #{e.message}")
       end
 
+      def handle_invoice_paid(invoice)
+        subscription_id = stripe_object_id(invoice.try(:subscription)) ||
+                          stripe_object_id(invoice.try(:parent)&.try(:subscription_details)&.try(:subscription))
+        return if subscription_id.blank?
+
+        stripe_sub = Stripe::Subscription.retrieve(subscription_id)
+        subscription = sync_subscription(stripe_sub)
+        return unless subscription&.user && subscription&.product
+        return unless %w[active trialing].include?(subscription.status)
+
+        period_start_ts = subscription.current_period_start&.to_i || Time.current.to_i
+        grant_stripe_product_credits(
+          user: subscription.user,
+          product: subscription.product,
+          source: "subscription:#{subscription.id}:#{period_start_ts}",
+          recurring: true
+        )
+      rescue StandardError => e
+        Rails.logger.error("#{STRIPE_LOG_PREFIX} Invoice paid handling failed: #{e.message}")
+      end
+
       def handle_subscription_updated(stripe_subscription)
         sync_subscription(current_subscription(stripe_subscription))
       end
@@ -1143,17 +1167,29 @@ module Payment
         )
       end
 
-      def grant_stripe_product_credits(user:, product:, source:)
-        credits_to_grant = product&.credits.to_i
+      def grant_stripe_product_credits(user:, product:, source:, recurring: false)
+        credits_to_grant = product&.credits.to_d
         return unless user && credits_to_grant.positive?
-        return if CreditTransaction.exists?(user_id: user.id, kind: "grant", source: source)
 
-        CreditsService.grant!(
-          user: user,
-          amount: credits_to_grant,
-          source: source,
-          metadata: { "product_id" => product.id, "product_name" => product.name, "provider" => "stripe" }
-        )
+        metadata = { "product_id" => product.id, "product_name" => product.name, "provider" => "stripe" }
+
+        if recurring || product.recurring?
+          CreditsService.apply_subscription_allowance!(
+            user: user,
+            product: product,
+            source: source,
+            metadata: metadata
+          )
+        else
+          return if CreditTransaction.exists?(user_id: user.id, kind: CreditConstants::Kind::GRANT, source: source)
+
+          CreditsService.grant!(
+            user: user,
+            amount: credits_to_grant,
+            source: source,
+            metadata: metadata
+          )
+        end
       rescue StandardError => e
         Rails.logger.error("#{STRIPE_LOG_PREFIX} Credit grant failed for #{source}: #{e.message}")
       end

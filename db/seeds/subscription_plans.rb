@@ -5,9 +5,9 @@
 # Idempotent seed for AtomicOS subscription plans (Month / Year only).
 # Run via: bundle exec rails runner db/seeds/subscription_plans.rb
 #
-# Conversion: 1 Customer Credit = 100 Actual Credits (1 Credit ≈ 10 Minutes)
-#   - Month: $25/mo | 480 Credits (48,000 Actual)  | 4,800 Minutes (80 hrs) per month
-#   - Year:  $240/yr | 5,760 Credits (576,000 Actual) | 4,800 Minutes/month, billed yearly ($20/mo)
+# Unified Single Credit Scale ($0.20 = 6 credits | $1 = 30 credits):
+#   - Month: $25/mo  | 480 Credits   | ~4,800 mins (80 hrs) per month
+#   - Year:  $240/yr | 5,760 Credits | ~4,800 mins/month, billed yearly ($20/mo equivalent)
 #
 # Admin can edit USD (unit_amount, in cents) and MMK (mmk_amount, in MMK)
 # on each package in Core Admin (/admin/payment/products) or Web Admin.
@@ -22,7 +22,7 @@ SUBSCRIPTION_PLANS = [
     mmk_amount: 125_000,
     currency: PaymentConstants::Currency::USD,
     interval: PaymentConstants::BillingInterval::MONTH,
-    credits: CreditsService.from_customer_credits(480), # 48,000 Actual Credits
+    credits: 480,
     available_on_myanmyanpay: true,
     active: true
   },
@@ -34,7 +34,7 @@ SUBSCRIPTION_PLANS = [
     mmk_amount: 1_200_000,
     currency: PaymentConstants::Currency::USD,
     interval: PaymentConstants::BillingInterval::YEAR,
-    credits: CreditsService.from_customer_credits(5760), # 576,000 Actual Credits (12 x 480/mo)
+    credits: 5760,
     available_on_myanmyanpay: true,
     active: true
   }
@@ -48,14 +48,14 @@ SUBSCRIPTION_PLANS.each do |attrs|
              Payment::Product.find_by(name: attrs[:name])
   if existing
     existing.update!(attrs.except(:code))
-    puts "[Seed] Updated plan: #{existing.name} (#{existing.display_price} / #{existing.display_mmk_price}, #{CreditsService.to_customer_credits(existing.credits)} credits)"
+    puts "[Seed] Updated plan: #{existing.name} (#{existing.display_price} / #{existing.display_mmk_price}, #{existing.credits.to_f} credits)"
   else
     result = Payment::Providers::Client.create_product(attrs)
     if result[:error]
       puts "[Seed] Failed to create #{attrs[:name]}: #{result[:error]}"
     else
       product = result[:data]
-      puts "[Seed] Created plan: #{product.name} (#{product.display_price} / #{product.display_mmk_price}, #{CreditsService.to_customer_credits(product.credits)} credits)"
+      puts "[Seed] Created plan: #{product.name} (#{product.display_price} / #{product.display_mmk_price}, #{product.credits.to_f} credits)"
     end
   end
 end

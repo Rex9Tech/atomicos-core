@@ -15,16 +15,8 @@ class V1::SpeechController < V1::ApplicationController
     stt = stt_params
     audio = stt[:audio]
     audio_url = stt[:audio_url]
-    # Optional per-record language (BCP-47); providers fall back to their
-    # configured default when absent (and the argument is omitted entirely).
-    language = stt[:language].presence
-    language_opts = language ? { language: language } : {}
 
-    if audio.present?
-      result = SpeechService::Client.speech_to_text_from_file(audio: audio, **language_opts)
-    elsif audio_url.present?
-      result = SpeechService::Client.speech_to_text_from_url(audio_url: audio_url, **language_opts)
-    else
+    if audio.blank? && audio_url.blank?
       render_json_response(
         status_code: 422,
         message: speech_message(MessageService::Speech::AUDIO_REQUIRED),
@@ -32,14 +24,45 @@ class V1::SpeechController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
+
+    # Optional per-record language (BCP-47); providers fall back to their
+    # configured default when absent (and the argument is omitted entirely).
+    language = stt[:language].presence
+    language_opts = language ? { language: language } : {}
+
+    route = SpeechService::Client.live_transcribe_route
+    run = Ai::RunService.start_transcribe(
+      user: current_user,
+      provider: route[:provider],
+      model: route[:model],
+      metadata: { "flow" => "speech_stt" }
+    )
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    result = if audio.present?
+      SpeechService::Client.speech_to_text_from_file(audio: audio, **language_opts)
+    else
+      SpeechService::Client.speech_to_text_from_url(audio_url: audio_url, **language_opts)
+    end
+    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
 
     if result[:error]
+      Ai::RunService.finish_transcribe(run, latency_ms: latency_ms, error: result[:error])
       render_json_response(
         status_code: 500,
         message: speech_message(MessageService::Speech::SERVICE_ERROR),
         error: result[:error]
       )
     else
+      transcript = result[:text].to_s
+      audio_seconds = result[:duration_seconds].to_f.positive? ? result[:duration_seconds].to_f : 15.0
+      Ai::RunService.finish_transcribe(
+        run,
+        audio_seconds: audio_seconds,
+        transcript_chars: transcript.length,
+        latency_ms: latency_ms
+      )
       render_json_response(
         status_code: 200,
         message: speech_message(MessageService::Speech::TRANSCRIBED),
@@ -49,6 +72,18 @@ class V1::SpeechController < V1::ApplicationController
   end
 
   private
+
+  def ensure_sufficient_credits!
+    return true if CreditsService.sufficient_credits?(current_user)
+
+    render_json_response(
+      status_code: 422,
+      message: MessageService::Ai.t(MessageService::Ai::INSUFFICIENT_CREDITS),
+      error: MessageService::Ai.t(MessageService::Ai::INSUFFICIENT_CREDITS),
+      data: { insufficient_credits: true, credits: current_user.reload.credits.to_f.round(CreditConstants::Pricing::PRECISION) }
+    )
+    false
+  end
 
   def enqueue_message_tts(message_id)
     message = owned_chat_message(message_id)
@@ -60,6 +95,7 @@ class V1::SpeechController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
 
     result = SpeechService::Client.enqueue_message_tts(message)
 
@@ -93,6 +129,7 @@ class V1::SpeechController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
 
     result = SpeechService::Client.text_to_speech(
       text: text,

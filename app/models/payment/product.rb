@@ -47,7 +47,7 @@ class Payment::Product < ApplicationRecord
   validates :name, presence: true
   validates :unit_amount, numericality: { greater_than_or_equal_to: 0 }
   validates :mmk_amount, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
-  validates :credits, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :credits, numericality: { greater_than_or_equal_to: 0 }
   validates :currency, presence: true
   validates :stripe_product_id, uniqueness: true, allow_nil: true
   validates :stripe_price_id, uniqueness: true, allow_nil: true

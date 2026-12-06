@@ -68,8 +68,16 @@ class Payment::Subscription < ApplicationRecord
     google_play? || app_store?
   end
 
+  def myanmyanpay?
+    provider == PaymentConstants::Provider::MYANMYANPAY
+  end
+
+  def period_elapsed?
+    current_period_end.present? && current_period_end <= Time.current
+  end
+
   def active?
-    status == "active"
+    status == "active" && !(myanmyanpay? && period_elapsed?)
   end
 
   def canceled?
@@ -99,7 +107,8 @@ class Payment::Subscription < ApplicationRecord
   def expired?
     status == "incomplete_expired" ||
       status == "canceled" ||
-      (ended_at.present? && ended_at <= Time.current)
+      (ended_at.present? && ended_at <= Time.current) ||
+      (myanmyanpay? && period_elapsed?)
   end
 
   def scheduled_for_cancellation?
@@ -111,7 +120,8 @@ class Payment::Subscription < ApplicationRecord
   end
 
   def cancelable?
-    %w[active trialing].include?(status) &&
+    stripe? &&
+      %w[active trialing].include?(status) &&
       !scheduled_for_cancellation? &&
       !ended?
   end

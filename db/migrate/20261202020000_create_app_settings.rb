@@ -3,22 +3,36 @@
 class CreateAppSettings < ActiveRecord::Migration[8.1]
   def change
     create_table :app_settings, id: :uuid do |t|
-      t.boolean :free_credits_enabled, null: false, default: true
-      t.integer :free_credits_amount, null: false, default: 100
-      t.string :ios_store_url
-      t.string :android_store_url
+      t.boolean :free_credits_enabled, null: false, default: true # Enable welcome credit grant on signup
+      t.decimal :free_credits_amount, precision: 14, scale: 4, null: false, default: 10 # Welcome credit allowance granted
+      t.decimal :credits_per_usd, precision: 14, scale: 4, null: false, default: 30 # Credits per $1 USD provider API cost
+      t.string :ios_store_url                                     # App Store download link
+      t.string :android_store_url                                 # Google Play Store download link
 
-      # Standard audit + soft-delete columns — ApplicationRecord includes
-      # Discard::Model + Auditable for every model. Without these the
-      # default `kept` scope breaks every AppSetting query.
-      t.datetime :discarded_at, index: true
+      # ===== AUDIT =====
+      t.references :created_by,
+                   type: :uuid,
+                   foreign_key: { to_table: :users }
+
+      t.references :updated_by,
+                   type: :uuid,
+                   foreign_key: { to_table: :users }
+
+      t.references :discarded_by,
+                   type: :uuid,
+                   foreign_key: { to_table: :users }
+
+      t.references :undiscarded_by,
+                   type: :uuid,
+                   foreign_key: { to_table: :users }
+
+      # ===== SOFT DELETE =====
+      t.datetime :discarded_at
       t.datetime :undiscarded_at
-      t.uuid :created_by_id, index: true
-      t.uuid :updated_by_id, index: true
-      t.uuid :discarded_by_id, index: true
-      t.uuid :undiscarded_by_id, index: true
 
       t.timestamps
     end
+
+    add_index :app_settings, :discarded_at
   end
 end

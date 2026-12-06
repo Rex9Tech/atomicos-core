@@ -1,15 +1,19 @@
 # app/serializers/user_serializer.rb:
 
 class UserSerializer < ApplicationSerializer
-  attributes :id, :email, :username, :name, :provider, :confirmed_at, :credits,
+  attributes :id, :email, :username, :name, :provider, :confirmed_at,
              :created_at, :updated_at, :discarded_at, :undiscarded_at
 
   attribute :confirmed do |user|
     user.confirmed?
   end
 
-  attribute :customer_credits do |user|
-    CreditsService.to_customer_credits(user.credits)
+  attribute :credits do |user|
+    user.credits.to_f.round(CreditConstants::Pricing::PRECISION)
+  end
+
+  attribute :preferences do |user|
+    user.preferences.to_h
   end
 
   attribute :avatar_url do |user|

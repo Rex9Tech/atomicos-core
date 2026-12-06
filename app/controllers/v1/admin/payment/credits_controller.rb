@@ -2,9 +2,8 @@
 
 # app/controllers/v1/admin/payment/credits_controller.rb
 #
-# Credit-usage reporting for the admin portal: the full credit ledger
-# (grants + spends with sources like chat / meeting_summary / purchases)
-# and aggregate stats for the usage dashboard.
+# Credit-usage reporting for the admin portal: full credit ledger plus
+# transparent breakdown of credits, actual USD API cost, tokens, and audio time.
 class V1::Admin::Payment::CreditsController < V1::ApplicationController
   # GET /v1/admin/payment/credits
   def index
@@ -25,72 +24,44 @@ class V1::Admin::Payment::CreditsController < V1::ApplicationController
 
   # GET /v1/admin/payment/credits/summary
   def summary
-    spend_by_source = CreditTransaction.where(kind: "spend").group(:source).sum(:amount)
+    precision = CreditConstants::Pricing::PRECISION
+    spend_scope = CreditTransaction.where(kind: CreditConstants::Kind::SPEND)
+    grant_scope = CreditTransaction.where(kind: CreditConstants::Kind::GRANT)
 
-    # Purchases are recorded as "purchase:<uuid>" — collapse for readability.
-    grant_by_source = Hash.new(0)
-    CreditTransaction.where(kind: "grant").group(:source).sum(:amount).each do |source, total|
-      key = source.to_s.start_with?("purchase") ? "purchase" : source.presence || "other"
-      grant_by_source[key] += total.to_i
+    spend_by_source = spend_scope.group(:source).sum(:amount).transform_values do |value|
+      value.to_d.abs.to_f.round(precision)
     end
 
+    # Purchases are recorded as "purchase:<uuid>" — collapse for readability.
+    grant_by_source = Hash.new(0.0)
+    grant_scope.group(:source).sum(:amount).each do |source, total|
+      key = source.to_s.start_with?(CreditConstants::Source::PURCHASE) ? CreditConstants::Source::PURCHASE : source.presence || "other"
+      grant_by_source[key] = (grant_by_source[key] + total.to_d.to_f).round(precision)
+    end
+
+    usage_metrics = Ai::Run.where(status: AiConstants::RunStatus::COMPLETED)
     render_json_response(
       status_code: 200,
       message: payment_message(MessageService::Payment::CREDIT_SUMMARY_FETCHED),
       data: {
         totals: {
-          granted: CreditTransaction.where(kind: "grant").sum(:amount),
-          spent: CreditTransaction.where(kind: "spend").sum(:amount).abs,
-          outstanding: User.sum(:credits),
-          users_with_credits: User.where("credits > 0").count
+          granted: grant_scope.sum(:amount).to_f.round(precision),
+          spent: spend_scope.sum(:amount).abs.to_f.round(precision),
+          outstanding: User.sum(:credits).to_f.round(precision),
+          users_with_credits: User.where("credits > 0").count,
+          actual_cost_usd: usage_metrics.sum(:cost).to_f.round(AiConstants::Pricing::DECIMAL_PRECISION),
+          total_prompt_tokens: usage_metrics.sum(:prompt_tokens).to_i,
+          total_completion_tokens: usage_metrics.sum(:completion_tokens).to_i,
+          total_audio_seconds: usage_metrics.where(feature: AiConstants::RunFeature::TRANSCRIBE)
+                                            .sum("COALESCE((metadata->>'audio_seconds')::numeric, 0)").to_f.round(2)
         },
-        spend_by_source: spend_by_source.transform_values { |value| value.to_i.abs },
+        spend_by_source: spend_by_source,
         grant_by_source: grant_by_source
       }
     )
   end
 
-  # GET /v1/admin/payment/credits/settings
-  def settings
-    render_json_response(
-      status_code: 200,
-      message: "Credit promotion settings fetched",
-      data: AppSetting.current.admin_payload
-    )
-  end
-
-  # PUT /v1/admin/payment/credits/settings
-  def update_settings
-    setting = AppSetting.current
-
-    if setting.update(credit_settings_params)
-      render_json_response(
-        status_code: 200,
-        message: "Credit promotion settings updated",
-        data: setting.admin_payload
-      )
-    else
-      render_json_response(
-        status_code: 422,
-        message: "Failed to update credit promotion settings",
-        error: setting.errors.full_messages.join(", ")
-      )
-    end
-  end
-
   private
-
-  def credit_settings_params
-    params.permit(
-      :free_credits_enabled,
-      :free_credits_amount,
-      :feedback_reward_enabled,
-      :feedback_reward_credits,
-      :myanmyanpay_enabled,
-      :ios_store_url,
-      :android_store_url
-    )
-  end
 
   def permission_resource_name
     IamConstants::Resource::PAYMENT_CREDITS

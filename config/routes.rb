@@ -92,6 +92,14 @@ Rails.application.routes.draw do
     resources :notifications, only: %i[index show new create edit update destroy]
     resources :user_notifications, only: %i[index show new create edit update destroy]
 
+    # AtomicOS domain consoles (full super_admin CRUD + inspection)
+    resources :atoms, only: %i[index show new create edit update destroy]
+    resources :categories, only: %i[index show new create edit update destroy]
+    resources :recordings, only: %i[index show new create edit update destroy]
+    namespace :recording do
+      resources :transcripts, only: %i[index show new create edit update destroy]
+    end
+
     root to: "users#index"
   end
 
@@ -127,25 +135,11 @@ Rails.application.routes.draw do
   # ===== WEBHOOKS =====
   post "webhooks/stripe", to: "webhooks/stripe#create"
   post "webhooks/myanmyanpay", to: "webhooks/myanmyanpay#create"
-  post "webhooks/google_calendar", to: "webhooks/google_calendar#create"
-
-  # ===== OAUTH RETURNS (public — the provider redirects here) =====
-  get "integrations/google_calendar/callback", to: "integrations/google_calendar_callbacks#show"
 
   # ============================================================
   # API V1 - All API routes should be API-only (no new/edit)
   # ============================================================
   namespace :v1 do
-    # ===== INTEGRATIONS — Google Calendar API (server-side OAuth) =====
-    namespace :integrations do
-      get "google_calendar", to: "google_calendar#show"
-      delete "google_calendar", to: "google_calendar#destroy"
-      get "google_calendar/authorize", to: "google_calendar#authorize"
-      get "google_calendar/events", to: "google_calendar#events"
-      post "google_calendar/events", to: "google_calendar#create_event"
-      patch "google_calendar/preferences", to: "google_calendar#update_preferences"
-    end
-
     namespace :client do
       resources :logs, only: [ :create, :index, :show, :destroy ] do
         member do
@@ -282,11 +276,13 @@ Rails.application.routes.draw do
         resources :credits, only: %i[index] do
           collection do
             get :summary
-            get :settings
-            put :update_settings, path: "settings"
           end
         end
       end
+
+      # Dedicated admin application settings (credits promo, feedback rewards, store URLs)
+      get "settings", to: "settings#show"
+      put "settings", to: "settings#update"
 
       resources :notifications do
         collection do
@@ -342,8 +338,10 @@ Rails.application.routes.draw do
       end
     end
 
-    # ===== PUBLIC APP SETTINGS =====
+    # ===== PUBLIC APP SETTINGS & USER PREFERENCES =====
     get "settings/public", to: "settings#public_settings"
+    get "settings/preferences", to: "settings#preferences"
+    put "settings/preferences", to: "settings#update_preferences"
 
     # ===== FEEDBACK =====
     resources :feedbacks, only: %i[create index show] do
@@ -468,17 +466,12 @@ Rails.application.routes.draw do
     resources :categories, only: %i[index create update destroy]
 
     # ===== RECORDINGS =====
-    resources :recordings do
+    resources :recordings, only: %i[create show update] do
       member do
         post :create_transcript, path: "transcripts"
         post :create_finish, path: "finish"
         post :reprocess
       end
-    end
-
-    # ===== CALENDAR =====
-    namespace :calendar do
-      resources :events, only: [ :index, :show, :create, :update, :destroy ]
     end
   end
 end

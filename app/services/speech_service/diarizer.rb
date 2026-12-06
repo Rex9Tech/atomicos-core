@@ -5,9 +5,13 @@
 # The Gemini Live API transcribes audio but cannot label voices (its
 # inputAudioTranscription has no diarization option), so live sessions run a
 # short-window diarization pass over recent audio with the Gemini
-# audio-understanding API and merge the result into the session transcript:
+# Audio-understanding diarization returns TOON tabular segments:
 #
-#   {"segments":[{"speaker":"Speaker 1","text":"...","start":0.0,"end":2.4}]}
+#   ```toon
+#   segments[2]{speaker,start,end,text}:
+#     Rex,0.0,2.4,"..."
+#     Blazing Fox,2.4,4.8,"..."
+#   ```
 #
 # Windows are small (<= 90s) so a pass costs ~2-6s — the labels catch up a few
 # seconds behind the live captions. Burmese and other languages are supported
@@ -26,18 +30,30 @@ module SpeechService
 
     INSTRUCTION = <<~TXT.freeze
       You are a meeting transcription engine. Transcribe the audio VERBATIM.
-      Identify each distinct speaker by voice and label them Speaker 1,
-      Speaker 2, etc. Return ONLY JSON in this exact shape:
-      {"segments":[{"speaker":"Speaker 1","text":"...","start":0.0,"end":2.4}]}
+      Identify each distinct speaker by voice. If speakers address each other
+      by name or nickname (e.g. Rex, Alex, Bro, Dawg), use that name (adding a
+      number like Bro 1, Bro 2 only when two different voices share the same
+      nickname).
+      Otherwise, NEVER label speakers "Unknown 1", "Unknown 2", "Speaker 1",
+      "Person 1", or "Participant 1". Invent a distinct, playful
+      Adjective + Animal name (e.g. Blazing Fox, Silent Owl) for each unnamed
+      voice and keep that name consistent for the same voice throughout.
+      Return ONLY TOON format inside a ```toon block (never JSON):
+      ```toon
+      segments[2]{speaker,start,end,text}:
+        Rex,0.0,2.4,"Morning team."
+        Blazing Fox,2.4,5.1,"Ready to review."
+      ```
       Rules:
-      - one segment per continuous speaker turn;
+      - N in segments[N] must be the exact row count;
+      - one row per continuous speaker turn; escape quotes inside text as \\";
       - start/end are seconds from the beginning of the audio you are given;
       - keep the spoken language unchanged (do not translate);
       - never summarize, never add commentary, never invent words.
     TXT
 
     # Returns an array of hashes:
-    #   [{ speaker: "Speaker 1", text: "...", start_s: 0.0, end_s: 2.4 }, ...]
+    #   [{ speaker: "Blazing Fox", text: "...", start_s: 0.0, end_s: 2.4 }, ...]
     # nil when every model fails or the payload cannot be parsed.
     #
     # `samples` is an ordered list of known voices ({ label:, pcm: }) that is
@@ -49,7 +65,7 @@ module SpeechService
     # Post-finish diarization of a whole recording. The audio is normalized to
     # PCM16@16k, walked in chunks, and every chunk is diarized with the voices
     # seen so far as reference samples — the same mechanism the live channel
-    # uses, so a two-voice meeting reads Speaker 1 / Speaker 2 end to end.
+    # uses, so a two-voice meeting keeps consistent names (e.g. Blazing Fox / Burning Tiger) end to end.
     def self.diarize_full_audio(bytes:, language: nil)
       new.diarize_full_audio(bytes: bytes, language: language)
     end
@@ -144,9 +160,9 @@ module SpeechService
         prompt << "\n\n" << <<~CONTEXT
           The clip begins with #{samples.length} reference samples of voices already heard in this
           meeting, in this order — #{list}. DO NOT transcribe the reference samples.
-          In the rest of the clip, label each turn with the speaker from the reference samples
-          whose voice matches; only use a new number (after #{samples.length}) for a voice that
-          matches none of the samples.
+          In the rest of the clip, label each turn with the exact speaker name from the reference samples
+          whose voice matches; only pick a new Adjective + Animal name (or real heard name) not in
+          the reference list for a voice that matches none of the samples.
         CONTEXT
       end
 
@@ -203,14 +219,22 @@ module SpeechService
     end
 
     def speaker_label_for(model_speaker, samples, new_labels)
-      index = model_speaker.to_s[/\d+/]&.to_i
+      raw = model_speaker.to_s.strip
+      unless SpeechService::SpeakerNamer.generic?(raw)
+        existing = samples.find { |sample| sample[:label].casecmp?(raw) }
+        return [ existing[:label], false ] if existing
+
+        return [ raw, true ]
+      end
+
+      index = raw[/\d+/]&.to_i
 
       if index && index >= 1 && index <= samples.length
         [ samples[index - 1][:label], false ]
       elsif index && new_labels.key?(index)
         [ new_labels[index], true ]
       else
-        label = "Speaker #{samples.length + 1}"
+        label = SpeechService::SpeakerNamer.for_index(samples.length + 1)
         new_labels[index] = label if index
         [ label, true ]
       end
@@ -275,8 +299,7 @@ module SpeechService
           ]
         } ],
         "generationConfig" => {
-          "temperature" => 0,
-          "response_mime_type" => "application/json"
+          "temperature" => 0
         }
       }
 
@@ -298,31 +321,27 @@ module SpeechService
       parts.filter_map { |part| part["text"] }.join
     end
 
-    # Tolerates fenced JSON and prompt chatter around the object.
+    # Decodes TOON segment tables via Ai::ToonService (tolerating fenced ```toon
+    # or conversational wrappers) with a JSON-shape fallback if needed.
     def parse_segments(text)
       raw = text.to_s.strip
       return nil if raw.empty?
 
-      raw = raw.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "")
-      start = raw.index("{")
-      finish = raw.rindex("}")
-      return nil if start.nil? || finish.nil?
-
-      data = parse_json(raw[start..finish])
+      data = decode_payload(raw)
       return nil unless data.is_a?(Hash)
 
       list = data["segments"]
       return nil unless list.is_a?(Array)
 
-      segments = list.filter_map do |entry|
+      segments = list.each_with_index.filter_map do |entry, idx|
         next unless entry.is_a?(Hash)
 
-        speaker = entry["speaker"].to_s.strip
+        raw_speaker = entry["speaker"].to_s.strip
         text = entry["text"].to_s.strip
         next if text.empty?
 
-        speaker = "Speaker" if speaker.empty?
-        speaker = speaker[/\d+/] ? "Speaker #{speaker[/\d+/]}" : speaker
+        fallback_idx = raw_speaker[/\d+/]&.to_i || (idx + 1)
+        speaker = SpeechService::SpeakerNamer.resolve(raw_speaker, fallback_index: fallback_idx)
 
         {
           speaker: speaker,
@@ -348,6 +367,20 @@ module SpeechService
         end
       else 0.0
       end
+    end
+
+    def decode_payload(raw)
+      converted = Ai::ToonService.toon_to_json(raw).to_s.strip
+      unwrapped = converted.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "")
+      start = unwrapped.index("{")
+      finish = unwrapped.rindex("}")
+      return parse_json(unwrapped[start..finish]) if start && finish
+
+      toon_match = raw.match(/```toon\s*(.*?)\s*```/mi)
+      decoded = Ai::ToonService.decode(toon_match ? toon_match[1] : raw)
+      return decoded if decoded.is_a?(Hash)
+
+      nil
     end
 
     def parse_json(value)

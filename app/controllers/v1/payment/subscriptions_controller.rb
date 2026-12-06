@@ -87,7 +87,7 @@ class V1::Payment::SubscriptionsController < V1::ApplicationController
   def create_resume
     subscription = current_user.subscriptions.find(subscription_params[:id])
 
-    unless subscription.scheduled_for_cancellation?
+    unless subscription.stripe? && subscription.scheduled_for_cancellation?
       render_json_response(
         status_code: 422,
         message: payment_message(MessageService::Payment::CANNOT_RESUME),

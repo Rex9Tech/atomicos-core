@@ -1,7 +1,7 @@
 FactoryBot.define do
   factory :feedback do
     content { "Great platform! Really loving the fast response times." }
-    rating { 9 }
+    rating { 8 }
     category { FeedbackConstants::Category::GENERAL }
     priority { FeedbackConstants::Priority::MEDIUM }
     status { FeedbackConstants::Status::NEW }

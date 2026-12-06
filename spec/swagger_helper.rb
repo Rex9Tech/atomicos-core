@@ -70,6 +70,13 @@ RSpec.configure do |config|
         { name: 'Media', description: 'Synchronous multipart asset upload.' },
         { name: 'Chat', description: 'User chat rooms and real-time LLM-assisted conversation messages.' },
         { name: 'AI', description: 'Durable queued chat plus synchronous text utilities.' },
+        { name: 'Atoms', description: 'Knowledge units (notes, meetings, imported URLs, shares, and files) with AI summaries and TOON memory indexing.' },
+        { name: 'Categories', description: 'User-scoped neurons organizing atoms and chat rooms.' },
+        { name: 'Recordings', description: 'Live meeting capture, ordered transcript streaming, finalization, and summary reprocessing.' },
+        { name: 'Calendar', description: 'Scheduled meeting calendar events.' },
+        { name: 'Google Calendar', description: 'Google Calendar OAuth integration, event sync, and alert preferences.' },
+        { name: 'Admin / Credits', description: 'Admin credit ledger, usage summary, and reward settings.' },
+        { name: 'Settings', description: 'Public application settings.' },
         { name: 'Speech', description: 'Text-to-speech synthesis and speech-to-text transcription.' },
         { name: 'Client Logs', description: 'Client error ingestion and authorized operational review.' },
         { name: 'Webhooks', description: 'Provider-signed inbound webhooks.' }

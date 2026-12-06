@@ -2,11 +2,12 @@
 
 # app/controllers/v1/settings_controller.rb
 #
-# Public non-sensitive app settings consumed by the web landing page
-# (e.g. new-user free credits promotion and store download URLs).
+# Public app settings (/v1/settings/public) plus authenticated per-user
+# reminder preferences (/v1/settings/preferences).
 class V1::SettingsController < V1::ApplicationController
   skip_before_action :authenticate_user!, only: %i[public_settings]
   skip_before_action :enforce_active_platform_session!, only: %i[public_settings]
+  skip_before_action :authorize_action!
 
   # GET /v1/settings/public
   def public_settings
@@ -15,5 +16,50 @@ class V1::SettingsController < V1::ApplicationController
       message: "Settings fetched",
       data: AppSetting.current.public_payload
     )
+  end
+
+  # GET /v1/settings/preferences
+  def preferences
+    render_json_response(
+      status_code: 200,
+      message: "Preferences fetched",
+      data: current_user.preferences.to_h
+    )
+  end
+
+  # PUT /v1/settings/preferences
+  def update_preferences
+    permitted = preferences_params
+    prefs = current_user.preferences
+
+    unless permitted[:alerts_enabled].nil?
+      prefs.alerts_enabled = ActiveModel::Type::Boolean.new.cast(permitted[:alerts_enabled])
+    end
+    if permitted[:alert_lead_minutes].present?
+      prefs.alert_lead_minutes = permitted[:alert_lead_minutes].to_i.clamp(
+        User::Preferences::MIN_LEAD_MINUTES,
+        User::Preferences::MAX_LEAD_MINUTES
+      )
+    end
+
+    if current_user.save
+      render_json_response(
+        status_code: 200,
+        message: "Preferences updated",
+        data: current_user.preferences.to_h
+      )
+    else
+      render_json_response(
+        status_code: 422,
+        message: "Failed to update preferences",
+        error: current_user.errors.full_messages.join(", ")
+      )
+    end
+  end
+
+  private
+
+  def preferences_params
+    params.permit(:alerts_enabled, :alert_lead_minutes)
   end
 end

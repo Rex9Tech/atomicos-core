@@ -62,6 +62,7 @@ module PaymentConstants
 
   module StripeEvent
     CHECKOUT_SESSION_COMPLETED = "checkout.session.completed".freeze
+    INVOICE_PAID               = "invoice.paid".freeze
     SUBSCRIPTION_CREATED       = "customer.subscription.created".freeze
     SUBSCRIPTION_UPDATED       = "customer.subscription.updated".freeze
     SUBSCRIPTION_DELETED       = "customer.subscription.deleted".freeze
@@ -78,6 +79,7 @@ module PaymentConstants
 
     ALL = [
       CHECKOUT_SESSION_COMPLETED,
+      INVOICE_PAID,
       SUBSCRIPTION_CREATED,
       SUBSCRIPTION_UPDATED, SUBSCRIPTION_DELETED,
       SUBSCRIPTION_PAUSED, SUBSCRIPTION_RESUMED,

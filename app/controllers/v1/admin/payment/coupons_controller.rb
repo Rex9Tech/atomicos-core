@@ -45,8 +45,6 @@ class V1::Admin::Payment::CouponsController < V1::ApplicationController
   # POST /v1/admin/payment/coupons
   def create
     attributes = coupon_params.to_h.symbolize_keys
-    attributes[:created_by_id] = current_user.id
-    attributes[:updated_by_id] = current_user.id
     resolve_target_user_ids!(attributes)
 
     result = Payment::Providers::Client.create_coupon(attributes)
@@ -72,8 +70,6 @@ class V1::Admin::Payment::CouponsController < V1::ApplicationController
     prefix = batch_params[:prefix].to_s.strip.upcase.gsub(/[^A-Z0-9]/, "")
 
     base_attributes = coupon_params.to_h.symbolize_keys
-    base_attributes[:created_by_id] = current_user.id
-    base_attributes[:updated_by_id] = current_user.id
     base_attributes[:active] = false
     base_attributes[:metadata] = (base_attributes[:metadata] || {}).merge(
       "status" => PaymentConstants::SyncStatus::PROCESSING
@@ -113,7 +109,6 @@ class V1::Admin::Payment::CouponsController < V1::ApplicationController
   # PUT /v1/admin/payment/coupons/:id
   def update
     attributes = coupon_update_params.to_h.symbolize_keys
-    attributes[:updated_by_id] = current_user.id
     resolve_target_user_ids!(attributes)
 
     result = Payment::Providers::Client.update_coupon(@coupon.id, attributes)

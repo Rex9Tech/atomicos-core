@@ -49,6 +49,30 @@ RSpec.describe "V1 Payments API", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    it "rejects when active subscription already exists on a different recurring plan" do
+      monthly = create(:payment_product, interval: "month")
+      yearly = create(:payment_product, interval: "year")
+      create(:payment_subscription, user: user, product: monthly, status: "active")
+
+      post "/v1/payment/session",
+           params: { product_id: yearly.id },
+           headers: headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "rejects when a trialing subscription already exists" do
+      monthly = create(:payment_product, interval: "month")
+      yearly = create(:payment_product, interval: "year")
+      create(:payment_subscription, user: user, product: monthly, status: "trialing")
+
+      post "/v1/payment/session",
+           params: { product_id: yearly.id },
+           headers: headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
     it "grants access directly for free products without creating a Stripe checkout session" do
       free_product = create(:payment_product, unit_amount: 0, interval: nil)
       expect(Payment::Providers::Client).not_to receive(:create_checkout_session)
@@ -331,6 +355,23 @@ RSpec.describe "V1 Payments API", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(response_status["error"]).to eq("Invalid receipt token")
       expect(response_status["message"]).to eq(MessageService::Payment.t(MessageService::Payment::VERIFICATION_FAILED))
+    end
+
+    it "rejects IAP subscription verification when user already has an active Stripe subscription" do
+      monthly = create(:payment_product, interval: "month")
+      create(:payment_subscription, user: user, product: monthly, status: "active")
+
+      post "/v1/payment/verify",
+           params: {
+             product_id: store_product.id,
+             provider: PaymentConstants::Provider::APP_STORE,
+             transaction_id: "tx_store_dup_block",
+             receipt_data: "jws_token_here"
+           },
+           headers: headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response_status["error"]).to eq(MessageService::Payment.t(MessageService::Payment::ACTIVE_SUBSCRIPTION_EXISTS))
     end
   end
 end

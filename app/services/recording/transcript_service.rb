@@ -85,7 +85,10 @@ class Recording::TranscriptService
         text = (segment[:text] || segment["text"]).to_s.strip
         next if text.empty?
 
-        speaker = (segment[:speaker] || segment["speaker"]).to_s.strip.presence || "Speaker"
+        speaker = SpeechService::SpeakerNamer.resolve(
+          segment[:speaker] || segment["speaker"],
+          fallback_index: 1
+        )
         start_val = segment[:start] || segment["start"]
         end_val = segment[:end] || segment["end"]
         {

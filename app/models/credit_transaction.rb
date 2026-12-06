@@ -7,9 +7,11 @@
 class CreditTransaction < ApplicationRecord
   self.table_name = "credit_transactions"
 
+  has_metadata CreditTransaction::Metadata
+
   belongs_to :user
 
-  validates :amount, numericality: { only_integer: true, other_than: 0 }
-  validates :balance_after, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
-  validates :kind, presence: true, inclusion: { in: %w[grant spend] }
+  validates :amount, numericality: { other_than: 0 }
+  validates :balance_after, numericality: { greater_than_or_equal_to: 0 }
+  validates :kind, presence: true, inclusion: { in: CreditConstants::Kind::ALL }
 end

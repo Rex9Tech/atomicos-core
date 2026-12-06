@@ -1,6 +1,8 @@
 # app/models/atom.rb
 
 class Atom < ApplicationRecord
+  has_metadata Atom::Metadata
+
   belongs_to :user
   belongs_to :room, class_name: "Chat::Room", optional: true
   belongs_to :category, optional: true
@@ -15,7 +17,15 @@ class Atom < ApplicationRecord
   validates :status, inclusion: { in: AtomConstants::Status::ALL }
   validates :recording_status, inclusion: { in: AtomConstants::RecordingStatus::ALL }, allow_nil: true
 
+  before_validation :assign_current_timezone, on: :create
+
   scope :recent, -> { order(created_at: :desc) }
   scope :for_user, ->(user) { where(user: user) }
   scope :in_category, ->(category_id) { where(category_id: category_id) }
+
+  private
+
+  def assign_current_timezone
+    metadata.timezone ||= Current.timezone if Current.timezone.present?
+  end
 end

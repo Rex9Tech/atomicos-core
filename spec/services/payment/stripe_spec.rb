@@ -1057,4 +1057,60 @@ RSpec.describe Payment::Providers::Stripe do
       expect(access).to be_active
     end
   end
+
+  describe "#handle_invoice_paid" do
+    let!(:service) { described_class.new }
+    let(:user) { create(:user, stripe_customer_id: "cus_invoice_test", credits: 0) }
+    let(:plan) { create(:payment_product, interval: "month", credits: 480, stripe_price_id: "price_month_480") }
+
+    it "applies reset-by-default credits idempotently on Stripe renewal invoices" do
+      CreditsService.grant!(user: user, amount: 25, source: CreditConstants::Source::SIGNUP)
+
+      period_start = 1.minute.ago.to_i
+      period_end = 1.month.from_now.to_i
+      stripe_sub = OpenStruct.new(
+        id: "sub_invoice_renew_1",
+        status: "active",
+        customer: "cus_invoice_test",
+        currency: "usd",
+        start_date: period_start,
+        current_period_start: period_start,
+        current_period_end: period_end,
+        cancel_at_period_end: false,
+        cancel_at: nil,
+        ended_at: nil,
+        canceled_at: nil,
+        default_payment_method: nil,
+        metadata: { user_id: user.id, product_id: plan.id },
+        items: OpenStruct.new(
+          data: [
+            OpenStruct.new(
+              id: "si_renew_1",
+              quantity: 1,
+              current_period_start: period_start,
+              current_period_end: period_end,
+              price: OpenStruct.new(
+                id: plan.stripe_price_id,
+                unit_amount: plan.unit_amount,
+                currency: "usd",
+                recurring: OpenStruct.new(interval: "month", interval_count: 1)
+              )
+            )
+          ]
+        )
+      )
+
+      allow(Stripe::Subscription).to receive(:retrieve).with("sub_invoice_renew_1").and_return(stripe_sub)
+      allow(NotificationService::Center).to receive(:subscription_created)
+
+      invoice = OpenStruct.new(subscription: "sub_invoice_renew_1")
+      service.send(:handle_invoice_paid, invoice)
+      expect(user.reload.credits).to eq(BigDecimal("480"))
+
+      # Replaying the same webhook invoice must not double-grant or reset again.
+      CreditsService.spend!(user: user, amount: 20, source: CreditConstants::Source::CHAT)
+      service.send(:handle_invoice_paid, invoice)
+      expect(user.reload.credits).to eq(BigDecimal("460"))
+    end
+  end
 end

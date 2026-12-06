@@ -58,6 +58,11 @@ module Payment
         notification_type = decoded["notificationType"]
         subtype = decoded["subtype"]
 
+        if [ PaymentConstants::AppStoreNotificationType::SUBSCRIBED,
+             PaymentConstants::AppStoreNotificationType::DID_RENEW ].include?(notification_type.to_s.upcase)
+          handle_subscription_webhook(decoded)
+        end
+
         Rails.logger.info("#{LOG_PREFIX} Processed notification type: #{notification_type} (#{subtype})")
         { processed: true, notification_type: notification_type, subtype: subtype }
       end
@@ -101,6 +106,8 @@ module Payment
 
         access = AccessService.grant(user_id: user.id, product_id: product.id, expires_at: nil)
 
+        grant_one_time_credits(user: user, product: product, purchase: purchase)
+
         if new_record
           NotificationService::Center.payment_success(user, product, purchase) rescue nil
         end
@@ -118,7 +125,12 @@ module Payment
         )
         new_record = subscription.new_record?
 
-        period_start = Time.current
+        purchase_date_ms = payload["purchaseDate"]
+        period_start = if purchase_date_ms.present?
+          Time.at(purchase_date_ms.to_i / 1000)
+        else
+          subscription.current_period_start || Time.current
+        end
         expires_date_ms = payload["expiresDate"]
         period_end = expires_date_ms.present? ? Time.at(expires_date_ms.to_i / 1000) : product.interval_in_duration.from_now
 
@@ -131,7 +143,7 @@ module Payment
           interval: product.interval,
           interval_count: 1,
           status: PaymentConstants::SubscriptionStatus::ACTIVE,
-          started_at: period_start,
+          started_at: subscription.started_at || period_start,
           current_period_start: period_start,
           current_period_end: period_end,
           payment_method_type: "app_store",
@@ -146,12 +158,97 @@ module Payment
 
         access = AccessService.grant(user_id: user.id, product_id: product.id, expires_at: period_end)
 
+        apply_subscription_credits(user: user, product: product, subscription: subscription, period_start: period_start)
+
         if new_record
           NotificationService::Center.subscription_created(user, product, subscription) rescue nil
         end
 
         Rails.logger.info("#{LOG_PREFIX} Verified subscription: #{subscription_id} for user #{user.id}")
         { verified: true, subscription: subscription, access: access }
+      end
+
+      def handle_subscription_webhook(decoded)
+        signed_tx = decoded.dig("data", "signedTransactionInfo")
+        tx_payload = decode_jws_payload(signed_tx)
+        original_tx_id = tx_payload["originalTransactionId"] || tx_payload["transactionId"]
+        return if original_tx_id.blank?
+
+        subscription = Payment::Subscription.find_by(
+          provider: PaymentConstants::Provider::APP_STORE,
+          provider_subscription_id: original_tx_id
+        )
+        return unless subscription&.user && subscription&.product
+
+        period_start = if tx_payload["purchaseDate"].present?
+          Time.at(tx_payload["purchaseDate"].to_i / 1000)
+        elsif decoded["notificationType"].to_s.upcase == PaymentConstants::AppStoreNotificationType::SUBSCRIBED &&
+              subscription.current_period_start.present?
+          subscription.current_period_start
+        else
+          subscription.current_period_end || Time.current
+        end
+        period_end = if tx_payload["expiresDate"].present?
+          Time.at(tx_payload["expiresDate"].to_i / 1000)
+        else
+          period_start + subscription.product.interval_in_duration
+        end
+
+        subscription.update!(
+          status: PaymentConstants::SubscriptionStatus::ACTIVE,
+          current_period_start: period_start,
+          current_period_end: period_end,
+          metadata: (subscription.metadata || {}).merge(tx_payload)
+        )
+
+        AccessService.grant(
+          user_id: subscription.user_id,
+          product_id: subscription.product_id,
+          expires_at: period_end
+        )
+
+        apply_subscription_credits(
+          user: subscription.user,
+          product: subscription.product,
+          subscription: subscription,
+          period_start: period_start
+        )
+      rescue StandardError => e
+        Rails.logger.error("#{LOG_PREFIX} Subscription webhook handling failed: #{e.message}")
+      end
+
+      def grant_one_time_credits(user:, product:, purchase:)
+        credits_to_grant = product&.credits.to_d
+        return unless user && credits_to_grant.positive?
+
+        source = "purchase:#{purchase.id}"
+        return if CreditTransaction.exists?(user_id: user.id, kind: CreditConstants::Kind::GRANT, source: source)
+
+        CreditsService.grant!(
+          user: user,
+          amount: credits_to_grant,
+          source: source,
+          metadata: {
+            "product_id" => product.id,
+            "product_name" => product.name,
+            "provider" => PaymentConstants::Provider::APP_STORE
+          }
+        )
+      end
+
+      def apply_subscription_credits(user:, product:, subscription:, period_start:)
+        return unless user && product && product.credits.to_d.positive?
+
+        CreditsService.apply_subscription_allowance!(
+          user: user,
+          product: product,
+          source: "subscription:#{subscription.id}:#{period_start.to_i}",
+          metadata: {
+            "product_id" => product.id,
+            "product_name" => product.name,
+            "provider" => PaymentConstants::Provider::APP_STORE
+          }
+        )
       end
 
       def decode_jws_payload(jws_token)

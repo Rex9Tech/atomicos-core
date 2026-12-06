@@ -257,7 +257,7 @@ Server frameworks on the frontend create clumsy UX; client languages on the back
 
 The foundation is designed to **bend around the product**, never to make the product kneel before the framework.
 
-Instead of hardcoding a rigid SaaS "Teams" hierarchy into domains where it doesn't belong (which is painful to dismantle if the product is an educational platform, clinic, or marketplace), RexOne provides rock-solid IAM primitives (roles, permissions, and 23 canonical resources), leaving domain hierarchy entirely to the business.
+Instead of hardcoding a rigid SaaS "Teams" hierarchy into domains where it doesn't belong (which is painful to dismantle if the product is an educational platform, clinic, or marketplace), RexOne provides rock-solid IAM primitives (roles, permissions, and 30 canonical resources), leaving domain hierarchy entirely to the business.
 
 RexOne Core brings startup speed with battle-tested discipline—and zero final-hour whispers of _“we should probably build that before launch.”_
 
@@ -313,7 +313,7 @@ Just deliberate engineering, tested boundaries, and a foundation built to remain
 | Architectural Pillar | Flagship Capabilities | Differentiator vs Traditional Stacks |
 | :--- | :--- | :--- |
 | 🔐 **Identity & Security** | Devise + JWT, 6-digit passcode auth, Google SSO, single-session lock, self-account deletion | Complete zero-trust lifecycle; zero vendor lock-in to Auth0 or Clerk ($$$). |
-| 🛡️ **IAM & Access Control** | Granular RBAC, 96+ system permissions across 23 resources, declarative `user.can?`, frontend `<AccessGate>` | Eliminates clumsy hardcoded roles; scales seamlessly from simple app to enterprise IAM. |
+| 🛡️ **IAM & Access Control** | Granular RBAC, 120 system permissions across 30 resources, declarative `user.can?`, frontend `<AccessGate>` | Eliminates clumsy hardcoded roles; scales seamlessly from simple app to enterprise IAM. |
 | 💳 **Universal Commerce** | Stripe checkout & billing, Google Play / Apple IAP contracts, discount coupons, referral ledger, durable access entitlements | Multi-provider architecture; entitlement engine divorces billing vendor from access rights. |
 | ⚡ **Hybrid Queues (Solid Queue)** | Rails 8 Fiber isolation (50 I/O workers) + isolated OS threads for media & cron, zero Redis dependency | Blazing fast concurrency on PostgreSQL; zero extra server RAM or external Redis costs. |
 | 📦 **S3 Storage & Media Engine** | Self-hosted Garage S3, async libvips image optimization, FFmpeg video transcoding, SRT subtitles, signed URLs | 100% self-hosted object storage with zero egress fees; dedicated media container prevents CPU lockup. |
@@ -334,8 +334,8 @@ Just deliberate engineering, tested boundaries, and a foundation built to remain
 | | Brute-Force Password Retry Cooldown | ✅ | ✅ | ✅ | [Authentication & Security](docs/FOUNDATION.md#authentication-and-security) |
 | | 6-Digit Password Reset Lifecycle | ✅ | ✅ | ✅ | [Authentication & Security](docs/FOUNDATION.md#authentication-and-security) |
 | | Self-Service Account & Data Deletion (GDPR/Apple) | ✅ | ✅ | ✅ | [Authentication & Security](docs/FOUNDATION.md#authentication-and-security) |
-| **🛡️ Access Control & IAM** | Hierarchical Roles & 96+ System Permissions | ✅ | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
-| | 23 Canonical Domain Resources | ✅ | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
+| **🛡️ Access Control & IAM** | Hierarchical Roles & 120 System Permissions | ✅ | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
+| | 30 Canonical Domain Resources | ✅ | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
 | | Declarative `user.can?(action, resource)` Engine | ✅ | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
 | | UI Access Gates (`<AccessGate>` / `AppAccessGate`) | N/A | ✅ | ✅ | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
 | | Client Admin IAM Manager (Roles & Permission Toggles) | ✅ | ✅ | N/A | [IAM & Access Control](docs/FOUNDATION.md#iam-and-access-control) |
@@ -383,7 +383,7 @@ Just deliberate engineering, tested boundaries, and a foundation built to remain
 | | Client Error Telemetry Logging (`/v1/client/logs`) | ✅ | ✅ | ✅ | [Observability](docs/FOUNDATION.md#observability-and-administration) |
 | | User Feedback Engine (1–10 Rating & Auto-Triage) | ✅ | ✅ | ✅ | [Observability](docs/FOUNDATION.md#observability-and-administration) |
 | | In-App Semantic Version Upgrader & Splash Check | ✅ | ✅ | ✅ | [Ecosystem](ECOSYSTEM.md) |
-| | Universal Deep Linking (`rexone://`) & Continue URLs | N/A | ✅ | ✅ | [Ecosystem](ECOSYSTEM.md#9-return-after-auth-protocol--universal-deep-linking-rexone) |
+| | Universal Deep Linking (`atomicos://`) & Continue URLs | N/A | ✅ | ✅ | [Ecosystem](ECOSYSTEM.md#9-return-after-auth-protocol--universal-deep-linking-rexone) |
 | | Generative Engine Optimization (GEO & `/llms.txt`) | N/A | ✅ | N/A | [AI Discovery Guide](https://github.com/rex-9/rexone-web/blob/dev/docs/SEO_GEO.md) |
 | **📊 Ops, Observability & Admin** | Rails Pulse Live Performance & Query Metrics | ✅ | N/A | N/A | [Observability](docs/FOUNDATION.md#observability-and-administration) |
 | | Rails Error Dashboard (RED) In-App Exception Tracking | ✅ | N/A | N/A | [Observability](docs/FOUNDATION.md#observability-and-administration) |
@@ -468,7 +468,8 @@ The API, worker (`waka`), and media processor run as separate services in Docker
 - **Unified Always-Array Ingest (`POST /v1/recordings/:id/transcripts`)**: Long and short meetings alike use one unified ordered array format (`recording_transcripts` / `Recording::Transcript` keyed by `(recording_id, sequence_index)`), automatically splitting oversized batches by `MEETING_TRANSCRIPT_MAX_CHARS` / `MEETING_TRANSCRIPT_MAX_SEGMENTS` so client timeouts never drop meeting data.
 - **Seamless Live STT Socket Rotation**: `SpeechService::GeminiSession` rotates upstream live WebSockets cleanly at `SPEECH_LIVE_MAX_SESSION_SECONDS` (and recovers on unexpected closes while buffering audio in flight) so devs can test multi-hour session behavior in 30s–1m runs by tuning `SPEECH_LIVE_*` in `.env`.
 - **Waka `:ai` Queue & Zero-Truncation Summarization**: `Recordings::SummarizeAtomJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::DiarizeTranscriptJob` run asynchronously on the `ai` (Waka) queue—never blocking API requests—with deterministic `operation_id` notification tracking so retries never duplicate notifications. `Ai::RunService.execute_summarize` runs hierarchical map-reduce summarization above `AI_SUMMARY_CHUNK_MAX_CHARS`, writing summaries in the user's device locale while preserving original-language technical terms and key phrases.
-- **Event-Driven Google Calendar Watch & UTC Meeting Reminders**: Connecting Google Calendar registers an HTTPS push watch (`POST /webhooks/google_calendar`, renewed daily via `Calendar::RenewWatchesJob`) and runs `Calendar::SyncGoogleEventsJob` incrementally using Google's `syncToken`. Events normalize strictly to UTC (`start_at`, `end_at`) and schedule `Calendar::SendMeetingReminderJob` at `T - alert_lead_minutes` to deliver push + in-app notifications linking directly to `/live-activity` with `OperationTracker` deduplication (`calendar_reminder:<event_id>:<start_unix>`).
+- **Native-First Calendar & Smart UTC Reminders**: Calendar sync runs natively on-device across iCloud, Google, Outlook, and Exchange (`DeviceCalendarService`), while per-user reminder preferences (`alerts_enabled`, `alert_lead_minutes`) live in `users.preferences` (`GET/PUT /v1/settings/preferences`). Smart multi-slot reminders extracted from meeting summaries into `atoms.metadata["reminders"]` (exact timestamps or randomized local-timezone time windows like `"morning"`/`"evening"`) schedule `Atoms::SendFollowUpPushJob` (`atom_reminder:<atom_id>:<reminder_id>:<remind_unix>`) in UTC.
+- **Speaker Naming & TOON Memory Recall**: `SpeechService::SpeakerNamer` resolves contextual speaker names/nicknames (`Rex`, `Bro 1`, `Bro 2`) and falls back to friendly `Adjective + Animal` names (`Blazing Fox`, `Burning Tiger`, …) instead of `Speaker 1/2`. `Ai::MemoryRetriever` indexes `atoms.keywords` (GIN), `atoms.entities` (JSONB GIN), and `atoms.search_vector` (PostgreSQL `'simple'` full-text trigger + GIN) and injects recalled meeting context strictly via `Ai::ToonService.encode`.
 - **Configurable Limits (ENV)**: `MEDIA_MAX_VIDEO_SIZE_MB` (default `300` / `10` without media container), `MEDIA_MAX_AUDIO_SIZE_MB` (`100` / `10`), `MEDIA_MAX_IMAGE_SIZE_MB` (`10` / `5`), `MEDIA_MAX_OTHER_SIZE_MB` (`30`), `MEETING_TRANSCRIPT_MAX_CHARS` (`8000`), `MEETING_TRANSCRIPT_MAX_SEGMENTS` (`100`), `AI_SUMMARY_CHUNK_MAX_CHARS` (`12000`), `SPEECH_LIVE_IDLE_TIMEOUT_SECONDS` (`30`), `SPEECH_LIVE_MAX_SESSION_SECONDS` (`480`), `SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS` (`300`), `SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS` (`60`), `SPEECH_LIVE_DIARIZATION_MIN_SECONDS` (`8`), `APP_SLUG`, and `APP_DEEP_LINK_SCHEME`.
 
 ## ⚡ Quick Start
@@ -505,12 +506,12 @@ cd ../rexone-web && ./scripts/dev.sh
 
 Built-in operational consoles are mounted directly into the engine, secured by administrative authorization and centralized through `AdminAuthService` (with automated attempt cooldowns, IP failure lockouts, and `Rack::Attack` rate limiting):
 
-- **Resource Administration**: `/admin` (Administrate engine for core models, users, and credentials)
+- **Resource Administration**: `/admin` (Administrate engine for core models, users, credentials, plus AtomicOS consoles: `/admin/atoms`, `/admin/categories`, `/admin/recordings`, `/admin/recording/transcripts`, `/admin/app_settings`, and `/admin/credit_transactions`)
 - **AI Profiles, Prices & Diagnostics**: `/admin/ai/profiles` (prompt models), `/admin/ai/prices` (token rate cards), & `/admin/ai/runs` (telemetry audit)
 - **Application Performance Monitoring (APM)**: `/admin/pulse` (request, SQL query, and job latency metrics)
 - **Error Tracking**: `/admin/red` (Rails Error Dashboard with stack traces and request parameters)
 - **Queue & Real-Time Inspection**: `/admin/queue` (Solid Queue), `/admin/cache`, and `/admin/cable`
-- **Interactive API Documentation**: `/admin/api-docs` (Swagger / OpenAPI 3.0 specification, HTTP Basic Auth protected)
+- **Interactive API Documentation**: `/admin/api-docs` (Swagger / OpenAPI 3.0 specification covering all RexOne & AtomicOS v1 routes, HTTP Basic Auth protected)
 - **System Health**: `/up` (automated zero-downtime container health probes)
 
 Client runtime errors are accepted at `POST /v1/client/logs` and correlated with backend traces.

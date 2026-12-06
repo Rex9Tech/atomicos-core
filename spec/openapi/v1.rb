@@ -259,39 +259,6 @@ module Openapi
           android_build_number: { type: :integer, minimum: 1, nullable: true, example: 84 }
         )
       ),
-      current_user_update_request: object(
-        required: [ :user ],
-        user: object(
-          name: { type: :string, maxLength: 50, example: "Alice Updated" },
-          username: {
-            type: :string,
-            minLength: 3,
-            maxLength: 30,
-            pattern: "^[a-z0-9_]+$",
-            example: "alice_new"
-          }
-        )
-      ),
-      user_version_request: object(
-        required: [ :user_version ],
-        user_version: object(
-          required: [ :version ],
-          version: { type: :string, example: "1.2.0", description: "Client marketing semver x.y.z" },
-          version_code: { type: :integer, minimum: 1, nullable: true, example: 84, description: "Optional client build number" }
-        )
-      ),
-      admin_version_request: object(
-        required: [ :version ],
-        version: object(
-          number: { type: :string, example: "1.2.0", description: "Marketing semver x.y.z" },
-          title: { type: :string, example: "Spring release" },
-          description: { type: :string, nullable: true, example: "Release notes" },
-          is_force_update: { type: :boolean, example: false },
-          status: { type: :string, enum: VersionConstants::Status::ALL, example: "draft" },
-          ios_build_number: { type: :integer, minimum: 1, nullable: true, example: 90 },
-          android_build_number: { type: :integer, minimum: 1, nullable: true, example: 84 }
-        )
-      ),
       admin_chat_room_request: object(
         required: [ :room ],
         room: object(
@@ -440,7 +407,7 @@ module Openapi
         feedback: object(
           required: [ :content ],
           content: { type: :string, example: "The checkout flow is very smooth!" },
-          rating: { type: :integer, minimum: 1, maximum: 10, nullable: true, example: 10 },
+          rating: { type: :integer, minimum: 1, maximum: 10, nullable: true, example: 8 },
           category: { type: :string, nullable: true, example: "general" },
           priority: { type: :string, nullable: true, example: "normal" },
           platform: { type: :string, nullable: true, example: "web" },
@@ -1287,6 +1254,126 @@ module Openapi
         },
         created_at: DATE_TIME,
         updated_at: DATE_TIME
+      ),
+      atom_request: object(
+        atom: object(
+          required: [ :title ],
+          title: { type: :string },
+          source: { type: :string, enum: AtomConstants::Source::ALL },
+          status: { type: :string, enum: AtomConstants::Status::ALL },
+          note: { type: :string, nullable: true },
+          category_id: UUID.merge(nullable: true),
+          meeting_started_at: DATE_TIME,
+          meeting_ended_at: DATE_TIME
+        )
+      ),
+      atom_from_note_request: object(
+        title: { type: :string, nullable: true },
+        note: { type: :string },
+        category_id: UUID.merge(nullable: true),
+        meeting_started_at: DATE_TIME,
+        meeting_ended_at: DATE_TIME
+      ),
+      atom_from_url_request: object(
+        url: { type: :string, format: :uri },
+        title: { type: :string, nullable: true },
+        category_id: UUID.merge(nullable: true)
+      ),
+      atom_from_share_request: object(
+        title: { type: :string, nullable: true },
+        text: { type: :string, nullable: true },
+        url: { type: :string, nullable: true },
+        category_id: UUID.merge(nullable: true)
+      ),
+      atom_from_asset_request: object(
+        asset_id: UUID,
+        title: { type: :string, nullable: true },
+        category_id: UUID.merge(nullable: true),
+        duration_secs: { type: :integer, nullable: true },
+        language: { type: :string, nullable: true }
+      ),
+      atom_asset_attach_request: object(
+        asset_id: UUID
+      ),
+      category_request: object(
+        category: object(
+          required: [ :name ],
+          name: { type: :string },
+          slug: { type: :string, nullable: true },
+          description: { type: :string, nullable: true },
+          position: { type: :integer, nullable: true }
+        )
+      ),
+      recording_create_request: object(
+        required: [ :title ],
+        title: { type: :string }
+      ),
+      recording_update_request: object(
+        recording: object(
+          title: { type: :string },
+          status: { type: :string, enum: RecordingConstants::Status::ALL },
+          duration_secs: { type: :integer, minimum: 0 }
+        )
+      ),
+      recording_transcript_request: object(
+        sequence_index: { type: :integer, minimum: 0 },
+        started_at_secs: { type: :integer, nullable: true },
+        ended_at_secs: { type: :integer, nullable: true },
+        text: { type: :string, nullable: true },
+        segments: { type: :array, items: { type: :object } }
+      ),
+      recording_finish_request: object(
+        duration_secs: { type: :integer, minimum: 0 },
+        transcript: { type: :string, nullable: true },
+        note: { type: :string, nullable: true },
+        segments: { type: :array, items: { type: :object } }
+      ),
+      user_preferences_request: object(
+        alerts_enabled: { type: :boolean },
+        alert_lead_minutes: { type: :integer, minimum: 1, maximum: 1440 }
+      ),
+      ai_chat_legacy_request: object(
+        required: [ :message ],
+        message: { type: :string },
+        room_id: UUID.merge(nullable: true),
+        atom_id: UUID.merge(nullable: true),
+        atom_title: { type: :string, nullable: true },
+        system_prompt: { type: :string, nullable: true },
+        context: { type: :string, nullable: true }
+      ),
+      ai_room_create_request: object(
+        title: { type: :string },
+        category_id: UUID.merge(nullable: true)
+      ),
+      ai_room_rename_request: object(
+        required: %i[room_id title],
+        room_id: UUID,
+        title: { type: :string }
+      ),
+      ai_text_tool_request: object(
+        text: { type: :string, nullable: true },
+        language: { type: :string, nullable: true },
+        type: { type: :string, nullable: true },
+        category_id: UUID.merge(nullable: true),
+        room_id: UUID.merge(nullable: true),
+        atom_id: UUID.merge(nullable: true),
+        action_label: { type: :string, nullable: true }
+      ),
+      admin_settings_request: object(
+        free_credits_enabled: { type: :boolean },
+        free_credits_amount: { type: :number, minimum: 0 },
+        feedback_reward_enabled: { type: :boolean },
+        feedback_reward_credits: { type: :number, minimum: 0 },
+        credits_per_usd: { type: :number, minimum: 0.0001 },
+        subscription_credits_rollover: { type: :boolean },
+        myanmyanpay_enabled: { type: :boolean },
+        ios_store_url: { type: :string, nullable: true },
+        android_store_url: { type: :string, nullable: true }
+      ),
+      media_upload_request: object(
+        required: [ :file ],
+        file: { type: :string, format: :binary },
+        type: { type: :string, enum: AssetConstants::AssetType::ALL }
       )
     }.freeze
 
@@ -1299,7 +1386,7 @@ module Openapi
       {
         name: "X-Platform", in: :header, required: false,
         description: "Active-session namespace.",
-        schema: { type: :string, enum: %w[web mobile], default: "web" }
+        schema: { type: :string, enum: %w[web android ios mobile], default: "web" }
       }
     ].freeze
 
@@ -2338,7 +2425,17 @@ module Openapi
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
         put: operation(tags: "Admin / AI", summary: "Update an AI profile",
                        parameters: [ path_parameter(:id) ], body: ref(:ai_profile_update_request),
-                       errors: [ 401, 403, 404, 422 ])
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / AI", summary: "Delete an AI profile",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      paths["/v1/admin/ai/profiles/config"] = {
+        get: operation(tags: "Admin / AI", summary: "Get AI profile configuration options",
+                       errors: [ 401, 403 ])
+      }
+      paths["/v1/admin/ai/profiles/sync_prices"] = {
+        post: operation(tags: "Admin / AI", summary: "Sync upstream AI model prices",
+                        errors: [ 401, 403 ])
       }
       paths["/v1/admin/ai/runs"] = {
         get: operation(
@@ -2400,6 +2497,149 @@ module Openapi
           "multipart/form-data" => { schema: ref(:speech_stt_file_request) },
           JSON_CONTENT => { schema: ref(:speech_stt_url_request) }
         }
+      }
+
+      # ===== ATOMS =====
+      paths.merge!(standard_crud(path: "/v1/atoms", tag: "Atoms", schema: :atom_request))
+      {
+        "from-note" => [ "Create an atom from a note", :atom_from_note_request ],
+        "from-url" => [ "Import a web URL into an atom", :atom_from_url_request ],
+        "from-share" => [ "Create an atom from shared content", :atom_from_share_request ],
+        "from-asset" => [ "Create an atom from an uploaded asset", :atom_from_asset_request ]
+      }.each do |suffix, (summary, schema)|
+        paths["/v1/atoms/#{suffix}"] = {
+          post: operation(tags: "Atoms", summary: summary, success: 201, body: ref(schema),
+                          errors: [ 401, 403, 422 ])
+        }
+      end
+      paths["/v1/atoms/{id}/assets"] = {
+        get: operation(tags: "Atoms", summary: "List assets attached to an atom",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        post: operation(tags: "Atoms", summary: "Attach an asset to an atom",
+                        parameters: [ path_parameter(:id) ], body: ref(:atom_asset_attach_request),
+                        errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/atoms/{id}/assets/{asset_id}"] = {
+        delete: operation(tags: "Atoms", summary: "Detach an asset from an atom",
+                          parameters: [ path_parameter(:id), path_parameter(:asset_id) ],
+                          errors: [ 401, 403, 404 ])
+      }
+      paths["/v1/atoms/{id}/speaker-suggestions"] = {
+        get: operation(tags: "Atoms", summary: "Suggest speaker names for an atom transcript",
+                       parameters: [ path_parameter(:id), query_parameter(:refresh, type: :string) ],
+                       errors: [ 401, 403, 404 ])
+      }
+
+      # ===== CATEGORIES =====
+      paths["/v1/categories"] = {
+        get: operation(tags: "Categories", summary: "List user categories", errors: [ 401, 403 ]),
+        post: operation(tags: "Categories", summary: "Create a category", success: 201,
+                        body: ref(:category_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/categories/{id}"] = {
+        patch: operation(tags: "Categories", summary: "Update a category",
+                         parameters: [ path_parameter(:id) ], body: ref(:category_request),
+                         errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Categories", summary: "Discard a category",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+
+      # ===== RECORDINGS =====
+      paths["/v1/recordings"] = {
+        post: operation(tags: "Recordings", summary: "Start a recording session", success: 201,
+                        body: ref(:recording_create_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/recordings/{id}"] = {
+        get: operation(tags: "Recordings", summary: "Get a recording",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        patch: operation(tags: "Recordings", summary: "Update a recording",
+                         parameters: [ path_parameter(:id) ], body: ref(:recording_update_request),
+                         errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/recordings/{id}/transcripts"] = {
+        post: operation(tags: "Recordings", summary: "Append an ordered transcript slice",
+                        parameters: [ path_parameter(:id) ], body: ref(:recording_transcript_request),
+                        errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/recordings/{id}/finish"] = {
+        post: operation(tags: "Recordings", summary: "Finish recording and enqueue summarization",
+                        parameters: [ path_parameter(:id) ], body: ref(:recording_finish_request),
+                        errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/recordings/{id}/reprocess"] = {
+        post: operation(tags: "Recordings", summary: "Retry summary generation for a recording",
+                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+      }
+
+      # ===== AI SURFACE =====
+      paths["/v1/ai/chat"] = {
+        post: operation(tags: "AI", summary: "Send an AI chat message",
+                        body: ref(:ai_chat_legacy_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/ai/history"] = {
+        get: operation(tags: "AI", summary: "Get AI conversation history", errors: [ 401, 403 ])
+      }
+      paths["/v1/ai/clear"] = {
+        delete: operation(tags: "AI", summary: "Clear AI conversation history", errors: [ 401, 403 ])
+      }
+      paths["/v1/ai/rename"] = {
+        put: operation(tags: "AI", summary: "Rename an AI room",
+                       body: ref(:ai_room_rename_request), errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/ai/rooms"] = {
+        get: operation(tags: "AI", summary: "List AI rooms", errors: [ 401, 403 ]),
+        post: operation(tags: "AI", summary: "Create an AI room", success: 201,
+                        body: ref(:ai_room_create_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/ai/rooms/{id}"] = {
+        delete: operation(tags: "AI", summary: "Delete an AI room",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[summarize translate analyze decisions tasks report].each do |tool|
+        paths["/v1/ai/#{tool}"] = {
+          post: operation(tags: "AI", summary: "Run AI #{tool} utility",
+                          body: ref(:ai_text_tool_request), errors: [ 401, 403, 422 ])
+        }
+      end
+
+      # ===== ADMIN CREDITS, PAYMENTS, MEDIA & SETTINGS =====
+      paths["/v1/admin/payment/credits"] = {
+        get: operation(tags: "Admin / Credits", summary: "List credit ledger transactions",
+                       errors: [ 401, 403 ])
+      }
+      paths["/v1/admin/payment/credits/summary"] = {
+        get: operation(tags: "Admin / Credits", summary: "Get credit usage and actual cost summary",
+                       errors: [ 401, 403 ])
+      }
+      paths["/v1/admin/settings"] = {
+        get: operation(tags: "Admin / Settings", summary: "Get global application settings", errors: [ 401, 403 ]),
+        put: operation(tags: "Admin / Settings", summary: "Update global application settings",
+                       body: ref(:admin_settings_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/payment/mmpay/session/{order_id}"] = {
+        get: operation(tags: "Payments", summary: "Check MyanMyanPay checkout session status",
+                       parameters: [ path_parameter(:order_id) ], errors: [ 401, 404 ])
+      }
+      paths["/v1/media/upload"] = {
+        post: operation(tags: "Media", summary: "Upload a media asset synchronously", success: 201,
+                        errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/media/upload"][:post][:requestBody] = {
+        required: true,
+        content: {
+          "multipart/form-data" => { schema: ref(:media_upload_request) }
+        }
+      }
+      paths["/v1/feedbacks/featured"] = {
+        get: operation(tags: "Feedbacks", summary: "List featured public feedbacks", security: [])
+      }
+      paths["/v1/settings/public"] = {
+        get: operation(tags: "Settings", summary: "Get public application settings", security: [])
+      }
+      paths["/v1/settings/preferences"] = {
+        get: operation(tags: "Settings", summary: "Get current user notification preferences", errors: [ 401 ]),
+        put: operation(tags: "Settings", summary: "Update current user notification preferences",
+                       body: ref(:user_preferences_request), errors: [ 401, 422 ])
       }
 
       paths.each_value do |methods|

@@ -43,6 +43,16 @@ class Client::UserVersionDashboard < Administrate::BaseDashboard
     build_number
     last_seen_at
     version
+    created_by_id
+    creator
+    updated_by_id
+    updater
+    discarded_by_id
+    discarder
+    undiscarded_by_id
+    undiscarder
+    discarded_at
+    undiscarded_at
     created_at
     updated_at
   ].freeze

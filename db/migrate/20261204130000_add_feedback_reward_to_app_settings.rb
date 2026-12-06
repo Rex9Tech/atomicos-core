@@ -2,7 +2,7 @@
 
 class AddFeedbackRewardToAppSettings < ActiveRecord::Migration[8.1]
   def change
-    add_column :app_settings, :feedback_reward_enabled, :boolean, null: false, default: true
-    add_column :app_settings, :feedback_reward_credits, :integer, null: false, default: 50
+    add_column :app_settings, :feedback_reward_enabled, :boolean, null: false, default: false
+    add_column :app_settings, :feedback_reward_credits, :decimal, precision: 14, scale: 4, null: false, default: 0
   end
 end

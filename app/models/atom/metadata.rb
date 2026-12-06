@@ -1,0 +1,51 @@
+# frozen_string_literal: true
+
+# app/models/atom/metadata.rb
+# Deterministic metadata contract for Atom captures, URLs, transcripts, and reminders.
+class Atom
+  class Metadata < ApplicationMetadata
+    # Source webpage URL for URL-imported atoms.
+    attribute :url, :string
+
+    # Extracted raw webpage text used when summarizing URL-imported atoms.
+    attribute :content, :string
+
+    # Preferred spoken language code for STT / diarization (e.g. "en", "my").
+    attribute :stt_language, :string
+
+    # Client IANA timezone or UTC offset captured when creating/processing the atom.
+    attribute :timezone, :string
+
+    # Resolved follow-up meetings and tasks with UTC schedules and local windows.
+    attribute :reminders
+
+    # AI-suggested speaker labels cached for the atom's speaker-renaming sheet.
+    attribute :suggested_speakers
+
+    # Background processing flags.
+    attribute :server_stt_queued, :boolean
+    attribute :diarization_queued, :boolean
+    attribute :diarized, :boolean
+
+    validate :validate_reminders_shape
+    validate :validate_suggested_speakers_shape
+
+    private
+
+    def validate_reminders_shape
+      return if reminders.nil?
+      return errors.add(:reminders, "must be an array") unless reminders.is_a?(Array)
+      return if reminders.all? { |entry| entry.is_a?(Hash) }
+
+      errors.add(:reminders, "entries must be objects")
+    end
+
+    def validate_suggested_speakers_shape
+      return if suggested_speakers.nil?
+      return errors.add(:suggested_speakers, "must be an array") unless suggested_speakers.is_a?(Array)
+      return if suggested_speakers.all? { |entry| entry.is_a?(String) }
+
+      errors.add(:suggested_speakers, "entries must be strings")
+    end
+  end
+end

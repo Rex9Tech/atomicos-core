@@ -63,6 +63,11 @@ class Rack::Attack
     req.ip if req.path.start_with?("/admin")
   end
 
+  # Rate-limit feedback submissions per IP to prevent abuse and reward spam.
+  throttle("feedbacks/ip", limit: 5, period: 10.minutes) do |req|
+    req.ip if req.path == "/v1/feedbacks" && req.post?
+  end
+
   # ── Responses ─────────────────────────────────────────────────────────────
 
   self.throttled_responder = lambda do |req|

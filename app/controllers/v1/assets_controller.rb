@@ -317,6 +317,7 @@ class V1::AssetsController < V1::ApplicationController
 
   def set_asset
     @asset = Asset.find(params.permit(:id)[:id])
+    raise ActiveRecord::RecordNotFound unless @asset.owned_by?(current_user)
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,

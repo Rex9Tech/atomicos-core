@@ -23,5 +23,8 @@
     "flutterTools.displayModularContextMenu": false,
     "flutterTools.displaySignalsContextMenu": false,
     "yaml.maxItemsComputed": 20000,
+    "ruby.rubocop.executePath": "/Users/rex/.rbenv/shims/",
+    "ruby.rubocop.useBundler": false,
+    "ruby.bundlerPath": "/Users/rex/.rbenv/shims/bundle"
   },
 }

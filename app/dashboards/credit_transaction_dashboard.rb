@@ -17,6 +17,16 @@ class CreditTransactionDashboard < Administrate::BaseDashboard
     balance_after: Field::Number,
     source: Field::String.with_options(searchable: true),
     metadata: Field::String.with_options(searchable: false),
+    created_by_id: Field::String,
+    creator: Field::BelongsTo.with_options(class_name: "User"),
+    updated_by_id: Field::String,
+    updater: Field::BelongsTo.with_options(class_name: "User"),
+    discarded_by_id: Field::String,
+    discarder: Field::BelongsTo.with_options(class_name: "User"),
+    undiscarded_by_id: Field::String,
+    undiscarder: Field::BelongsTo.with_options(class_name: "User"),
+    discarded_at: Field::DateTime,
+    undiscarded_at: Field::DateTime,
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -40,12 +50,38 @@ class CreditTransactionDashboard < Administrate::BaseDashboard
     balance_after
     source
     metadata
+    created_by_id
+    creator
+    updated_by_id
+    updater
+    discarded_by_id
+    discarder
+    undiscarded_by_id
+    undiscarder
+    discarded_at
+    undiscarded_at
     created_at
     updated_at
   ].freeze
 
-  # Ledger is read-only: no create/edit forms.
-  FORM_ATTRIBUTES = [].freeze
+  FORM_ATTRIBUTES = %i[
+    user
+    kind
+    amount
+    balance_after
+    source
+    metadata
+    created_by_id
+    creator
+    updated_by_id
+    updater
+    discarded_by_id
+    discarder
+    undiscarded_by_id
+    undiscarder
+    discarded_at
+    undiscarded_at
+  ].freeze
 
   # Search-field filters — type e.g. "spend:", "grant:", "chat:", "meeting_summary:"
   COLLECTION_FILTERS = {

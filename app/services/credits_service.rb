@@ -1,65 +1,57 @@
 # frozen_string_literal: true
 
+require "bigdecimal"
+
 # app/services/credits_service.rb
 #
-# The credit ledger for AtomicOS. Balances live on users.credits (integer
-# Actual Credits for exact, drift-free arithmetic); every movement is recorded
-# in credit_transactions (audit trail).
+# Single unified decimal credit ledger for AtomicOS (no dual actual/customer scale).
+# Balances live on users.credits (numeric/decimal(14,4)); every grant or spend is
+# recorded in credit_transactions with full token, audio duration, and USD cost
+# attribution inside CreditTransaction::Metadata.
 #
-# Conversion & Pricing Model:
-# - 1,000 Actual Credits = $0.30 API Cost Allowance ($0.0003 / Actual Credit)
-# - 1 Customer Credit = 100 Actual Credits (1:100 display conversion)
-# - Standard 60-minute meeting (~600 Actual Credits = 6 Customer Credits):
-#     * Transcription (duration-based): ~240 Actual Credits (4 / min)
-#     * AI Summary (token-based):       ~80 Actual Credits
-#     * AI Chat (token-based, 10 Qs):   ~250 Actual Credits (~25 / Q)
-# - Customers are only charged for services they actually use.
+# Scale (`CreditConstants::Pricing`):
+# - $0.20 API allowance = 6 credits ($1.00 = 30 credits, $20.00 = 600 credits)
+# - Monthly plan ($25/mo) = 480 credits (~4,800 mins / 80 hrs)
+# - Yearly plan ($240/yr) = 5,760 credits (12 x 480/mo)
+# - Meeting consumption charges by real provider USD cost (tokens for AI + duration
+#   for live audio), while chat charges purely by input/output tokens.
 class CreditsService
   class InsufficientCredits < StandardError; end
 
-  ACTUAL_CREDITS_PER_CUSTOMER_CREDIT = 100
-  ACTUAL_CREDITS_PER_USD = 1_000.0 / 0.30 # 1,000 Actual Credits = $0.30 API allowance
-  TRANSCRIPTION_ACTUAL_CREDITS_PER_MINUTE = 4.0 # 240 Actual Credits per 60-min meeting
-  DEFAULT_SUMMARY_ACTUAL_CREDITS = 80
-  DEFAULT_CHAT_ACTUAL_CREDITS = 25
-
   class << self
-    # Convert internal Actual Credits -> Customer-facing Credits (1:100).
-    def to_customer_credits(actual_credits)
-      (actual_credits.to_i / ACTUAL_CREDITS_PER_CUSTOMER_CREDIT.to_f).round(2)
+    def round_credits(value)
+      BigDecimal(value.to_s.presence || "0").round(CreditConstants::Pricing::PRECISION)
     end
 
-    # Convert Customer-facing Credits -> internal Actual Credits (100:1).
-    def from_customer_credits(customer_credits)
-      (customer_credits.to_f * ACTUAL_CREDITS_PER_CUSTOMER_CREDIT).round
-    end
-
-    # Free allowance granted to every new account, in ACTUAL credits.
-    # `AppSetting.free_credits_amount` is stored in CUSTOMER credits (the same
-    # number the landing page advertises) — convert ×100 here so a "100 free
-    # credits" promise grants 10,000 actual credits. 0 when the promo is off.
+    # Free allowance granted to every new account from AppSetting.free_credits_amount.
     def initial_free_credits
       setting = AppSetting.current
-      return 0 unless setting.free_credits_enabled?
+      return BigDecimal("0") unless setting.free_credits_enabled?
 
-      from_customer_credits(setting.free_credits_amount.to_i)
+      round_credits(setting.free_credits_amount)
     end
 
-    # Adds credits (signup grants, purchases, subscriptions, admin top-ups).
+    def sufficient_credits?(user)
+      return false if user.nil?
+
+      round_credits(user.credits).positive?
+    end
+
+    # Adds credits (signup grants, purchases, subscriptions, feedback rewards, admin top-ups).
     def grant!(user:, amount:, source: nil, metadata: {})
-      amount = amount.to_i
-      raise ArgumentError, "grant amount must be positive" if amount <= 0
+      delta = round_credits(amount)
+      raise ArgumentError, "grant amount must be positive" if delta <= 0
 
       balance = nil
       ActiveRecord::Base.transaction do
-        User.where(id: user.id).update_all([ "credits = credits + ?", amount ])
+        User.where(id: user.id).update_all([ "credits = credits + ?", delta ])
         user.reload
-        balance = user.credits
+        balance = round_credits(user.credits)
         CreditTransaction.create!(
           user_id: user.id,
-          amount: amount,
+          amount: delta,
           balance_after: balance,
-          kind: "grant",
+          kind: CreditConstants::Kind::GRANT,
           source: source,
           metadata: metadata
         )
@@ -67,27 +59,76 @@ class CreditsService
       balance
     end
 
-    # Deducts credits. Raises InsufficientCredits (nothing written) when the
-    # balance cannot cover the spend.
+    # Applies a recurring subscription period's credit allowance idempotently.
+    # Reset mode (`subscription_credits_rollover == false`, the default) clears any
+    # remaining balance at period start before granting the new allowance; rollover mode
+    # (`subscription_credits_rollover == true`) adds the allowance on top of unused credits.
+    def apply_subscription_allowance!(user:, product:, source:, rollover: nil, metadata: {})
+      allowance = round_credits(product&.credits)
+      return round_credits(user&.credits) unless user.present? && allowance.positive?
+
+      should_rollover = rollover.nil? ? AppSetting.current.subscription_credits_rollover? : rollover
+      balance = nil
+
+      ActiveRecord::Base.transaction do
+        user.with_lock do
+          if CreditTransaction.exists?(user_id: user.id, kind: CreditConstants::Kind::GRANT, source: source)
+            return round_credits(user.credits)
+          end
+
+          unless should_rollover
+            current = round_credits(user.credits)
+            if current.positive?
+              User.where(id: user.id).update_all(credits: 0)
+              CreditTransaction.create!(
+                user_id: user.id,
+                amount: -current,
+                balance_after: BigDecimal("0"),
+                kind: CreditConstants::Kind::SPEND,
+                source: CreditConstants::Source::SUBSCRIPTION_RESET,
+                metadata: metadata.merge("note" => "Subscription period credit reset")
+              )
+            end
+          end
+
+          User.where(id: user.id).update_all([ "credits = credits + ?", allowance ])
+          user.reload
+          balance = round_credits(user.credits)
+          CreditTransaction.create!(
+            user_id: user.id,
+            amount: allowance,
+            balance_after: balance,
+            kind: CreditConstants::Kind::GRANT,
+            source: source,
+            metadata: metadata
+          )
+        end
+      end
+
+      balance
+    end
+
+    # Deducts credits atomically. Raises InsufficientCredits (nothing written) when
+    # the user's balance cannot cover the spend.
     def spend!(user:, amount:, source: nil, metadata: {})
-      amount = amount.to_i
-      raise ArgumentError, "spend amount must be positive" if amount <= 0
+      delta = round_credits(amount)
+      raise ArgumentError, "spend amount must be positive" if delta <= 0
 
       balance = nil
       ActiveRecord::Base.transaction do
         updated = User
                   .where(id: user.id)
-                  .where("credits >= ?", amount)
-                  .update_all([ "credits = credits - ?", amount ])
+                  .where("credits >= ?", delta)
+                  .update_all([ "credits = credits - ?", delta ])
         raise InsufficientCredits if updated.to_i.zero?
 
         user.reload
-        balance = user.credits
+        balance = round_credits(user.credits)
         CreditTransaction.create!(
           user_id: user.id,
-          amount: -amount,
+          amount: -delta,
           balance_after: balance,
-          kind: "spend",
+          kind: CreditConstants::Kind::SPEND,
           source: source,
           metadata: metadata
         )
@@ -95,24 +136,27 @@ class CreditsService
       balance
     end
 
-    # Deducts up to `amount` without failing post-completion flows (e.g. if a
-    # recording finished with slightly fewer remaining credits than exact usage).
+    # Deducts up to `amount` without breaking completed async flows when remaining
+    # balance is slightly below exact post-run usage.
     def spend_up_to!(user:, amount:, source:, metadata: {})
-      amount = amount.to_i
-      return true if user.nil? || amount <= 0
+      delta = round_credits(amount)
+      return true if user.nil? || delta <= 0
 
-      spend!(user: user, amount: amount, source: source, metadata: metadata)
+      spend!(user: user, amount: delta, source: source, metadata: metadata)
       true
     rescue InsufficientCredits
       user.reload
-      remaining = user.credits.to_i
+      remaining = round_credits(user.credits)
       return false if remaining <= 0
 
       spend!(
         user: user,
         amount: remaining,
         source: source,
-        metadata: metadata.merge("requested_credits" => amount, "capped_to_balance" => true)
+        metadata: metadata.merge(
+          "requested_credits" => delta.to_f,
+          "capped_to_balance" => true
+        )
       )
       true
     rescue StandardError => e
@@ -120,98 +164,95 @@ class CreditsService
       false
     end
 
-    # Duration-based transcription deduction: ~240 Actual Credits per 60 minutes (4/min).
+    # Duration/provider-cost transcription deduction (meetings & audio uploads).
     def charge_transcription(user:, audio_seconds:, cost_usd: nil, metadata: {})
       return true if user.nil? || audio_seconds.to_f <= 0
 
       amount =
         if cost_usd.to_f.positive?
-          actual_credits_from_usd(cost_usd)
+          credits_from_usd(cost_usd)
         else
-          [ (audio_seconds.to_f / 60.0 * TRANSCRIPTION_ACTUAL_CREDITS_PER_MINUTE).ceil, 1 ].max
+          fallback = (audio_seconds.to_d / 60) * CreditConstants::Pricing::TRANSCRIPTION_CREDITS_PER_MIN
+          [ round_credits(fallback), CreditConstants::Pricing::MIN_CHARGE_CREDITS ].max
         end
 
       spend_up_to!(
         user: user,
         amount: amount,
-        source: "transcription",
+        source: CreditConstants::Source::TRANSCRIPTION,
         metadata: metadata.merge(
           "audio_seconds" => audio_seconds.to_f.round(2),
-          "customer_credits" => to_customer_credits(amount)
-        )
+          "cost_usd" => cost_usd&.to_d&.round(AiConstants::Pricing::DECIMAL_PRECISION)
+        ).compact
       )
     end
 
-    # Token-based AI summary deduction (~80 Actual Credits for a standard 60-min meeting).
+    # Token-based AI summary deduction.
     def charge_summary(user:, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
       return true if user.nil?
 
-      amount = actual_credits_for_tokens(
+      amount = credits_for_tokens(
         prompt_tokens: prompt_tokens,
         completion_tokens: completion_tokens,
         cost_usd: cost_usd,
-        fallback_default: DEFAULT_SUMMARY_ACTUAL_CREDITS
+        fallback_default: CreditConstants::Pricing::DEFAULT_SUMMARY_CREDITS
       )
 
       spend_up_to!(
         user: user,
         amount: amount,
-        source: "meeting_summary",
+        source: CreditConstants::Source::MEETING_SUMMARY,
         metadata: metadata.merge(
           "prompt_tokens" => prompt_tokens.to_i,
           "completion_tokens" => completion_tokens.to_i,
-          "cost_usd" => cost_usd&.to_f,
-          "customer_credits" => to_customer_credits(amount)
+          "cost_usd" => cost_usd&.to_d&.round(AiConstants::Pricing::DECIMAL_PRECISION)
         ).compact
       )
     end
 
-    # Token-based AI chat deduction (~25 Actual Credits per Q&A; ~250 per 10 questions).
+    # Token-based AI chat deduction (no meeting time involved).
     def charge_chat(user:, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
       return true if user.nil?
 
-      amount = actual_credits_for_tokens(
+      amount = credits_for_tokens(
         prompt_tokens: prompt_tokens,
         completion_tokens: completion_tokens,
         cost_usd: cost_usd,
-        fallback_default: DEFAULT_CHAT_ACTUAL_CREDITS
+        fallback_default: CreditConstants::Pricing::DEFAULT_CHAT_CREDITS
       )
 
       spend_up_to!(
         user: user,
         amount: amount,
-        source: "chat",
+        source: CreditConstants::Source::CHAT,
         metadata: metadata.merge(
           "prompt_tokens" => prompt_tokens.to_i,
           "completion_tokens" => completion_tokens.to_i,
-          "cost_usd" => cost_usd&.to_f,
-          "customer_credits" => to_customer_credits(amount)
+          "cost_usd" => cost_usd&.to_d&.round(AiConstants::Pricing::DECIMAL_PRECISION)
         ).compact
       )
     end
 
-    # Legacy pre-check helper: verifies the user has positive credits before
-    # running an AI summary (actual token deduction happens in Ai::RunService).
-    def charge_meeting_summary(user:, metadata: {})
-      return false if user.nil?
+    def credits_per_usd
+      configured = AppSetting.current.credits_per_usd.to_d
+      configured.positive? ? configured : CreditConstants::Pricing::CREDITS_PER_USD
+    end
 
-      user.credits.to_i > 0
+    def credits_from_usd(cost_usd)
+      raw = cost_usd.to_d * credits_per_usd
+      [ round_credits(raw), CreditConstants::Pricing::MIN_CHARGE_CREDITS ].max
     end
 
     private
 
-    def actual_credits_from_usd(cost_usd)
-      [ (cost_usd.to_f * ACTUAL_CREDITS_PER_USD).ceil, 1 ].max
-    end
-
-    def actual_credits_for_tokens(prompt_tokens:, completion_tokens:, cost_usd:, fallback_default:)
-      return actual_credits_from_usd(cost_usd) if cost_usd.to_f.positive?
+    def credits_for_tokens(prompt_tokens:, completion_tokens:, cost_usd:, fallback_default:)
+      return credits_from_usd(cost_usd) if cost_usd.to_f.positive?
 
       total = prompt_tokens.to_i + completion_tokens.to_i
       return fallback_default if total <= 0
 
-      weighted = (prompt_tokens.to_i * 0.004) + (completion_tokens.to_i * 0.012)
-      [ weighted.ceil, 1 ].max
+      weighted = (prompt_tokens.to_d * BigDecimal("0.00004")) + (completion_tokens.to_d * BigDecimal("0.00012"))
+      [ round_credits(weighted), CreditConstants::Pricing::MIN_CHARGE_CREDITS ].max
     end
   end
 end

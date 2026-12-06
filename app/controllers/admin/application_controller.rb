@@ -55,7 +55,7 @@ module Admin
         id = session[:admin_user_id]
         user = id && User.find_by(id: id)
 
-        if user&.admin? && session[:admin_last_seen].to_i > 12.hours.ago.to_i
+        if user&.super_admin? && session[:admin_last_seen].to_i > 12.hours.ago.to_i
           user
         else
           session.delete(:admin_user_id)
@@ -67,6 +67,15 @@ module Admin
 
     def admin_signed_in?
       current_admin_user.present?
+    end
+
+    # All core tables use UUID PKs — default every console to newest first.
+    def default_sorting_attribute
+      :created_at
+    end
+
+    def default_sorting_direction
+      :desc
     end
   end
 end

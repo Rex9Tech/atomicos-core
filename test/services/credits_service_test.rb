@@ -45,17 +45,17 @@ class CreditsServiceTest < ActiveSupport::TestCase
     assert_equal 0, @user.credit_transactions.where(kind: "spend").count
   end
 
-  test "initial free allowance comes from config and is positive" do
+  test "initial free allowance comes from AppSetting and is positive" do
     assert_operator CreditsService.initial_free_credits, :>, 0
   end
 
-  test "charge_meeting_summary charges the configured cost from a valid balance" do
-    cost = AppConfig::AI_MEETING_SUMMARY_CREDIT_COST
+  test "charge_summary charges CreditConstants default cost when no cost_usd or tokens are supplied" do
+    cost = CreditConstants::Pricing::DEFAULT_SUMMARY_CREDITS
     assert_operator cost, :>, 0
 
-    CreditsService.grant!(user: @user, amount: 10, source: "signup")
+    CreditsService.grant!(user: @user, amount: 10, source: CreditConstants::Source::SIGNUP)
 
-    charged = CreditsService.charge_meeting_summary(
+    charged = CreditsService.charge_summary(
       user: @user,
       metadata: { "atom_id" => "abc123", "flow" => "asset_upload" }
     )
@@ -64,17 +64,79 @@ class CreditsServiceTest < ActiveSupport::TestCase
     assert_equal 10 - cost, @user.reload.credits
 
     tx = @user.credit_transactions.order(:created_at).last
-    assert_equal "spend", tx.kind
-    assert_equal "meeting_summary", tx.source
+    assert_equal CreditConstants::Kind::SPEND, tx.kind
+    assert_equal CreditConstants::Source::MEETING_SUMMARY, tx.source
     assert_equal(-cost, tx.amount)
     assert_equal "abc123", tx.metadata["atom_id"]
   end
 
-  test "charge_meeting_summary returns false and writes nothing when broke" do
-    charged = CreditsService.charge_meeting_summary(user: @user, metadata: {})
+  test "charge_summary returns false and writes nothing when broke" do
+    charged = CreditsService.charge_summary(user: @user, metadata: {})
 
     assert_not charged
     assert_equal 0, @user.reload.credits
-    assert_equal 0, @user.credit_transactions.where(kind: "spend").count
+    assert_equal 0, @user.credit_transactions.where(kind: CreditConstants::Kind::SPEND).count
+  end
+
+  test "apply_subscription_allowance! resets unused credits by default and stays idempotent per source" do
+    product = Payment::Product.create!(
+      name: "Month Plan",
+      unit_amount: 2500,
+      currency: "usd",
+      interval: "month",
+      credits: 480,
+      stripe_price_id: "price_test_month_reset",
+      active: true
+    )
+
+    CreditsService.grant!(user: @user, amount: 50, source: CreditConstants::Source::SIGNUP)
+
+    balance = CreditsService.apply_subscription_allowance!(
+      user: @user,
+      product: product,
+      source: "subscription:sub_1:1000"
+    )
+
+    assert_equal BigDecimal("480"), balance
+    assert_equal BigDecimal("480"), @user.reload.credits
+    reset_tx = @user.credit_transactions.find_by(source: CreditConstants::Source::SUBSCRIPTION_RESET)
+    assert_not_nil reset_tx
+    assert_equal BigDecimal("-50"), reset_tx.amount
+    assert_equal BigDecimal("0"), reset_tx.balance_after
+
+    # Re-running with the exact same period source is an idempotent no-op.
+    CreditsService.spend!(user: @user, amount: 10, source: CreditConstants::Source::CHAT)
+    repeated = CreditsService.apply_subscription_allowance!(
+      user: @user,
+      product: product,
+      source: "subscription:sub_1:1000"
+    )
+    assert_equal BigDecimal("470"), repeated
+    assert_equal BigDecimal("470"), @user.reload.credits
+  end
+
+  test "apply_subscription_allowance! rolls over unused credits when subscription_credits_rollover is enabled" do
+    product = Payment::Product.create!(
+      name: "Month Plan Rollover",
+      unit_amount: 2500,
+      currency: "usd",
+      interval: "month",
+      credits: 480,
+      stripe_price_id: "price_test_month_rollover",
+      active: true
+    )
+    AppSetting.current.update!(subscription_credits_rollover: true)
+
+    CreditsService.grant!(user: @user, amount: 50, source: CreditConstants::Source::SIGNUP)
+
+    balance = CreditsService.apply_subscription_allowance!(
+      user: @user,
+      product: product,
+      source: "subscription:sub_2:2000"
+    )
+
+    assert_equal BigDecimal("530"), balance
+    assert_equal BigDecimal("530"), @user.reload.credits
+    assert_nil @user.credit_transactions.find_by(source: CreditConstants::Source::SUBSCRIPTION_RESET)
   end
 end

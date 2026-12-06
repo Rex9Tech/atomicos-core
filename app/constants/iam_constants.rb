@@ -35,8 +35,10 @@ module IamConstants
     FEEDBACKS             = "feedbacks".freeze
     ANALYTICS             = "analytics".freeze
     SPEECH                = "speech".freeze
-    GOOGLE_CALENDAR       = "google_calendar".freeze
+    SETTINGS              = "settings".freeze
     RECORDINGS            = "recordings".freeze
+    ATOMS                 = "atoms".freeze
+    CATEGORIES            = "categories".freeze
 
     # Module-namespaced resources
     AI_PROFILES           = "ai_profiles".freeze
@@ -60,8 +62,10 @@ module IamConstants
 
     ALL = [
       USERS, ACCESSES, ASSETS, NOTIFICATIONS, USER_NOTIFICATIONS, FEEDBACKS, ANALYTICS, SPEECH,
-      GOOGLE_CALENDAR,
+      SETTINGS,
       RECORDINGS,
+      ATOMS,
+      CATEGORIES,
       AI_PROFILES, AI_RUNS, CHAT_ROOMS, CHAT_MESSAGES,
       CLIENT_LOGS, CLIENT_VERSIONS, CLIENT_USER_VERSIONS,
       IAM_ROLES, IAM_PERMISSIONS, IAM_USER_ROLES,
@@ -89,18 +93,19 @@ module IamConstants
       { resource: Resource::CLIENT_LOGS, actions: [ Action::CREATE ] },
       { resource: Resource::PAYMENT_PRODUCTS, actions: [ Action::READ ] },
       { resource: Resource::PAYMENT_PAYMENTS, actions: [ Action::CREATE, Action::READ ] },
-      { resource: Resource::PAYMENT_SUBSCRIPTIONS, actions: [ Action::READ, Action::CREATE ] },
+      { resource: Resource::PAYMENT_SUBSCRIPTIONS, actions: [ Action::READ, Action::CREATE, Action::DELETE ] },
       { resource: Resource::PAYMENT_PURCHASES, actions: [ Action::READ ] },
       { resource: Resource::PAYMENT_COUPONS, actions: [ Action::READ ] },
       { resource: Resource::PAYMENT_USER_COUPONS, actions: [ Action::READ ] },
-      { resource: Resource::ACCESSES, actions: [ Action::READ ] },
+      { resource: Resource::ACCESSES, actions: [ Action::READ, Action::DELETE ] },
       { resource: Resource::ASSETS, actions: Action::ALL },
       { resource: Resource::USERS, actions: Action::ALL },
       { resource: Resource::CHAT_ROOMS, actions: Action::ALL },
       { resource: Resource::CHAT_MESSAGES, actions: Action::ALL },
       { resource: Resource::SPEECH, actions: Action::ALL },
-      { resource: Resource::GOOGLE_CALENDAR, actions: Action::ALL },
       { resource: Resource::RECORDINGS, actions: Action::ALL },
+      { resource: Resource::ATOMS, actions: Action::ALL },
+      { resource: Resource::CATEGORIES, actions: Action::ALL },
       { resource: Resource::FEEDBACKS, actions: [ Action::CREATE, Action::READ ] },
       { resource: Resource::NOTIFICATIONS, actions: [ Action::READ, Action::UPDATE, Action::DELETE ] },
       { resource: Resource::USER_NOTIFICATIONS, actions: [ Action::READ, Action::DELETE ] },

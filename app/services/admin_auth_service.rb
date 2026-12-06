@@ -25,8 +25,8 @@ class AdminAuthService
       # STRICT RULE: Always username, NEVER email
       user = User.find_by("LOWER(username) = ?", clean_username)
 
-      # If user not found or not an admin, treat as failed attempt at IP level
-      unless user&.admin?
+      # If user not found or not a super_admin, treat as failed attempt at IP level
+      unless user&.super_admin?
         record_ip_failure(ip) if ip.present?
         Rails.logger.warn("#{LOG_PREFIX} Invalid admin username attempt: #{clean_username} from IP #{ip}")
         return nil

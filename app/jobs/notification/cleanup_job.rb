@@ -8,8 +8,8 @@ class Notification::CleanupJob < ApplicationJob
     discarded_cutoff = AppConfig::NOTIFICATION_DISCARDED_RETENTION_DAYS.days.ago
 
     # 1. Purge soft-deleted / discarded notifications older than 7 days
-    discarded_count = UserNotification.unscoped
-                                      .where.not(discarded_at: nil)
+    discarded_count = UserNotification.with_discarded
+                                      .discarded
                                       .where("discarded_at < ?", discarded_cutoff)
                                       .delete_all
 

@@ -338,14 +338,29 @@ module Payment
             )
           end
 
-          credits_to_grant = product.credits.to_i
+          credits_to_grant = product.credits.to_d
           if credits_to_grant.positive?
-            CreditsService.grant!(
-              user: purchase.user,
-              amount: credits_to_grant,
-              source: "purchase:#{purchase.id}",
-              metadata: { "order_id" => purchase.metadata&.dig("order_id") }
-            )
+            meta = {
+              "order_id" => purchase.metadata&.dig("order_id"),
+              "product_id" => product.id,
+              "product_name" => product.name,
+              "provider" => PaymentConstants::Provider::MYANMYANPAY
+            }
+            if product.recurring?
+              CreditsService.apply_subscription_allowance!(
+                user: purchase.user,
+                product: product,
+                source: "purchase:#{purchase.id}",
+                metadata: meta
+              )
+            else
+              CreditsService.grant!(
+                user: purchase.user,
+                amount: credits_to_grant,
+                source: "purchase:#{purchase.id}",
+                metadata: meta
+              )
+            end
           end
 
           purchase.update_columns(

@@ -76,6 +76,25 @@ RSpec.describe "V1 Payment Subscriptions API", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
     end
+
+    it "rejects canceling non-Stripe subscriptions and marks elapsed MMPay inactive" do
+      mmpay_sub = create(
+        :payment_subscription,
+        user: user,
+        product: product,
+        provider: PaymentConstants::Provider::MYANMYANPAY,
+        status: "active",
+        current_period_end: 1.hour.ago,
+        cancel_at_period_end: false
+      )
+
+      expect(mmpay_sub.active?).to be(false)
+      expect(mmpay_sub.expired?).to be(true)
+      expect(mmpay_sub.cancelable?).to be(false)
+
+      post "/v1/payment/subscriptions/#{mmpay_sub.id}/cancel", headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+    end
   end
 
   describe "POST /v1/payment/subscriptions/:id/resume" do

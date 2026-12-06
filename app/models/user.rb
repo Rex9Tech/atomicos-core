@@ -2,6 +2,8 @@
 
 class User < ApplicationRecord
   include Devise::JWT::RevocationStrategies::JTIMatcher
+  has_metadata User::Preferences, attribute_name: :preferences
+
   has_many :assets, as: :assetable, dependent: :nullify
   has_many :subscriptions, class_name: "Payment::Subscription", dependent: :destroy
   has_many :purchases, class_name: "Payment::Purchase", dependent: :destroy
@@ -11,8 +13,6 @@ class User < ApplicationRecord
   has_many :rooms, class_name: "Chat::Room", dependent: :destroy
   has_many :atoms, dependent: :destroy
   has_many :recordings, dependent: :destroy
-  has_many :calendar_events, dependent: :destroy
-  has_one :google_calendar_connection, dependent: :destroy
   has_many :categories, dependent: :destroy
   has_many :messages, through: :rooms, class_name: "Chat::Message"
   has_many :user_roles, class_name: "Iam::UserRole", dependent: :destroy
@@ -34,7 +34,7 @@ class User < ApplicationRecord
   after_create :assign_default_user_role, if: -> { roles.empty? }
   after_create :ensure_default_category
   after_create :create_default_referral_coupon
-  after_create :grant_initial_credits
+  after_commit :grant_initial_credits_once, on: %i[create update]
   after_destroy :cleanup_stripe_customer, if: -> { stripe_customer_id.present? }
 
   self.primary_key = "id"
@@ -172,15 +172,27 @@ class User < ApplicationRecord
     end
   end
 
-  def grant_initial_credits
+  # Grants starter credits only after the account is confirmed (OTP or Google SSO),
+  # preventing unconfirmed bot/alias farming. Idempotent under concurrency via lock.
+  def grant_initial_credits_once
+    return unless confirmed_at.present?
+
     amount = CreditsService.initial_free_credits
     return if amount <= 0
 
-    CreditsService.grant!(
-      user: self,
-      amount: amount,
-      source: "signup"
-    )
+    with_lock do
+      return if CreditTransaction.exists?(
+        user_id: id,
+        kind: CreditConstants::Kind::GRANT,
+        source: CreditConstants::Source::SIGNUP
+      )
+
+      CreditsService.grant!(
+        user: self,
+        amount: amount,
+        source: CreditConstants::Source::SIGNUP
+      )
+    end
   rescue StandardError => e
     Rails.logger.warn("[User] Initial credit grant skipped: #{e.message}")
   end

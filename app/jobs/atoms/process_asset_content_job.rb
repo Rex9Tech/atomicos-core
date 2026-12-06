@@ -35,12 +35,16 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     summary = summarize(atom, transcript, locale: locale)
     raise "empty summary" if summary.blank?
 
-    parsed = Ai::SummaryParser.parse(summary)
+    parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
+    atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+
     completion = {
       status: AtomConstants::Status::COMPLETED,
-      transcript_segments: [ { "speaker" => "Speaker", "text" => transcript } ],
+      transcript_segments: [ { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => transcript } ],
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
-      next_meeting_at: parsed.next_meeting_at
+      metadata: atom.metadata,
+      keywords: parsed.keywords,
+      entities: parsed.entities
     }
     completion[:title] = parsed.title if parsed.title.present?
     # Meeting atoms carry a recording lifecycle too — complete it so the
@@ -49,6 +53,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       completion[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
     end
     atom.update!(completion)
+    Atoms::SendFollowUpPushJob.schedule_for(atom)
 
     broadcast(atom)
     notify_completed(atom)
@@ -63,13 +68,46 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   private
 
   def transcribe(asset, atom)
+    route = SpeechService::Client.live_transcribe_route
+    run = Ai::RunService.start_transcribe(
+      user: atom.user,
+      provider: route[:provider],
+      model: route[:model],
+      metadata: { "atom_id" => atom.id, "flow" => "asset_upload" }
+    )
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
     result = SpeechService::Client.speech_to_text_from_url(
       audio_url: asset.url,
-      language: atom.metadata["stt_language"].presence
+      language: atom.metadata.stt_language.presence
     )
-    raise "stt error: #{result[:error]}" if result[:error].present?
+    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
 
-    result[:text].to_s.strip
+    if result[:error].present?
+      Ai::RunService.finish_transcribe(run, latency_ms: latency_ms, error: result[:error])
+      raise "stt error: #{result[:error]}"
+    end
+
+    transcript = result[:text].to_s.strip
+    audio_seconds = resolve_audio_seconds(atom, asset, result)
+    Ai::RunService.finish_transcribe(
+      run,
+      audio_seconds: audio_seconds,
+      transcript_chars: transcript.length,
+      latency_ms: latency_ms
+    )
+
+    transcript
+  end
+
+  def resolve_audio_seconds(atom, asset, result)
+    candidates = [
+      atom.duration_secs,
+      asset.respond_to?(:duration_secs) ? asset.duration_secs : nil,
+      result[:duration_seconds]
+    ]
+    positive = candidates.find { |val| val.to_f.positive? }
+    positive ? positive.to_f : 60.0
   end
 
   # Summaries run through Ai::RunService so each call is recorded in ai_runs

@@ -15,23 +15,9 @@ class V1::AiController < V1::ApplicationController
       return
     end
 
-    # Consume credits for this AI message (fail fast, before queueing).
-    begin
-      CreditsService.spend!(
-        user: current_user,
-        amount: AppConfig::AI_CHAT_CREDIT_COST,
-        source: "chat",
-        metadata: { "room_id" => @room.id }
-      )
-    rescue CreditsService::InsufficientCredits
-      render_json_response(
-        status_code: 422,
-        message: ai_message(MessageService::Ai::INSUFFICIENT_CREDITS),
-        error: ai_message(MessageService::Ai::INSUFFICIENT_CREDITS),
-        data: { insufficient_credits: true, credits: current_user.reload.credits }
-      )
-      return
-    end
+    # Verify positive balance before queueing; exact token-based charge is
+    # recorded in Ai::RunService upon completion.
+    return unless ensure_sufficient_credits!
 
     result = Chat::MessageService.queue_ai_response!(
       user: current_user,
@@ -186,17 +172,19 @@ class V1::AiController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
 
     messages = [
       { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::SUMMARIZE },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = Ai::Providers::Client.chat(
-      provider: AiConstants::Provider::DEFAULT,
+    result = run_metered_ai_chat(
+      feature: AiConstants::RunFeature::SUMMARIZE,
       messages: messages,
       temperature: 0.5,
-      max_tokens: 3_000
+      max_tokens: 3_000,
+      flow: "ai_summarize"
     )
 
     if result[:error]
@@ -238,17 +226,19 @@ class V1::AiController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
 
     messages = [
       { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::TRANSLATE % { language: params[:language] } },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = Ai::Providers::Client.chat(
-      provider: AiConstants::Provider::DEFAULT,
+    result = run_metered_ai_chat(
+      feature: AiConstants::RunFeature::TRANSLATE,
       messages: messages,
       temperature: 0.3,
-      max_tokens: 3_000
+      max_tokens: 3_000,
+      flow: "ai_translate"
     )
 
     if result[:error]
@@ -282,6 +272,7 @@ class V1::AiController < V1::ApplicationController
       )
       return
     end
+    return unless ensure_sufficient_credits!
 
     system_prompt = case analysis_type
     when "sentiment"
@@ -299,11 +290,12 @@ class V1::AiController < V1::ApplicationController
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
-    result = Ai::Providers::Client.chat(
-      provider: AiConstants::Provider::DEFAULT,
+    result = run_metered_ai_chat(
+      feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
       temperature: 0.3,
-      max_tokens: 3_000
+      max_tokens: 3_000,
+      flow: "ai_analyze"
     )
 
     if result[:error]
@@ -328,8 +320,9 @@ class V1::AiController < V1::ApplicationController
   def create_decisions
     text = resolve_ai_text
     return render_ai_text_required if text.blank?
+    return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::DECISIONS, text)
+    result = run_structured_prompt(AiConstants::AiPrompt::DECISIONS, text, flow: "ai_decisions")
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -360,8 +353,9 @@ class V1::AiController < V1::ApplicationController
   def create_tasks
     text = resolve_ai_text
     return render_ai_text_required if text.blank?
+    return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::TASKS, text)
+    result = run_structured_prompt(AiConstants::AiPrompt::TASKS, text, flow: "ai_tasks")
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -392,8 +386,9 @@ class V1::AiController < V1::ApplicationController
   def create_report
     text = resolve_ai_text
     return render_ai_text_required if text.blank?
+    return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::REPORT, text)
+    result = run_structured_prompt(AiConstants::AiPrompt::REPORT, text, flow: "ai_report")
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -510,25 +505,127 @@ class V1::AiController < V1::ApplicationController
     parts.compact.map(&:to_s).reject(&:blank?).join("\n\n")
   end
 
-  def run_structured_prompt(prompt, text)
+  def ensure_sufficient_credits!
+    return true if CreditsService.sufficient_credits?(current_user)
+
+    render_json_response(
+      status_code: 422,
+      message: ai_message(MessageService::Ai::INSUFFICIENT_CREDITS),
+      error: ai_message(MessageService::Ai::INSUFFICIENT_CREDITS),
+      data: { insufficient_credits: true, credits: current_user.reload.credits.to_f.round(CreditConstants::Pricing::PRECISION) }
+    )
+    false
+  end
+
+  def run_metered_ai_chat(feature:, messages:, temperature:, max_tokens:, flow:)
+    provider = AiConstants::Provider::DEFAULT
+    model = AiConstants::Provider::CONFIG.dig(provider, :model).to_s
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    result = Ai::Providers::Client.chat(
+      provider: provider,
+      messages: messages,
+      temperature: temperature,
+      max_tokens: max_tokens
+    )
+    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+    record_utility_run_and_charge(
+      feature: feature,
+      provider: provider,
+      model: model,
+      messages: messages,
+      result: result,
+      latency_ms: latency_ms,
+      flow: flow
+    )
+    result
+  end
+
+  def record_utility_run_and_charge(feature:, provider:, model:, messages:, result:, latency_ms:, flow:)
+    usage = result[AiConstants::UsageKeys::USAGE] || {}
+    prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
+    completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
+    output = result[:error].present? ? "" : Ai::Providers::Client.text_from(result).to_s
+    cost = if prompt_tokens.positive? || completion_tokens.positive?
+      Ai::CostCalculator.calculate(
+        provider: provider,
+        model: model,
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens
+      )
+    else
+      0.0
+    end
+
+    profile = Ai::ProfileService.resolve!(feature)
+    run = Ai::Run.create!(
+      user: current_user,
+      profile: profile,
+      feature: feature,
+      provider: provider,
+      model: model,
+      status: result[:error].present? ? AiConstants::RunStatus::FAILED : AiConstants::RunStatus::COMPLETED,
+      input_messages_count: messages.size,
+      input_chars: messages.sum { |msg| msg[:content].to_s.length },
+      output_chars: output.length,
+      prompt_tokens: prompt_tokens,
+      completion_tokens: completion_tokens,
+      total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
+      cost: cost,
+      latency_ms: latency_ms,
+      error: result[:error],
+      metadata: { flow: flow }
+    )
+
+    return if result[:error].present?
+
+    meta = { "ai_run_id" => run.id, "flow" => flow }
+    if feature.to_s == AiConstants::RunFeature::SUMMARIZE.to_s
+      CreditsService.charge_summary(
+        user: current_user,
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens,
+        cost_usd: cost,
+        metadata: meta
+      )
+    else
+      CreditsService.charge_chat(
+        user: current_user,
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens,
+        cost_usd: cost,
+        metadata: meta
+      )
+    end
+  rescue StandardError => e
+    Rails.logger.warn("[AI-UTILITY] metering skipped (#{flow}): #{e.message}")
+  end
+
+  def run_structured_prompt(prompt, text, flow: "ai_structured")
     messages = [
       { role: AiConstants::ChatRole::SYSTEM, content: prompt },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
-    result = Ai::Providers::Client.chat(
-      provider: AiConstants::Provider::DEFAULT,
+    result = run_metered_ai_chat(
+      feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
       temperature: 0.3,
-      max_tokens: 3_000
+      max_tokens: 3_000,
+      flow: flow
     )
     return { error: result[:error] } if result[:error]
 
     response_text = Ai::Providers::Client.text_from(result)
-    { data: parse_ai_json(response_text) }
+    { data: parse_ai_toon_response(response_text) }
   end
 
-  def parse_ai_json(text)
-    JSON.parse(text.to_s.strip)
+  def parse_ai_toon_response(text)
+    converted = Ai::ToonService.toon_to_json(text.to_s.strip).to_s.strip
+    unwrapped = converted.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "")
+    start = unwrapped.index("{")
+    finish = unwrapped.rindex("}")
+    return {} if start.nil? || finish.nil?
+
+    JSON.parse(unwrapped[start..finish])
   rescue JSON::ParserError
     {}
   end

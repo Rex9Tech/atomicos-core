@@ -384,40 +384,13 @@ module Chat
         return nil if user.nil?
 
         atom_id = message.metadata&.dig("atom_id").presence
-        if atom_id
-          atom = user.atoms.kept.find_by(id: atom_id)
-          note_text = atom&.note.to_s.strip
-          if note_text.present? && !client_context.to_s.include?(note_text)
-            return "User note for \"#{atom.title}\":\n#{note_text.truncate(4_000)}"
-          end
-        end
 
-        return nil if client_context.present?
-
-        atoms =
-          if message.room.category_id.present?
-            user.atoms.kept.in_category(message.room.category_id).recent.limit(25)
-          else
-            user.atoms.kept.where.not(note: [ nil, "" ]).recent.limit(20)
-          end
-
-        entries = atoms.filter_map do |atom|
-          note_text = atom.note.to_s.strip
-          next if note_text.blank?
-
-          "- #{atom.title} (#{atom.source}): #{note_text.truncate(600)}"
-        end
-
-        return nil if entries.empty?
-
-        header =
-          if message.room.category_id.present?
-            "User notes in this neuron:"
-          else
-            "User's recent notes:"
-          end
-
-        "#{header}\n#{entries.join("\n")}".truncate(8_000)
+        Ai::MemoryRetriever.build_toon_context(
+          user: user,
+          query: message.content,
+          room: message.room,
+          atom_id: atom_id
+        )
       rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} server_note_context_for skipped: #{e.message}")
         nil

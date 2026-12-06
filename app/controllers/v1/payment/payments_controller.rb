@@ -52,10 +52,10 @@ class V1::Payment::PaymentsController < V1::ApplicationController
         product_id: product.id
       )
 
-      if product.credits.to_i.positive?
+      if product.credits.to_d.positive?
         CreditsService.grant!(
           user: current_user,
-          amount: product.credits,
+          amount: product.credits.to_d,
           source: "checkout:#{product.id}",
           metadata: { "product_name" => product.name }
         )
@@ -190,6 +190,15 @@ class V1::Payment::PaymentsController < V1::ApplicationController
   def create_verify
     product = Payment::Product.active.find(verify_params[:product_id])
 
+    if product.recurring? && active_subscription_blocks_iap_verify?
+      render_json_response(
+        status_code: 422,
+        message: payment_message(MessageService::Payment::ALREADY_SUBSCRIBED),
+        error: payment_message(MessageService::Payment::ACTIVE_SUBSCRIPTION_EXISTS)
+      )
+      return
+    end
+
     result = Payment::IapService.verify_and_provision(
       user: current_user,
       product: product,
@@ -259,13 +268,29 @@ class V1::Payment::PaymentsController < V1::ApplicationController
 
   # MMPay subscriptions are manual-renewal (one QR per period) — an MMPay
   # subscription whose period has fully elapsed no longer blocks repurchase.
-  def active_subscription_blocks_renewal?(product)
-    scope = current_user.subscriptions.active.where(product_id: product.id)
-    scope.where(
-      "provider != :mmpay OR current_period_end IS NULL OR current_period_end > :now",
-      mmpay: PaymentConstants::Provider::MYANMYANPAY,
-      now: Time.current
-    ).exists?
+  # Otherwise any active/trialing subscription across any plan blocks buying another plan.
+  def blocking_subscriptions_scope
+    current_user.subscriptions
+                .where(status: [ PaymentConstants::SubscriptionStatus::ACTIVE, PaymentConstants::SubscriptionStatus::TRIALING ])
+                .where(
+                  "provider != :mmpay OR current_period_end IS NULL OR current_period_end > :now",
+                  mmpay: PaymentConstants::Provider::MYANMYANPAY,
+                  now: Time.current
+                )
+  end
+
+  def active_subscription_blocks_renewal?(_product)
+    blocking_subscriptions_scope.exists?
+  end
+
+  def active_subscription_blocks_iap_verify?
+    scope = blocking_subscriptions_scope
+    provider = verify_params[:provider].to_s.downcase
+    candidate_id = verify_params[:purchase_token].presence || verify_params[:transaction_id].presence
+    if candidate_id.present?
+      scope = scope.where.not(provider: provider, provider_subscription_id: candidate_id)
+    end
+    scope.exists?
   end
 
   def status_params

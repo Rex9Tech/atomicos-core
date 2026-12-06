@@ -44,10 +44,6 @@ module AppConfig
   SERVER_URL_SCHEMES          = [ "http://", "https://", "mailto:", "tel:" ].freeze
   RAILS_SERVER_HOST           = env_or.call("RAILS_SERVER_HOST", "localhost")
   SERVER_BASE_URL             = env_or.call("RAILS_SERVER_BASE_URL", "http://localhost:3000")
-  # Google Calendar API (server-side OAuth — the app connects through the
-  # core; the redirect URI must be registered on the Google Cloud client).
-  GOOGLE_CALENDAR_CLIENT_ID     = env_or.call("GOOGLE_CALENDAR_CLIENT_ID")
-  GOOGLE_CALENDAR_CLIENT_SECRET = env_or.call("GOOGLE_CALENDAR_CLIENT_SECRET")
   CLIENT_BASE_URL             = env_or.call("RAILS_CLIENT_BASE_URL", "http://localhost:4000")
   PRODUCT_DOMAIN              = env_or.call("PRODUCT_DOMAIN", nil)
   SERVER_TIMEZONE             = env_or.call("RAILS_TIMEZONE", "UTC").freeze
@@ -172,10 +168,7 @@ module AppConfig
   STRIPE_SUCCESS_URL          = env_or.call("STRIPE_SUCCESS_URL", "http://localhost:4000/success")
   STRIPE_CANCEL_URL           = env_or.call("STRIPE_CANCEL_URL", "http://localhost:4000/cancel")
 
-  # ===== Credits =====
-  FREE_USER_CREDITS           = env_or.call("FREE_USER_CREDITS", "100").to_i
-  AI_CHAT_CREDIT_COST         = env_or.call("AI_CHAT_CREDIT_COST", "1").to_i
-  AI_MEETING_SUMMARY_CREDIT_COST = env_or.call("AI_MEETING_SUMMARY_CREDIT_COST", "1").to_i
+  # ===== Payments (MyanMyanPay) =====
   MMPAY_APP_ID                = env_or.call("MMPAY_APP_ID", "")
   MMPAY_PUBLISHABLE_KEY       = env_or.call("MMPAY_PUBLISHABLE_KEY", "")
   MMPAY_SECRET_KEY            = env_or.call("MMPAY_SECRET_KEY", "")

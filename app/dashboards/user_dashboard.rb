@@ -15,14 +15,18 @@ class UserDashboard < Administrate::BaseDashboard
   ATTRIBUTE_TYPES = {
     id: Field::String,
     accesses: Field::HasMany,
-    latest_user_version: Field::HasOne,
     assets: Field::HasMany,
+    atoms: Field::HasMany,
+    categories: Field::HasMany,
+    client_user_versions: Field::HasMany.with_options(class_name: "Client::UserVersion"),
     confirmation_code: Field::String,
     confirmation_sent_at: Field::DateTime,
     confirmation_token: Field::String,
     confirmed_at: Field::DateTime,
     created_by_id: Field::String,
     creator: Field::BelongsTo,
+    credit_transactions: Field::HasMany,
+    credits: Field::Number,
     current_sign_in_at: Field::DateTime,
     current_sign_in_ip: Field::String,
     discarded_at: Field::DateTime,
@@ -31,13 +35,18 @@ class UserDashboard < Administrate::BaseDashboard
     email: Field::String,
     encrypted_password: Field::String,
     failed_attempts: Field::Number,
+    feedbacks: Field::HasMany,
     jti: Field::String,
     last_sign_in_at: Field::DateTime,
     last_sign_in_ip: Field::String,
+    latest_user_version: Field::HasOne,
     locked_at: Field::DateTime,
     messages: Field::HasMany,
     name: Field::String,
     provider: Field::String,
+    purchases: Field::HasMany,
+    recordings: Field::HasMany,
+    referred_coupons: Field::HasMany.with_options(class_name: "Payment::Coupon"),
     remember_created_at: Field::DateTime,
     reset_password_sent_at: Field::DateTime,
     reset_password_token: Field::String,
@@ -46,7 +55,6 @@ class UserDashboard < Administrate::BaseDashboard
     sign_in_count: Field::Number,
     stripe_customer_id: Field::String,
     subscriptions: Field::HasMany,
-    purchases: Field::HasMany,
     unconfirmed_email: Field::String,
     undiscarded_at: Field::DateTime,
     undiscarded_by_id: Field::String,
@@ -54,6 +62,8 @@ class UserDashboard < Administrate::BaseDashboard
     unlock_token: Field::String,
     updated_by_id: Field::String,
     updater: Field::BelongsTo,
+    user_coupons: Field::HasMany.with_options(class_name: "Payment::UserCoupon"),
+    user_notifications: Field::HasMany,
     user_roles: Field::HasMany,
     username: Field::String,
     created_at: Field::DateTime,
@@ -69,6 +79,7 @@ class UserDashboard < Administrate::BaseDashboard
     username
     email
     name
+    credits
     provider
     roles
   ].freeze
@@ -80,12 +91,17 @@ class UserDashboard < Administrate::BaseDashboard
     accesses
     latest_user_version
     assets
+    atoms
+    categories
+    client_user_versions
     confirmation_code
     confirmation_sent_at
     confirmation_token
     confirmed_at
     created_by_id
     creator
+    credit_transactions
+    credits
     current_sign_in_at
     current_sign_in_ip
     discarded_at
@@ -94,6 +110,7 @@ class UserDashboard < Administrate::BaseDashboard
     email
     encrypted_password
     failed_attempts
+    feedbacks
     jti
     last_sign_in_at
     last_sign_in_ip
@@ -101,6 +118,9 @@ class UserDashboard < Administrate::BaseDashboard
     messages
     name
     provider
+    purchases
+    recordings
+    referred_coupons
     remember_created_at
     reset_password_sent_at
     reset_password_token
@@ -109,7 +129,6 @@ class UserDashboard < Administrate::BaseDashboard
     sign_in_count
     stripe_customer_id
     subscriptions
-    purchases
     unconfirmed_email
     undiscarded_at
     undiscarded_by_id
@@ -117,6 +136,8 @@ class UserDashboard < Administrate::BaseDashboard
     unlock_token
     updated_by_id
     updater
+    user_coupons
+    user_notifications
     user_roles
     username
     created_at
@@ -129,12 +150,17 @@ class UserDashboard < Administrate::BaseDashboard
   FORM_ATTRIBUTES = %i[
     accesses
     assets
+    atoms
+    categories
+    client_user_versions
     confirmation_code
     confirmation_sent_at
     confirmation_token
     confirmed_at
     created_by_id
     creator
+    credit_transactions
+    credits
     current_sign_in_at
     current_sign_in_ip
     discarded_at
@@ -143,6 +169,7 @@ class UserDashboard < Administrate::BaseDashboard
     email
     encrypted_password
     failed_attempts
+    feedbacks
     jti
     last_sign_in_at
     last_sign_in_ip
@@ -150,6 +177,9 @@ class UserDashboard < Administrate::BaseDashboard
     messages
     name
     provider
+    purchases
+    recordings
+    referred_coupons
     remember_created_at
     reset_password_sent_at
     reset_password_token
@@ -158,7 +188,6 @@ class UserDashboard < Administrate::BaseDashboard
     sign_in_count
     stripe_customer_id
     subscriptions
-    purchases
     unconfirmed_email
     undiscarded_at
     undiscarded_by_id
@@ -166,6 +195,8 @@ class UserDashboard < Administrate::BaseDashboard
     unlock_token
     updated_by_id
     updater
+    user_coupons
+    user_notifications
     user_roles
     username
   ].freeze

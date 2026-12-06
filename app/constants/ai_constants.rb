@@ -3,26 +3,74 @@
 # app/constants/ai_constants.rb
 module AiConstants
   module AiPrompt
-    SUMMARIZE          = "Summarize the following text concisely:".freeze
-    SUMMARIZE_MARKDOWN = <<~PROMPT.freeze
+    TOON_FENCE         = "\x60\x60\x60"
+    SUMMARIZE          = "Summarize the following text concisely:"
+    SUMMARIZE_MARKDOWN = <<~PROMPT
       Summarize the following content into a concise, scannable markdown summary. Use a short bold heading, bullet points for key facts, and bold for important terms and numbers. Keep it tight.
       Write ALL explanations, headings, and bullet points in %{language}, regardless of what language(s) were spoken in the meeting.
       Preserve important original-language technical terms, proper nouns, product/brand names, numbers, and key phrases accurately in their original language/script where helpful for the record (e.g., keep key English terms in a Burmese summary, or key original-language phrases in an English summary).
 
-      Today's date is %{today}. If the conversation mentions when the NEXT meeting will happen — an explicit date, or a relative day such as "next Tuesday" or "tomorrow" — resolve it against today's date and append EXACTLY ONE final line in this exact format:
-      Next meeting: YYYY-MM-DD HH:MM
-      Use 24-hour time; if only a date is known, use 09:00. If no next meeting is mentioned, do NOT add this line.
+      Today's date is %{today}. If the conversation mentions ANY future follow-up meetings, tasks, errands, or personal reminders (including relative expressions like "tomorrow morning", "next Tuesday evening", "tonight", "this Friday", or "Saturday at 4pm"), resolve each against today's date and append a TOON block:
+      #{TOON_FENCE}toon
+      reminders[2]{title,kind,date,time,window}:
+        "Sweep the floor",task,2026-12-07,,morning
+        "Pick up children",task,2026-12-07,16:00,exact
+      #{TOON_FENCE}
+      Rules for reminders:
+      - kind is meeting (follow-up call/sync) or task (errand, chore, action item);
+      - date is YYYY-MM-DD (or a relative phrase like "tomorrow morning" / "next Tuesday evening" if exact calendar arithmetic is uncertain);
+      - time is 24-hour HH:MM when an exact hour is spoken, otherwise leave blank;
+      - window is exact when time is given, otherwise one of morning, afternoon, evening, night;
+      - omit the TOON block entirely if no future reminders or follow-ups are mentioned.
+
+      Always append these two compact metadata lines at the very end for workspace recall:
+      Keywords: comma-separated list of 3-8 key topics, organizations, products, and decisions
+      Entities: People: comma-separated | Organizations: comma-separated | Projects: comma-separated
     PROMPT
-    SUMMARIZE_CHUNK = <<~PROMPT.freeze
+    SUMMARIZE_CHUNK = <<~PROMPT
       You are summarizing section %{chunk_number} of %{total_chunks} of a longer meeting transcript (today's date is %{today}).
       Extract all key decisions, action items, dates/times, metrics, and discussion points without omitting details.
       Write ALL explanations and bullet points in %{language}, regardless of the spoken language(s), while accurately preserving important original-language technical terms, proper nouns, product names, numbers, and key quotes/phrases for the record.
     PROMPT
-    TRANSLATE        = "Translate the following text to %{language}:".freeze
-    DEFAULT_ANALYSIS = "sentiment".freeze
-    DECISIONS        = "You are a meeting assistant. Extract the key decisions and action items from the following content. Return ONLY a JSON object with a 'decisions' array; each item has 'title' (the decision) and 'detail' (context). No text outside the JSON.".freeze
-    TASKS            = "You are a meeting assistant. Extract actionable tasks from the following content. Return ONLY a JSON object with a 'tasks' array; each item has 'title' (the task). No text outside the JSON.".freeze
-    REPORT           = "You are a meeting assistant. Generate a structured report from the following content. Return ONLY a JSON object with 'summary' (string), 'key_points' (array of strings), 'action_items' (array of strings), and 'risks' (array of strings). No text outside the JSON.".freeze
+    TRANSLATE        = "Translate the following text to %{language}:"
+    DEFAULT_ANALYSIS = "sentiment"
+    DECISIONS        = <<~PROMPT
+      You are a meeting assistant. Extract the key decisions and action items from the following content. Return ONLY a TOON block (never JSON) with a decisions table containing title (the decision) and detail (context), e.g.:
+      #{TOON_FENCE}toon
+      decisions[1]{title,detail}:
+        Approve budget,"Team signed off on Q1 spend"
+      #{TOON_FENCE}
+    PROMPT
+    TASKS            = <<~PROMPT
+      You are a meeting assistant. Extract actionable tasks from the following content. Return ONLY a TOON block (never JSON) with a tasks table containing title (the task), e.g.:
+      #{TOON_FENCE}toon
+      tasks[1]{title}:
+        Draft release notes
+      #{TOON_FENCE}
+    PROMPT
+    REPORT           = <<~PROMPT
+      You are a meeting assistant. Generate a structured report from the following content. Return ONLY a TOON block (never JSON) with summary (string), key_points (array), action_items (array), and risks (array), e.g.:
+      #{TOON_FENCE}toon
+      summary: Concise recap
+      key_points[1]: Point one
+      action_items[1]: Next step
+      risks[0]:
+      #{TOON_FENCE}
+    PROMPT
+    SPEAKER_SUGGESTIONS = <<~PROMPT
+      Read the following transcript and extract ONLY the real person names or clear speaker roles (e.g., Host, Commentator, Interviewer, Doctor, or actual names of people speaking or directly addressed) of the people speaking in this conversation.
+      Rules:
+      - Match the language of the transcript (Burmese or English).
+      - NEVER include generic labels like "Speaker 1", "Unknown 1", team names, leagues, companies, or random words.
+      - Return ONLY TOON format inside a TOON block (never JSON), with up to 5 short names:
+      #{TOON_FENCE}toon
+      suggestions[2]: John, Sarah
+      #{TOON_FENCE}
+      - If no clear names or roles are present, return:
+      #{TOON_FENCE}toon
+      suggestions[0]:
+      #{TOON_FENCE}
+    PROMPT
   end
 
   module Provider
@@ -235,5 +283,74 @@ module AiConstants
       ACTIVE   => true,
       INACTIVE => false
     }.freeze
+  end
+
+  module Memory
+    MAX_RESULTS                  = 6
+    MAX_SEARCH_TERMS             = 6
+    MAX_FALLBACK_SEGMENTS        = 4
+    MAX_TRANSCRIPT_EXCERPT_CHARS = 500
+    MAX_SUMMARY_CHARS            = 900
+    HEADER                       = "Relevant meeting & note memory (TOON):".freeze
+    LOG_PREFIX                   = "[Ai::MemoryRetriever]".freeze
+
+    STOPWORDS = %w[
+      what when where which who whom whose why how did does do is are was were
+      will would can could should may might have has had the a an and or but
+      in on at to for of with by from about into through during before after
+      we you they our your their this that these those me my us
+    ].freeze
+
+    module Scope
+      NEURON    = "neuron".freeze
+      WORKSPACE = "workspace".freeze
+    end
+
+    module PayloadKey
+      MEMORY_SCOPE = "memory_scope".freeze
+      MEETINGS     = "meetings".freeze
+    end
+
+    module AtomField
+      ID                 = "id".freeze
+      TITLE              = "title".freeze
+      SOURCE             = "source".freeze
+      DATE               = "date".freeze
+      KEYWORDS           = "keywords".freeze
+      ENTITIES           = "entities".freeze
+      NOTE               = "note".freeze
+      SUMMARY            = "summary".freeze
+      TRANSCRIPT_EXCERPT = "transcript_excerpt".freeze
+    end
+  end
+
+  module Summary
+    TIME_WINDOWS = {
+      "morning"   => (8 * 60)...(10 * 60),           # 08:00 – 09:59 local
+      "afternoon" => (13 * 60)...(15 * 60 + 30),     # 13:00 – 15:29 local
+      "evening"   => (17 * 60 + 30)...(19 * 60 + 30), # 17:30 – 19:29 local
+      "night"     => (20 * 60)...(21 * 60 + 30)      # 20:00 – 21:29 local
+    }.freeze
+
+    WINDOW_ALIASES = {
+      /\bearly\s+morning\b/i   => "morning",
+      /\bmorning\b/i           => "morning",
+      /\b(?:midday|noon)\b/i   => "afternoon",
+      /\blate\s+afternoon\b/i  => "afternoon",
+      /\bafternoon\b/i         => "afternoon",
+      /\bearly\s+evening\b/i   => "evening",
+      /\bevening\b/i           => "evening",
+      /\btonight\b/i           => "night",
+      /\blate\s+night\b/i      => "night",
+      /\bnight\b/i             => "night"
+    }.freeze
+
+    VALID_KINDS                = %w[meeting task].freeze
+    VALID_ENTITY_KEYS          = %w[people organizations projects].freeze
+    DEFAULT_MEETING_LEAD_MINUTES = 30
+    DEFAULT_TASK_LEAD_MINUTES    = 15
+    MAX_KEYWORDS               = 12
+    MAX_TITLE_LENGTH           = 80
+    MAX_REMINDER_TITLE_LENGTH  = 120
   end
 end

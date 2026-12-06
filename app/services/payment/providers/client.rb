@@ -161,7 +161,7 @@ module Payment
             stripe_price_id: attributes[:stripe_price_id],
             google_play_product_id: attributes[:google_play_product_id],
             app_store_product_id: attributes[:app_store_product_id],
-            credits: attributes[:credits].to_i,
+            credits: attributes[:credits].to_d,
             available_on_myanmyanpay: ActiveModel::Type::Boolean.new.cast(attributes[:available_on_myanmyanpay]) || false
           )
           if product.save

@@ -64,6 +64,15 @@ class Asset < ApplicationRecord
     scope.find_each(&:destroy)
   end
 
+  def owned_by?(user)
+    return false if user.nil?
+    return true if user.admin?
+    return true if created_by_id == user.id
+    return true if assetable == user
+
+    assetable.respond_to?(:user_id) && assetable.user_id == user.id
+  end
+
   def uploaded?
     source == AssetConstants::AssetSource::UPLOAD
   end

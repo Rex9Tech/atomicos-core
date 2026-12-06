@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Ensure standard binary paths are in PATH when invoked by GUI editors (e.g. VS Code on macOS)
-export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$HOME/.docker/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+# Ensure standard binary and rbenv shim paths are in PATH when invoked by GUI editors (e.g. VS Code on macOS)
+export PATH="$HOME/.rbenv/shims:$HOME/.rbenv/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$HOME/.docker/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 # Resolve project root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,23 +12,22 @@ if [ -f "/.dockerenv" ] || [ "${DOCKER_CONTAINER:-false}" = "true" ]; then
   exec bundle exec rubocop "$@"
 fi
 
-# Running on host machine: translate host paths to container path (/rails)
+# Running on host machine: forward to running api container when available, else run local bundler
 COMPOSE_FILE="$PROJECT_ROOT/docker-compose.dev.yaml"
 SERVICE="api"
 CONTAINER_ROOT="/rails"
 
-ARGS=()
-for arg in "$@"; do
-  if [ "$arg" = "--auto-correct" ]; then
-    arg="--autocorrect"
-  fi
-  arg="${arg/$PROJECT_ROOT/$CONTAINER_ROOT}"
-  ARGS+=("$arg")
-done
-
-# Forward to running api container, or fallback to run --rm
-if docker compose -f "$COMPOSE_FILE" ps --status running -q "$SERVICE" >/dev/null 2>&1; then
+RUNNING_CONTAINER_ID="$(docker compose -f "$COMPOSE_FILE" ps --status running -q "$SERVICE" 2>/dev/null || true)"
+if [ -n "$RUNNING_CONTAINER_ID" ]; then
+  ARGS=()
+  for arg in "$@"; do
+    if [ "$arg" = "--auto-correct" ]; then
+      arg="--autocorrect"
+    fi
+    arg="${arg/$PROJECT_ROOT/$CONTAINER_ROOT}"
+    ARGS+=("$arg")
+  done
   exec docker compose -f "$COMPOSE_FILE" exec -T "$SERVICE" bundle exec rubocop "${ARGS[@]}"
-else
-  exec docker compose -f "$COMPOSE_FILE" run --rm -T -e RAILS_ENV=test "$SERVICE" bundle exec rubocop "${ARGS[@]}"
 fi
+
+cd "$PROJECT_ROOT" && exec bundle exec rubocop "$@"

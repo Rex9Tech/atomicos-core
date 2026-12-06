@@ -80,4 +80,16 @@ module SpeechConstants
     HEADER_OUTPUT_FORMAT = "X-Microsoft-OutputFormat".freeze
     HEADER_USER_AGENT = "User-Agent".freeze
   end
+
+  module Speaker
+    GENERIC_PATTERN = /\A(?:speaker|unknown|person|participant|voice)(?:\s*\d+)?\z/i
+    ADJECTIVES = %w[
+      Blazing Burning Little Cosmic Swift Gentle Golden Mighty
+      Clever Silver Brave Breezy Silent Bright Steady Wild
+    ].freeze
+    ANIMALS = %w[
+      Fox Tiger Rabbit Panda Falcon Bear Otter Wolf
+      Owl Dolphin Lion Koala Hawk Lynx Stag Heron
+    ].freeze
+  end
 end
