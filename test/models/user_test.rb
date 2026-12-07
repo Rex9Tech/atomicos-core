@@ -27,7 +27,7 @@ class UserTest < ActiveSupport::TestCase
     user = build_user
     user.save!
 
-    # Simulate a second creation pass (e.g. a retried callback) — the guard
+    # Simulate a second creation pass (e.g. a retried callback) - the guard
     # must keep exactly one General.
     user.send(:ensure_default_category)
 

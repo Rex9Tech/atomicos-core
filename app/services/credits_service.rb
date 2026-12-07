@@ -23,12 +23,11 @@ class CreditsService
       BigDecimal(value.to_s.presence || "0").round(CreditConstants::Pricing::PRECISION)
     end
 
-    # Free allowance granted to every new account from AppSetting.free_credits_amount.
+    # Free allowance granted to every new account from credits.free_credits_amount setting.
     def initial_free_credits
-      setting = AppSetting.current
-      return BigDecimal("0") unless setting.free_credits_enabled?
+      return BigDecimal("0") unless SettingService.get(SettingConstants::Keys::CREDITS_FREE_CREDITS_ENABLED)
 
-      round_credits(setting.free_credits_amount)
+      round_credits(SettingService.get(SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT))
     end
 
     def sufficient_credits?(user)
@@ -67,7 +66,7 @@ class CreditsService
       allowance = round_credits(product&.credits)
       return round_credits(user&.credits) unless user.present? && allowance.positive?
 
-      should_rollover = rollover.nil? ? AppSetting.current.subscription_credits_rollover? : rollover
+      should_rollover = rollover.nil? ? SettingService.get(SettingConstants::Keys::CREDITS_SUBSCRIPTION_CREDITS_ROLLOVER) : rollover
       balance = nil
 
       ActiveRecord::Base.transaction do
@@ -234,7 +233,7 @@ class CreditsService
     end
 
     def credits_per_usd
-      configured = AppSetting.current.credits_per_usd.to_d
+      configured = BigDecimal(SettingService.get(SettingConstants::Keys::CREDITS_CREDITS_PER_USD).to_s)
       configured.positive? ? configured : CreditConstants::Pricing::CREDITS_PER_USD
     end
 

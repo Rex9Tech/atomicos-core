@@ -427,7 +427,7 @@ class V1::AiController < V1::ApplicationController
 
   # Resolve the input text for AI command endpoints:
   # 1. Whole Neuron (category) context when `category_id` is passed OR the
-  #    active `room_id` belongs to a Neuron — includes all kept atoms inside
+  #    active `room_id` belongs to a Neuron - includes all kept atoms inside
   #    that Neuron plus any explicit conversation `text`.
   # 2. Single Atom context when `atom_id` is passed (+ optional `text`).
   # 3. Plain `params[:text]` fallback.
@@ -518,8 +518,8 @@ class V1::AiController < V1::ApplicationController
   end
 
   def run_metered_ai_chat(feature:, messages:, temperature:, max_tokens:, flow:)
-    provider = AiConstants::Provider::DEFAULT
-    model = AiConstants::Provider::CONFIG.dig(provider, :model).to_s
+    provider = AiConstants::Provider.default_provider
+    model = AiConstants::Provider.config_for(provider)&.dig(:model).to_s
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     result = Ai::Providers::Client.chat(
       provider: provider,

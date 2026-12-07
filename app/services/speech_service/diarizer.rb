@@ -13,7 +13,7 @@
 #     Blazing Fox,2.4,4.8,"..."
 #   ```
 #
-# Windows are small (<= 90s) so a pass costs ~2-6s — the labels catch up a few
+# Windows are small (<= 90s) so a pass costs ~2-6s - the labels catch up a few
 # seconds behind the live captions. Burmese and other languages are supported
 # because the model transcribes and diarizes in one pass.
 require "net/http"
@@ -64,7 +64,7 @@ module SpeechService
 
     # Post-finish diarization of a whole recording. The audio is normalized to
     # PCM16@16k, walked in chunks, and every chunk is diarized with the voices
-    # seen so far as reference samples — the same mechanism the live channel
+    # seen so far as reference samples - the same mechanism the live channel
     # uses, so a two-voice meeting keeps consistent names (e.g. Blazing Fox / Burning Tiger) end to end.
     def self.diarize_full_audio(bytes:, language: nil)
       new.diarize_full_audio(bytes: bytes, language: language)
@@ -117,7 +117,7 @@ module SpeechService
         result = self.class.diarize(pcm: chunk, language: language, samples: samples)
         if result.blank?
           # First chunk failing is a real failure; a later one keeps what we
-          # have — a partially labelled transcript beats none.
+          # have - a partially labelled transcript beats none.
           return segments.presence if offset.positive?
 
           return nil
@@ -159,7 +159,7 @@ module SpeechService
         list = samples.each_with_index.map { |sample, index| "#{index + 1}: #{sample[:label]}" }.join(", ")
         prompt << "\n\n" << <<~CONTEXT
           The clip begins with #{samples.length} reference samples of voices already heard in this
-          meeting, in this order — #{list}. DO NOT transcribe the reference samples.
+          meeting, in this order - #{list}. DO NOT transcribe the reference samples.
           In the rest of the clip, label each turn with the exact speaker name from the reference samples
           whose voice matches; only pick a new Adjective + Animal name (or real heard name) not in
           the reference list for a voice that matches none of the samples.
@@ -180,7 +180,7 @@ module SpeechService
       end
     end
 
-    # Whatever the client uploaded (WAV, m4a, ...) becomes raw PCM16@16k —
+    # Whatever the client uploaded (WAV, m4a, ...) becomes raw PCM16@16k -
     # ffmpeg when it can, a WAV header strip when it cannot.
     def normalize_to_pcm16(bytes)
       raw = bytes.to_s.b

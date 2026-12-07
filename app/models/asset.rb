@@ -36,6 +36,7 @@ class Asset < ApplicationRecord
   validate :child_asset_type_immutable, on: :update
   validate :parent_asset_validations
 
+  before_validation :set_default_title
   before_validation :set_extension_and_format
   after_destroy_commit :delete_from_storage, if: :uploaded_file?
 
@@ -82,7 +83,7 @@ class Asset < ApplicationRecord
   end
 
   def display_name
-    name
+    title.presence || name
   end
 
   def storage_url(options = {})
@@ -177,7 +178,7 @@ class Asset < ApplicationRecord
   end
 
   def compression_count
-    return MediaConstants::MAX_COMPRESSION_PASSES if optimal?
+    return MediaConstants.max_compression_passes if optimal?
 
     CacheService.read(compression_cache_key).to_i
   end
@@ -193,7 +194,7 @@ class Asset < ApplicationRecord
   end
 
   def max_compressed?
-    optimal? || compression_count >= MediaConstants::MAX_COMPRESSION_PASSES
+    optimal? || compression_count >= MediaConstants.max_compression_passes
   end
 
   def mark_processing!
@@ -286,5 +287,9 @@ class Asset < ApplicationRecord
 
   def image_type?
     AssetConstants::AssetType::IMAGE_TYPES.include?(type)
+  end
+
+  def set_default_title
+    self.title = name if title.blank? && name.present?
   end
 end

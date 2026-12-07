@@ -2,19 +2,19 @@
 
 # app/controllers/v1/settings_controller.rb
 #
-# Public app settings (/v1/settings/public) plus authenticated per-user
+# Public runtime settings (/v1/settings/public) plus authenticated per-user
 # reminder preferences (/v1/settings/preferences).
 class V1::SettingsController < V1::ApplicationController
-  skip_before_action :authenticate_user!, only: %i[public_settings]
-  skip_before_action :enforce_active_platform_session!, only: %i[public_settings]
+  skip_before_action :authenticate_user!, only: %i[read_public]
+  skip_before_action :enforce_active_platform_session!, only: %i[read_public]
   skip_before_action :authorize_action!
 
   # GET /v1/settings/public
-  def public_settings
+  def read_public
     render_json_response(
       status_code: 200,
-      message: "Settings fetched",
-      data: AppSetting.current.public_payload
+      message: MessageService::Setting.t(MessageService::Setting::FETCHED),
+      data: SettingService.public_map
     )
   end
 
@@ -52,7 +52,7 @@ class V1::SettingsController < V1::ApplicationController
       render_json_response(
         status_code: 422,
         message: "Failed to update preferences",
-        error: current_user.errors.full_messages.join(", ")
+        error: current_user.errors.full_messages.to_sentence
       )
     end
   end

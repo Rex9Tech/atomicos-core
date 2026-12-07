@@ -91,12 +91,11 @@ class Client::VersionService
     end
 
     def store_url_for(platform)
-      setting = AppSetting.current
       case platform
       when AuthConstants::Platform::IOS
-        setting.ios_store_url.to_s.strip.presence || AppConfig::IOS_STORE_URL.presence
+        SettingService.get(SettingConstants::Keys::STORE_IOS_URL).to_s.strip.presence
       when AuthConstants::Platform::ANDROID
-        setting.android_store_url.to_s.strip.presence || AppConfig::ANDROID_STORE_URL.presence
+        SettingService.get(SettingConstants::Keys::STORE_ANDROID_URL).to_s.strip.presence
       end
     end
 

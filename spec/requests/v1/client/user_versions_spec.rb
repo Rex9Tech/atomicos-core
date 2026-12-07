@@ -8,7 +8,7 @@ RSpec.describe "V1 User Versions API", type: :request do
   before do
     allow(CacheService).to receive(:read).and_return(token)
     allow(CacheService).to receive(:write)
-    grant_permissions(user, "user_versions", :create)
+    grant_permissions(user, IamConstants::Resource::CLIENT_USER_VERSIONS, :create)
   end
 
   describe "POST /v1/client/versions/user-version" do
@@ -23,7 +23,7 @@ RSpec.describe "V1 User Versions API", type: :request do
       version = create(:version, :published, number: "1.4.0")
 
       post "/v1/client/versions/user-version",
-           params: { user_version: { version: "1.4.0", version_code: 42 } },
+           params: { user_version: { version: "1.4.0", build_number: 42 } },
            headers: headers,
            as: :json
 
@@ -49,7 +49,7 @@ RSpec.describe "V1 User Versions API", type: :request do
       )
 
       post "/v1/client/versions/user-version",
-           params: { user_version: { version: "1.5.0", version_code: 50 } },
+           params: { user_version: { version: "1.5.0", build_number: 50 } },
            headers: headers,
            as: :json
 

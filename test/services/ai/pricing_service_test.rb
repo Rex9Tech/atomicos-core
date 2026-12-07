@@ -47,7 +47,7 @@ class Ai::PricingServiceTest < ActiveSupport::TestCase
 
   private
 
-  # Minitest 6 no longer ships minitest/mock — stub the class method directly.
+  # Minitest 6 no longer ships minitest/mock - stub the class method directly.
   def with_pricing(table)
     original = Ai::PricingService.method(:price_table)
     Ai::PricingService.define_singleton_method(:price_table) { table }

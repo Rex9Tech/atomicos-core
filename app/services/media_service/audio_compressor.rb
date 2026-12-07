@@ -10,7 +10,7 @@ module MediaService
     # @param input_path [String] path to the source audio file
     # @param output_path [String] optional path for the compressed output
     # @return [String] path to the compressed file
-    # @raise [MediaService::CompressionError] if FFmpeg fails
+    # @raise [MediaService::Error] if FFmpeg fails
     def self.compress(input_path, output_path: nil)
       new(input_path, output_path: output_path).compress
     end
@@ -30,13 +30,13 @@ module MediaService
     private
 
     def validate_input!
-      raise CompressionError, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
-      raise CompressionError, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
+      raise Error, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
+      raise Error, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
     end
 
     def validate_output!
-      raise CompressionError, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
-      raise CompressionError, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
+      raise Error, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
+      raise Error, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
     end
 
     def run_ffmpeg!
@@ -47,7 +47,7 @@ module MediaService
 
       unless status.success?
         Rails.logger.error("#{LOG_PREFIX} FFmpeg failed (exit #{status.exitstatus}): #{stderr.last(500)}")
-        raise CompressionError, "FFmpeg exited with status #{status.exitstatus}: #{stderr.last(200)}"
+        raise Error, "FFmpeg exited with status #{status.exitstatus}: #{stderr.last(200)}"
       end
 
       Rails.logger.info("#{LOG_PREFIX} Compression complete: #{File.size(@input_path)} -> #{File.size(@output_path)} bytes")
@@ -59,7 +59,7 @@ module MediaService
         "-i", @input_path,
         "-vn",
         "-acodec", audio_codec,
-        "-b:a", MediaConstants::AUDIO_BITRATE,
+        "-b:a", MediaConstants.audio_bitrate,
         "-ar", "44100",
         "-ac", "2"
       ]
@@ -68,7 +68,7 @@ module MediaService
     end
 
     def audio_codec
-      input_ext == MediaConstants::AUDIO_EXT_MP3 ? "libmp3lame" : MediaConstants::AUDIO_CODEC
+      input_ext == MediaConstants::AUDIO_EXT_MP3 ? "libmp3lame" : MediaConstants.audio_codec
     end
 
     def input_ext

@@ -23,7 +23,7 @@ module Ai
         return [] if transcript_text.blank?
 
         result = Ai::Providers::Client.chat(
-          provider: AiConstants::Provider::DEFAULT,
+          provider: AiConstants::Provider.default_provider,
           messages: [
             { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::SPEAKER_SUGGESTIONS.strip },
             { role: AiConstants::ChatRole::USER, content: "Title: #{atom.title}\n\nTranscript:\n#{transcript_text}" }

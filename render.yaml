@@ -1,4 +1,4 @@
-# Render Blueprint — atomicos-core (Rails 8.1 API)
+# Render Blueprint - atomicos-core (Rails 8.1 API)
 # Free-tier friendly: single web service (Puma) runs Solid Queue IN-PROCESS (SOLID_QUEUE_IN_PUMA=1),
 # because Render's free plan does NOT allow background workers.
 # Demo/test config.
@@ -35,7 +35,7 @@ services:
         value: https://atomicos-web.onrender.com
       - key: RAILS_LOG_LEVEL
         value: info
-      # Providers — leave blank for demo (app boots without them)
+      # Providers - leave blank for demo (app boots without them)
       - key: STRIPE_SECRET_KEY
         value: ""
       - key: STRIPE_PUBLISHABLE_KEY

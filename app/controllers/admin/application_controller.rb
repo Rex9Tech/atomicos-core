@@ -16,7 +16,7 @@ module Admin
     helper_method :application_title
 
     # Kept for backwards compatibility with admin views/code that reference
-    # `current_user` — in the admin console it maps to the admin user.
+    # `current_user` - in the admin console it maps to the admin user.
     def current_user
       current_admin_user
     end
@@ -69,7 +69,7 @@ module Admin
       current_admin_user.present?
     end
 
-    # All core tables use UUID PKs — default every console to newest first.
+    # All core tables use UUID PKs - default every console to newest first.
     def default_sorting_attribute
       :created_at
     end

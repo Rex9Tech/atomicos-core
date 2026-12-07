@@ -6,7 +6,6 @@ module Chat
     STATUSES = {
       queued: AiConstants::ChatStatus::QUEUED,
       processing: AiConstants::ChatStatus::PROCESSING,
-      retrying: AiConstants::ChatStatus::RETRYING,
       completed: AiConstants::ChatStatus::COMPLETED,
       failed: AiConstants::ChatStatus::FAILED
     }.freeze
@@ -69,7 +68,7 @@ module Chat
     # Creates the user's question with all of its AI attributes persisted.
     #
     # TRAP: the raw `metadata` pointers and the ai_* store-accessor writes
-    # must NOT share one assign_attributes call — a raw `metadata:` in the
+    # must NOT share one assign_attributes call - a raw `metadata:` in the
     # same hash silently clobbers every accessor write (the context and
     # system prompt were lost this way for weeks). Pointers first, then the
     # accessors merge on top.

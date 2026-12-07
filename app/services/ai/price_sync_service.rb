@@ -21,7 +21,7 @@ module Ai
       private
 
       def fetch_pricing_payload
-        uri = URI(AiConstants::Pricing::PRICING_REGISTRY_URL)
+        uri = URI(AiConstants::Pricing.registry_url)
         http = Net::HTTP.new(uri.host, uri.port)
         http.use_ssl = true
         http.open_timeout = AiConstants::Pricing::SYNC_OPEN_TIMEOUT

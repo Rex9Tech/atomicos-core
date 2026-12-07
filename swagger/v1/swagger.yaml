@@ -57,6 +57,8 @@ tags:
     description:
       Admin AI profile configuration, dynamic model routing, and execution
       run telemetry.
+  - name: Admin / Settings
+    description: Runtime application configuration registry and overrides.
   - name: IAM Permissions
     description: Super-admin permission management.
   - name: IAM Roles
@@ -96,7 +98,7 @@ tags:
   - name: Admin / Credits
     description: Admin credit ledger, usage summary, and reward settings.
   - name: Settings
-    description: Public application settings.
+    description: Publicly readable client runtime settings and user notification preferences.
   - name: Speech
     description: Text-to-speech synthesis and speech-to-text transcription.
   - name: Client Logs
@@ -396,7 +398,7 @@ components:
               type: string
               example: 1.2.0
               description: Client marketing semver x.y.z
-            version_code:
+            build_number:
               type: integer
               minimum: 1
               nullable: true
@@ -893,9 +895,7 @@ components:
               nullable: true
               example: "/home"
             metadata:
-              type: object
-              nullable: true
-              additionalProperties: true
+              "$ref": "#/components/schemas/feedback_metadata"
           required:
             - content
       required:
@@ -1219,6 +1219,9 @@ components:
           nullable: true
           pattern: "^(?:/(?:home|profile|payment|ai)|https://.+)$"
           description: Optional shared in-app route or absolute HTTPS external destination.
+        cta_text:
+          type: string
+          nullable: true
         clients:
           type: array
           minItems: 1
@@ -1234,15 +1237,14 @@ components:
             web or mobile.
         admin:
           type: boolean
+        metadata:
+          "$ref": "#/components/schemas/notification_metadata"
         in_app_title:
           type: string
           nullable: true
         in_app_body:
           type: string
           nullable: true
-        in_app_data:
-          type: object
-          additionalProperties: true
         push_title:
           type: string
           nullable: true
@@ -1647,7 +1649,6 @@ components:
           enum:
             - queued
             - processing
-            - retrying
             - completed
             - failed
         job_id:
@@ -1784,7 +1785,6 @@ components:
           enum:
             - queued
             - processing
-            - retrying
             - completed
             - failed
           description: Processing state; set on queued user messages.
@@ -1823,7 +1823,6 @@ components:
           enum:
             - queued
             - processing
-            - retrying
             - completed
             - failed
           nullable: true
@@ -1831,7 +1830,42 @@ components:
         tts_error:
           type: string
           nullable: true
-          description: Last TTS failure message when tts_status is failed or retrying.
+          description: Last TTS failure message when tts_status is failed or processing.
+      required: []
+    notification_metadata:
+      type: object
+      properties:
+        source:
+          type: string
+          nullable: true
+        product_name:
+          type: string
+          nullable: true
+        active_until:
+          type: string
+          nullable: true
+        amount:
+          type: string
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+      required: []
+    feedback_metadata:
+      type: object
+      properties:
+        app_version:
+          type: string
+          nullable: true
+        locale:
+          type: string
+          nullable: true
+        user_agent:
+          type: string
+          nullable: true
+        viewport:
+          type: string
+          nullable: true
       required: []
     response_status:
       type: object
@@ -3426,31 +3460,75 @@ components:
           type: string
           nullable: true
       required: []
-    admin_settings_request:
+    admin_setting_update_request:
       type: object
       properties:
-        free_credits_enabled:
+        setting:
+          type: object
+          properties:
+            value:
+              type: string
+              description: New setting value encoded as string (booleans accept true/false).
+          required:
+            - value
+      required:
+        - setting
+    setting:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+          example: ai.default_provider
+        category:
+          type: string
+          enum:
+            - general
+            - auth
+            - email
+            - notification
+            - payment
+            - credits
+            - ai
+            - speech
+            - media
+        label:
+          type: string
+          example: Default AI Provider
+        description:
+          type: string
+        value_type:
+          type: string
+          enum:
+            - string
+            - integer
+            - decimal
+            - boolean
+            - url
+        value:
+          type: string
+        default_value:
+          type: string
+        allowed_values:
+          type: array
+          items:
+            type: string
+        is_public:
           type: boolean
-        free_credits_amount:
-          type: number
-          minimum: 0
-        feedback_reward_enabled:
-          type: boolean
-        feedback_reward_credits:
-          type: number
-          minimum: 0
-        credits_per_usd:
-          type: number
-          minimum: 0.0001
-        subscription_credits_rollover:
-          type: boolean
-        myanmyanpay_enabled:
-          type: boolean
-        ios_store_url:
+        typed_value:
           type: string
           nullable: true
-        android_store_url:
+        customized:
+          type: boolean
+        created_at:
           type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
           nullable: true
       required: []
     media_upload_request:
@@ -4307,7 +4385,7 @@ paths:
       description:
         Authenticated upsert of Client::UserVersion for the current user
         and X-Platform. Requires create_user_versions. version is required marketing
-        semver; version_code is optional.
+        semver; build_number is optional.
       security:
         - bearerAuth: []
       requestBody:
@@ -18924,7 +19002,7 @@ paths:
     get:
       tags:
         - Admin / Settings
-      summary: Get global application settings
+      summary: List and filter runtime settings
       parameters:
         - name: X-Locale
           in: header
@@ -18949,6 +19027,56 @@ paths:
               - ios
               - mobile
             default: web
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - general
+              - auth
+              - email
+              - notification
+              - payment
+              - credits
+              - ai
+              - speech
+              - media
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - key
+              - category
+              - label
+              - value_type
+              - updated_at
+              - created_at
+        - name: sort_order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
       responses:
         "200":
           description: Successful response
@@ -18970,10 +19098,11 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    put:
+  "/v1/admin/settings/{id}":
+    get:
       tags:
         - Admin / Settings
-      summary: Update global application settings
+      summary: Get a runtime setting
       parameters:
         - name: X-Locale
           in: header
@@ -18998,6 +19127,12 @@ paths:
               - ios
               - mobile
             default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Successful response
@@ -19013,6 +19148,73 @@ paths:
                 "$ref": "#/components/schemas/error_response"
         "403":
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+    put:
+      tags:
+        - Admin / Settings
+      summary: Update a runtime setting value
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
@@ -19030,7 +19232,69 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/admin_settings_request"
+              "$ref": "#/components/schemas/admin_setting_update_request"
+  "/v1/admin/settings/{id}/reset":
+    post:
+      tags:
+        - Admin / Settings
+      summary: Reset a runtime setting back to its default value
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
   "/v1/payment/mmpay/session/{order_id}":
     get:
       tags:

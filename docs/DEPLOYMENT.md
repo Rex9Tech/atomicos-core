@@ -8,7 +8,7 @@
 | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Target Platform**         | Contabo Cloud VPS (Ubuntu 22.04 / 24.04 LTS)                                                                                                                   |
 | **Deployment Orchestrator** | Coolify (Self-hosted PaaS)                                                                                                                                     |
-| **Project Scope**           | `rexone` (isolated namespaces for UAT and Production)                                                                                                          |
+| **Project Scope**           | `atomicos` (isolated namespaces for UAT and Production)                                                                                                        |
 | **Core Architecture**       | Modular Architecture (Standalone PostgreSQL per Environment + Single Dedicated Project Garage S3 with Folder Partitioning + Core App Stack + Static Nginx Web) |
 
 ---
@@ -22,33 +22,33 @@ In production on Coolify, running **standalone persistent services** decoupled f
 ```mermaid
 flowchart TD
     subgraph Internet ["🌐 Public Internet (Let's Encrypt SSL / 443)"]
-        DemoDomain["rexone.rex9.me (Demo Web) / api.rexone.rex9.me (Demo API)"]
-        ProdDomain["rexone.me (Prod Web) / api.rexone.me (Prod API)"]
-        UatDomain["uat.rexone.me (UAT Web) / uat.api.rexone.me (UAT API)"]
-        DevDomain["dev.rexone.me (Dev Web) / dev.api.rexone.me (Dev API)"]
-        S3Domain["s3.rexone.me (Shared Garage S3)"]
+        DemoDomain["atomicos.rex9.me (Demo Web) / api.atomicos.rex9.me (Demo API)"]
+        ProdDomain["atomicos.io (Prod Web) / api.atomicos.io (Prod API)"]
+        UatDomain["uat.atomicos.io (UAT Web) / uat.api.atomicos.io (UAT API)"]
+        DevDomain["dev.atomicos.io (Dev Web) / dev.api.atomicos.io (Dev API)"]
+        S3Domain["s3.atomicos.io (Shared Garage S3)"]
     end
 
     subgraph CoolifyTraefik ["🔀 Coolify Traefik Reverse Proxy (Ports 80/443)"]
         Traefik["Traefik SSL Termination"]
     end
 
-    subgraph ProdNet ["🔒 Production Network: prod-rexone-net"]
-        WebProd["prod-rexone-web\n(Nginx Alpine :80)\nSPA try_files + gzip"]
-        ApiProd["prod-rexone-api\n(Rails 8 Puma :3000)\nAPI & Action Cable"]
-        WakaProd["prod-rexone-waka\n(Solid Queue Worker)\nDefault / Mailer / Webhook"]
-        MediaProd["prod-rexone-media\n(Solid Queue Worker)\nFFmpeg Transcoding"]
-        DbProd[("prod-rexone-db\n(PostgreSQL 18 :5432)\nDatabase: rexone_production")]
+    subgraph ProdNet ["🔒 Production Network: prod-atomicos-net"]
+        WebProd["prod-atomicos-web\n(Nginx Alpine :80)\nSPA try_files + gzip"]
+        ApiProd["prod-atomicos-api\n(Rails 8 Puma :3000)\nAPI & Action Cable"]
+        WakaProd["prod-atomicos-waka\n(Solid Queue Worker)\nDefault / Mailer / Webhook"]
+        MediaProd["prod-atomicos-media\n(Solid Queue Worker)\nFFmpeg Transcoding"]
+        DbProd[("prod-atomicos-db\n(PostgreSQL 18 :5432)\nDatabase: atomicos_production")]
     end
 
-    subgraph UatNet ["🔒 UAT Network: uat-rexone-net"]
-        WebUat["uat-rexone-web\n(Nginx Alpine :80)"]
-        ApiUat["uat-rexone-api\n(Rails 8 Puma :3000)"]
-        DbUat[("uat-rexone-db\n(PostgreSQL 18 :5432)\nDatabase: rexone_uat")]
+    subgraph UatNet ["🔒 UAT Network: uat-atomicos-net"]
+        WebUat["uat-atomicos-web\n(Nginx Alpine :80)"]
+        ApiUat["uat-atomicos-api\n(Rails 8 Puma :3000)"]
+        DbUat[("uat-atomicos-db\n(PostgreSQL 18 :5432)\nDatabase: atomicos_uat")]
     end
 
     subgraph ProjectStorage ["📦 Dedicated Project Object Storage"]
-        Garage[("rexone-garage\n(Garage S3 :3100)\nBuckets: rexone\nFolders: prod/ & uat/")]
+        Garage[("atomicos-garage\n(Garage S3 :3100)\nBuckets: atomicos\nFolders: prod/ & uat/")]
     end
 
     WebDomain --> Traefik
@@ -85,20 +85,20 @@ flowchart TD
 
 ### 2.1 Database vs. Storage Strategy
 
-#### Database (PostgreSQL): **2 Separate Databases are Mandatory (`prod-rexone-db` & `uat-rexone-db`).**
+#### Database (PostgreSQL): **2 Separate Databases are Mandatory (`prod-atomicos-db` & `uat-atomicos-db`).**
 
 1. **Accidental Corruption Risk:** UAT is used for staging tests, seed data, and destructive testing (e.g. testing account purging, Stripe webhooks, user role elevation). Sharing a database with Production introduces catastrophic risk of human or automated errors wiping production rows.
 2. **Schema Migrations:** New feature branches on UAT run `rails db:migrate` before code is merged into `main`. If UAT and Prod shared a database, unreleased migrations would alter production tables prematurely.
 3. **Coolify Implementation:** Deploy two separate PostgreSQL services in Coolify:
-   - `prod-rexone-db` (Database: `rexone_production`, Volume: `prod-rexone-postgres-data`)
-   - `uat-rexone-db` (Database: `rexone_uat`, Volume: `uat-rexone-postgres-data`)
+   - `prod-atomicos-db` (Database: `atomicos_production`, Volume: `prod-atomicos-postgres-data`)
+   - `uat-atomicos-db` (Database: `atomicos_uat`, Volume: `uat-atomicos-postgres-data`)
 
-#### Object Storage (Garage): **1 Dedicated Garage Container Per Project (`rexone-garage`).**
+#### Object Storage (Garage): **1 Dedicated Garage Container Per Project (`atomicos-garage`).**
 
 - Instead of running 2 separate storage daemons, run **one dedicated Garage container per project**:
-  - Container: `rexone-garage`
-  - Volumes: `rexone-garage-meta` and `rexone-garage-data`
-  - Network: Connected to both `prod-rexone-net` and `uat-rexone-net`
+  - Container: `atomicos-garage`
+  - Volumes: `atomicos-garage-meta` and `atomicos-garage-data`
+  - Network: Connected to both `prod-atomicos-net` and `uat-atomicos-net`
 - **Environment Isolation via Folder Partitioning (`S3_FOLDER_PREFIX`):**
   - **Production:** `S3_FOLDER_PREFIX=prod` → user uploads are saved under `prod/user/...`
   - **UAT:** `S3_FOLDER_PREFIX=uat` → user uploads are saved under `uat/user/...`
@@ -108,22 +108,22 @@ flowchart TD
 
 ### 2.2 Environment-First Naming Standard (`<env>-<project>-<component>`)
 
-To safely run multiple projects (e.g. `rexone`, `client-b`, `internal-tools`) on the same Contabo server without name collisions:
+To safely run multiple projects (e.g. `atomicos`, `client-b`, `internal-tools`) on the same Contabo server without name collisions:
 
-| Component                   | Production Identifier             | UAT Identifier                  | Dedicated Project Storage                    |
-| :-------------------------- | :-------------------------------- | :------------------------------ | :------------------------------------------- |
-| **Coolify Project Tag**     | `prod-rexone`                     | `uat-rexone`                    | `rexone-storage`                             |
-| **Docker Network**          | `prod-rexone-net`                 | `uat-rexone-net`                | Joined to both networks                      |
-| **Database Container**      | `prod-rexone-db`                  | `uat-rexone-db`                 | —                                            |
-| **Database Name**           | `rexone_production`               | `rexone_uat`                    | —                                            |
-| **Database Volume**         | `prod-rexone-postgres-data`       | `uat-rexone-postgres-data`      | —                                            |
-| **Garage Container**        | —                                 | —                               | `rexone-garage`                              |
-| **Garage Volumes**          | —                                 | —                               | `rexone-garage-meta`<br>`rexone-garage-data` |
-| **Garage Folder Partition** | `prod/` (`S3_FOLDER_PREFIX=prod`) | `uat/` (`S3_FOLDER_PREFIX=uat`) | —                                            |
-| **API Container**           | `prod-rexone-api`                 | `uat-rexone-api`                | —                                            |
-| **Solid Queue Worker**      | `prod-rexone-waka`                | `uat-rexone-waka`               | —                                            |
-| **Media Worker**            | `prod-rexone-media`               | `uat-rexone-media`              | —                                            |
-| **Web Container**           | `prod-rexone-web`                 | `uat-rexone-web`                | —                                            |
+| Component                   | Production Identifier             | UAT Identifier                  | Dedicated Project Storage                      |
+| :-------------------------- | :-------------------------------- | :------------------------------ | :--------------------------------------------- |
+| **Coolify Project Tag**     | `prod-atomicos`                   | `uat-atomicos`                  | `atomicos-storage`                             |
+| **Docker Network**          | `prod-atomicos-net`               | `uat-atomicos-net`              | Joined to both networks                        |
+| **Database Container**      | `prod-atomicos-db`                | `uat-atomicos-db`               | -                                              |
+| **Database Name**           | `atomicos_production`             | `atomicos_uat`                  | -                                              |
+| **Database Volume**         | `prod-atomicos-postgres-data`     | `uat-atomicos-postgres-data`    | -                                              |
+| **Garage Container**        | -                                 | -                               | `atomicos-garage`                              |
+| **Garage Volumes**          | -                                 | -                               | `atomicos-garage-meta`<br>`atomicos-garage-data`|
+| **Garage Folder Partition** | `prod/` (`S3_FOLDER_PREFIX=prod`) | `uat/` (`S3_FOLDER_PREFIX=uat`) | -                                              |
+| **API Service**             | `prod-atomicos` (`api`)           | `uat-atomicos` (`api`)          | -                                              |
+| **Solid Queue Worker**      | `prod-atomicos` (`waka`)          | `uat-atomicos` (`waka`)         | -                                              |
+| **Media Worker**            | `prod-atomicos` (`media`)         | `uat-atomicos` (`media`)        | -                                              |
+| **Web Service**             | `prod-atomicos` (`web`)           | `uat-atomicos` (`web`)          | -                                              |
 
 ---
 
@@ -131,9 +131,9 @@ To safely run multiple projects (e.g. `rexone`, `client-b`, `internal-tools`) on
 
 Execute these on your Contabo Ubuntu VPS prior to deployment:
 
-### 3.1 Configure Swapfile (Critical for Memory Spikes)
+### 3.1 Configure Swapfile & Sysctl Tuning (Critical for Memory Spikes)
 
-Contabo VPS instances can suffer from sudden OOM kills if `ffmpeg` transcoding or Puma memory spikes concurrently. A 4GB swapfile is mandatory:
+Contabo VPS instances can suffer from sudden OOM kills if `ffmpeg` transcoding or Puma memory spikes concurrently. A 4GB swapfile with tuned swappiness is mandatory:
 
 ```bash
 sudo fallocate -l 4G /swapfile
@@ -141,11 +141,49 @@ sudo chmod 600 /swapfile
 sudo mkswap /swapfile
 sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+cat <<'EOF' | sudo tee /etc/sysctl.d/99-server-tuning.conf
+vm.swappiness=10
+vm.vfs_cache_pressure=50
+net.ipv4.tcp_syncookies=1
+net.ipv4.conf.all.rp_filter=1
+EOF
+sudo sysctl --system
 ```
 
-### 3.2 UFW Firewall Hardening
+### 3.2 Termius SSH Hardening, Fail2ban & Coolify Private Bootstrap
 
-Only expose SSH and web ports. Never expose internal ports (`5432`, `3000`, `3100`, `3101`) to `0.0.0.0`:
+1. Generate an **Ed25519** key in **Termius Keychain**, export the public key to the VPS host, and verify passwordless key login before disabling password auth.
+2. Keep `PermitRootLogin prohibit-password` (never set `no`, because Coolify manages `localhost` via `/root/.ssh/authorized_keys`):
+
+```bash
+sudo apt update && sudo apt install -y ufw fail2ban unattended-upgrades curl ca-certificates jq
+sudo dpkg-reconfigure -f noninteractive unattended-upgrades
+
+cat <<'EOF' | sudo tee /etc/ssh/sshd_config.d/99-hardening.conf
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+ChallengeResponseAuthentication no
+X11Forwarding no
+MaxAuthTries 3
+LoginGraceTime 30
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+
+cat <<'EOF' | sudo tee /etc/fail2ban/jail.local
+[sshd]
+enabled = true
+port = 22
+maxretry = 4
+findtime = 10m
+bantime = 2h
+EOF
+sudo systemctl enable --now fail2ban
+```
+
+3. **UFW Firewall Hardening** - Allow only `22`, `80`, and `443`. Never open `8000`, `5432`, `3000`, `3100`, or `3101` (because Docker manipulates `iptables` directly, production Compose also omits host `ports:` and uses `expose:`):
 
 ```bash
 sudo ufw default deny incoming
@@ -153,16 +191,18 @@ sudo ufw default allow outgoing
 sudo ufw allow 22/tcp
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
-sudo ufw enable
+sudo ufw --force enable
 ```
+
+4. **Install & Lock Down Coolify Privately** - After running `curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash`, use a **Termius Local Port Forward** (`127.0.0.1:8000` → `127.0.0.1:8000`) to open `http://127.0.0.1:8000`, create the admin user, set Instance Domain to `https://coolify.atomicos.io` (DNS Only during initial TLS issuance, then optionally Proxied behind Cloudflare Access Zero Trust), disable public registration, and enable 2FA.
 
 ### 3.3 Create Docker Networks
 
 Create the project-scoped Docker networks so standalone services and application containers can resolve each other by container name:
 
 ```bash
-docker network create prod-rexone-net || true
-docker network create uat-rexone-net || true
+docker network create prod-atomicos-net || true
+docker network create uat-atomicos-net || true
 ```
 
 ### 3.4 Configure Docker Daemon for "Zero to Infinity" Disk Protection (One-Time Setup)
@@ -216,14 +256,14 @@ In the Coolify UI dashboard:
 
 1. In Coolify Dashboard, click **New Resource** → **Databases** → **PostgreSQL**.
 2. Set configuration for **Production**:
-   - **Name:** `prod-rexone-db`
-   - **Database Name:** `rexone_production`
+   - **Name:** `prod-atomicos-db`
+   - **Database Name:** `atomicos_production`
    - **User:** `postgres`
    - **Password:** Generate a strong password.
-   - **Network:** Select `prod-rexone-net`.
+   - **Network:** Select `prod-atomicos-net`.
 3. In **Backups** tab:
    - Enable scheduled automated daily backups (e.g. at 03:00 UTC) to external S3 / Cloudflare R2 / local storage.
-4. Repeat for **UAT** with name `uat-rexone-db`, database `rexone_uat`, and network `uat-rexone-net`.
+4. Repeat for **UAT** with name `uat-atomicos-db`, database `atomicos_uat`, and network `uat-atomicos-net`.
 
 ---
 
@@ -242,13 +282,13 @@ In the Coolify UI dashboard:
 services:
   garage:
     image: dxflrs/garage:v1.0.1
-    container_name: rexone-garage
+    container_name: atomicos-garage
     restart: unless-stopped
     volumes:
-      - rexone-garage-meta:/var/lib/garage/meta
-      - rexone-garage-data:/var/lib/garage/data
+      - atomicos-garage-meta:/var/lib/garage/meta
+      - atomicos-garage-data:/var/lib/garage/data
       - type: bind
-        source: /data/rexone/garage.toml
+        source: /data/atomicos/garage.toml
         target: /etc/garage.toml
         content: |
           metadata_dir = "/var/lib/garage/meta"
@@ -269,30 +309,30 @@ services:
           admin_token = "<PASTE_GENERATED_S3_ADMIN_TOKEN_HERE>"
           metrics_token = "<PASTE_GENERATED_S3_ADMIN_TOKEN_HERE>"
     networks:
-      - prod-rexone-net
-      - uat-rexone-net
+      - prod-atomicos-net
+      - uat-atomicos-net
     labels:
       - traefik.enable=true
-      - traefik.http.services.rexone-garage.loadbalancer.server.port=3100
-      - traefik.http.routers.rexone-garage.rule=Host(`s3.rexone.me`)
-      - traefik.http.routers.rexone-garage.entrypoints=https
-      - traefik.http.routers.rexone-garage.tls=true
-      - traefik.http.routers.rexone-garage.tls.certresolver=letsencrypt
+      - traefik.http.services.atomicos-garage.loadbalancer.server.port=3100
+      - traefik.http.routers.atomicos-garage.rule=Host(`s3.atomicos.io`)
+      - traefik.http.routers.atomicos-garage.entrypoints=https
+      - traefik.http.routers.atomicos-garage.tls=true
+      - traefik.http.routers.atomicos-garage.tls.certresolver=letsencrypt
 
 networks:
-  prod-rexone-net:
+  prod-atomicos-net:
     external: true
-  uat-rexone-net:
+  uat-atomicos-net:
     external: true
 
 volumes:
-  rexone-garage-meta:
-    name: rexone-garage-meta
-  rexone-garage-data:
-    name: rexone-garage-data
+  atomicos-garage-meta:
+    name: atomicos-garage-meta
+  atomicos-garage-data:
+    name: atomicos-garage-data
 ```
 
-> **Note (Admin Port 3101 Security)**: Garage's admin API (`:3101`) is intentionally **not** mapped to public ports or exposed via Traefik. It communicates exclusively across the private Docker network (`prod-rexone-net`), shielding it from public access.
+> **Note (Admin Port 3101 Security)**: Garage's admin API (`:3101`) is intentionally **not** mapped to public ports or exposed via Traefik. It communicates exclusively across the private Docker network (`prod-atomicos-net`), shielding it from public access.
 >
 > **Alternative UI Method**: Instead of embedding `content:` in YAML, you can omit the bind mount in the Compose YAML and add it via Coolify's UI: navigate to **Persistent Storage** → **Add File Mount** → set Destination to `/etc/garage.toml` and paste the TOML configuration.
 
@@ -300,64 +340,65 @@ volumes:
    Once the container is healthy, run the initialization script on the VPS:
 
 ```bash
-./scripts/prod_garage_init.sh rexone-garage rexone rexone-key
+./scripts/prod_garage_init.sh atomicos-garage atomicos atomicos-key
 ```
 
-_(This automatically assigns the cluster layout, creates bucket `rexone`, and configures the S3 credentials)._
+_(This automatically assigns the cluster layout, creates bucket `atomicos`, and configures the S3 credentials)._
 
 ---
 
-### Step 3: Deploy Core Application Stack (`rexone-core`)
+### Step 3: Deploy Core Application Stack (`atomicos-core`)
 
-1. In Coolify, add a new **Docker Compose Application** pointing to your `rexone-core` Git repository (branch `main` for prod, `dev` for uat).
+1. In Coolify, add a new **Docker Compose Application** pointing to your `atomicos-core` Git repository (branch `main` for prod, `dev` for uat).
 2. Set the compose file path: `docker-compose.yaml`.
 3. Fill in the **Environment Variables** in Coolify:
 
-| Variable                | Production Value                                                          | UAT Value                                                         |
-| :---------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------------------- |
-| `RAILS_ENV`             | `production`                                                              | `production`                                                      |
-| `RAILS_CONTAINER_NAME`  | `prod-rexone-api`                                                         | `uat-rexone-api`                                                  |
-| `WAKA_CONTAINER_NAME`   | `prod-rexone-waka`                                                        | `uat-rexone-waka`                                                 |
-| `MEDIA_CONTAINER_NAME`  | `prod-rexone-media`                                                       | `uat-rexone-media`                                                |
-| `DOCKER_NETWORK`        | `prod-rexone-net`                                                         | `uat-rexone-net`                                                  |
-| `EXTERNAL_NETWORK`      | `true`                                                                    | `true`                                                            |
-| `PG_PASSWORD`           | `<GENERATE_VIA_SECRET_GENERATOR>`                                         | `<GENERATE_VIA_SECRET_GENERATOR>`                                 |
-| `RAILS_DATABASE_URL`    | `postgres://postgres:<PG_PASSWORD>@prod-rexone-db:5432/rexone_production` | `postgres://postgres:<PG_PASSWORD>@uat-rexone-db:5432/rexone_uat` |
-| `RAILS_MASTER_KEY`      | `<VALUE_FROM_CONFIG_MASTER_KEY>`                                          | `<VALUE_FROM_CONFIG_MASTER_KEY>`                                  |
-| `RAILS_SECRET_KEY_BASE` | `<GENERATE_VIA_RAILS_SECRET>`                                             | `<GENERATE_VIA_RAILS_SECRET>`                                     |
-| `RAILS_JWT_SECRET_KEY`  | `<STRONG_RANDOM_SECRET>`                                                  | `<STRONG_RANDOM_SECRET>`                                          |
-| `PRODUCT_DOMAIN`        | `rexone.me` (or custom product domain)                                    | `rexone.me`                                                       |
-| `RAILS_CLIENT_BASE_URL` | `https://rexone.me`                                                       | `https://uat.rexone.me`                                           |
-| `RAILS_SERVER_BASE_URL` | `https://api.rexone.me`                                                   | `https://uat.api.rexone.me`                                       |
-| `STORAGE_PROVIDER`      | `garage`                                                                  | `garage`                                                          |
-| `S3_ENDPOINT`           | `http://rexone-garage:3100`                                               | `http://rexone-garage:3100`                                       |
-| `S3_PUBLIC_ENDPOINT`    | `https://s3.rexone.me`                                                    | `https://s3.rexone.me`                                            |
-| `S3_BUCKET`             | `rexone`                                                                  | `rexone`                                                          |
-| `S3_REGION`             | `garage`                                                                  | `garage`                                                          |
-| `S3_FOLDER_PREFIX`      | `prod`                                                                    | `uat`                                                             |
-| `S3_ACCESS_KEY`         | `<FROM_GARAGE_INIT>`                                                      | `<FROM_GARAGE_INIT>`                                              |
-| `S3_SECRET_KEY`         | `<FROM_GARAGE_INIT>`                                                      | `<FROM_GARAGE_INIT>`                                              |
-| `S3_ADMIN_ENDPOINT`     | `http://rexone-garage:3101`                                               | `http://rexone-garage:3101`                                       |
-| `S3_ADMIN_TOKEN`        | `<PASTE_SAME_TOKEN_AS_IN_STEP_2>`                                         | `<PASTE_SAME_TOKEN_AS_IN_STEP_2>`                                 |
+| Variable                | Production Value                                                              | UAT Value                                                           |
+| :---------------------- | :---------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| `RAILS_ENV`             | `production`                                                                  | `production`                                                        |
+| `DOCKER_NETWORK`        | `prod-atomicos-net`                                                           | `uat-atomicos-net`                                                  |
+| `EXTERNAL_NETWORK`      | `true`                                                                        | `true`                                                              |
+| `PG_PASSWORD`           | `<GENERATE_VIA_SECRET_GENERATOR>`                                             | `<GENERATE_VIA_SECRET_GENERATOR>`                                   |
+| `RAILS_DATABASE_URL`    | `postgres://postgres:<PG_PASSWORD>@prod-atomicos-db:5432/atomicos_production` | `postgres://postgres:<PG_PASSWORD>@uat-atomicos-db:5432/atomicos_uat` |
+| `RAILS_MASTER_KEY`      | `<VALUE_FROM_CONFIG_MASTER_KEY>`                                              | `<VALUE_FROM_CONFIG_MASTER_KEY>`                                    |
+| `RAILS_SECRET_KEY_BASE` | `<GENERATE_VIA_RAILS_SECRET>`                                                 | `<GENERATE_VIA_RAILS_SECRET>`                                       |
+| `RAILS_JWT_SECRET_KEY`  | `<STRONG_RANDOM_SECRET>`                                                      | `<STRONG_RANDOM_SECRET>`                                            |
+| `PRODUCT_DOMAIN`        | `atomicos.io`                                                                 | `atomicos.io`                                                       |
+| `RAILS_CLIENT_BASE_URL` | `https://atomicos.io`                                                         | `https://uat.atomicos.io`                                           |
+| `RAILS_SERVER_BASE_URL` | `https://api.atomicos.io`                                                     | `https://uat.api.atomicos.io`                                       |
+| `STORAGE_PROVIDER`      | `garage`                                                                      | `garage`                                                            |
+| `S3_ENDPOINT`           | `http://atomicos-garage:3100`                                                 | `http://atomicos-garage:3100`                                       |
+| `S3_PUBLIC_ENDPOINT`    | `https://s3.atomicos.io`                                                      | `https://s3.atomicos.io`                                            |
+| `S3_BUCKET`             | `atomicos`                                                                    | `atomicos`                                                          |
+| `S3_REGION`             | `garage`                                                                      | `garage`                                                            |
+| `S3_FOLDER_PREFIX`      | `prod`                                                                        | `uat`                                                               |
+| `S3_ACCESS_KEY`         | `<FROM_GARAGE_INIT>`                                                          | `<FROM_GARAGE_INIT>`                                                |
+| `S3_SECRET_KEY`         | `<FROM_GARAGE_INIT>`                                                          | `<FROM_GARAGE_INIT>`                                                |
+| `S3_ADMIN_ENDPOINT`     | `http://atomicos-garage:3101`                                                 | `http://atomicos-garage:3101`                                       |
+| `S3_ADMIN_TOKEN`        | `<PASTE_SAME_TOKEN_AS_IN_STEP_2>`                                             | `<PASTE_SAME_TOKEN_AS_IN_STEP_2>`                                   |
 
 4. In the **Traefik Configuration** for `api`:
-   - Production: `https://api.rexone.me`
-   - UAT: `https://uat.api.rexone.me`
-   - Dev: `https://dev.api.rexone.me`
-   - Demo: `https://api.rexone.rex9.me`
+   - Production: `https://api.atomicos.io`
+   - UAT: `https://uat.api.atomicos.io`
+   - Dev: `https://dev.api.atomicos.io`
+   - Demo: `https://api.atomicos.rex9.me`
    - Traefik maps port `3000` with automatic Let's Encrypt SSL.
    - **Healthcheck Path:** Set to `/up` (interval: 10s, timeout: 5s, retries: 5). Rails 8 automatically excludes `/up` from host authorization and SSL redirect.
    - **Pre-deployment Migration (Optional):** If using Coolify's pre-deployment command, set `bundle exec rake db:migrate` and pass `SKIP_DB_PREPARE=true` to runtime containers to avoid redundant migrations on horizontal replicas.
    - **Database Connection Flexibility:** Both `RAILS_DATABASE_URL` and standard Coolify `DATABASE_URL` are recognized automatically.
+   - **Note (`s3.atomicos.io` & Cloudflare):** Cloudflare Free caps single HTTP upload bodies at 100 MB; keep `s3.atomicos.io` DNS-only if direct >100 MB media uploads are enabled.
+   - **CI-Gated Auto CI/CD (Recommended):** Connect the Coolify GitHub App with **Auto Deploy OFF** and set GitHub repository secrets `COOLIFY_DEPLOY_WEBHOOK_URL` and `COOLIFY_API_TOKEN` so `.github/workflows/ci-cd.yml` triggers Coolify only after `Core CI/CD` tests pass on `main`.
 
 5. **Seed Initial Super Admin & IAM Data (One-Time Execution):**
    Once the Core API container is deployed and running:
 
    ```bash
-   # Seed default IAM roles, permissions, AI profiles, and initial version
-   docker exec -it <RAILS_CONTAINER_NAME> bin/rails db:seed
+   API_CID=$(docker ps -qf "label=com.docker.compose.service=api" | head -n1)
 
-   # Seed the initial Super Admin account manually using credentials from .env:
+   # Seed default IAM roles, permissions, AI profiles, and initial settings
+   docker exec -it "$API_CID" bin/rails db:seed
+
+   # Seed the initial Super Admin account manually (or run via Coolify Terminal):
    ./scripts/seed_super_admin.sh
    # (Or pass custom credentials: ./scripts/seed_super_admin.sh admin@domain.com password username)
    ```
@@ -366,27 +407,26 @@ _(This automatically assigns the cluster layout, creates bucket `rexone`, and co
 
 ---
 
-### Step 4: Deploy Web Frontend (`rexone-web`)
+### Step 4: Deploy Web Frontend (`atomicos-web`)
 
-1. In Coolify, add a new **Docker Compose Application** pointing to your `rexone-web` Git repository.
+1. In Coolify, add a new **Docker Compose Application** pointing to your `atomicos-web` Git repository.
 2. Set compose file path: `docker-compose.yaml`.
 3. Set **Environment Variables / Build Arguments**:
 
-| Variable                            | Production Value (e.g. RexOne) | UAT Value                   | Demo Value                   |
-| :---------------------------------- | :----------------------------- | :-------------------------- | :--------------------------- |
-| `WEB_CONTAINER_NAME`                | `prod-rexone-web`              | `uat-rexone-web`            | `demo-rexone-web`            |
-| `DOCKER_NETWORK`                    | `prod-rexone-net`              | `uat-rexone-net`            | `demo-rexone-net`            |
-| `VITE_REACT_APP_NAME`               | `rexone.me`                    | `uat.rexone.me`             | `rexone.rex9.me`             |
-| `VITE_REACT_APP_SERVER_BASE_URL`    | `https://api.rexone.me`        | `https://uat.api.rexone.me` | `https://api.rexone.rex9.me` |
-| `VITE_REACT_APP_CLIENT_BASE_URL`    | `https://rexone.me`            | `https://uat.rexone.me`     | `https://rexone.rex9.me`     |
-| `VITE_REACT_APP_SERVER_WS_BASE_URL` | `wss://api.rexone.me`          | `wss://uat.api.rexone.me`   | `wss://api.rexone.rex9.me`   |
-| `VITE_REACT_APP_GOOGLE_CLIENT_ID`   | `<Google_Client_ID>`           | `<Google_Client_ID>`        | `<Google_Client_ID>`         |
+| Variable                            | Production Value (AtomicOS) | UAT Value                    | Demo Value                     |
+| :---------------------------------- | :-------------------------- | :--------------------------- | :----------------------------- |
+| `DOCKER_NETWORK`                    | `prod-atomicos-net`         | `uat-atomicos-net`           | `demo-atomicos-net`            |
+| `VITE_REACT_APP_NAME`               | `atomicos.io`               | `uat.atomicos.io`            | `atomicos.rex9.me`             |
+| `VITE_REACT_APP_SERVER_BASE_URL`    | `https://api.atomicos.io`   | `https://uat.api.atomicos.io`| `https://api.atomicos.rex9.me` |
+| `VITE_REACT_APP_CLIENT_BASE_URL`    | `https://atomicos.io`       | `https://uat.atomicos.io`    | `https://atomicos.rex9.me`     |
+| `VITE_REACT_APP_SERVER_WS_BASE_URL` | `wss://api.atomicos.io`     | `wss://uat.api.atomicos.io`  | `wss://api.atomicos.rex9.me` |
+| `VITE_REACT_APP_GOOGLE_CLIENT_ID`   | `<Google_Client_ID>`        | `<Google_Client_ID>`         | `<Google_Client_ID>`           |
 
 4. Set Traefik Domain:
-   - Production: `https://rexone.me`
-   - UAT: `https://uat.rexone.me`
-   - Dev: `https://dev.rexone.me`
-   - Demo: `https://rexone.rex9.me`
+   - Production: `https://atomicos.io`
+   - UAT: `https://uat.atomicos.io`
+   - Dev: `https://dev.atomicos.io`
+   - Demo: `https://atomicos.rex9.me`
 
 ---
 
@@ -401,16 +441,16 @@ To ensure that the VPS disk remains healthy indefinitely without manual develope
 2. Add the scheduled weekly maintenance job (runs every Sunday at 03:00 UTC):
 
    ```bash
-   0 3 * * 0 /path/to/rexone-core/scripts/vps_cleanup.sh -y >> /var/log/rexone_vps_cleanup.log 2>&1
+   0 3 * * 0 /path/to/atomicos-core/scripts/vps_cleanup.sh -y >> /var/log/atomicos_vps_cleanup.log 2>&1
    ```
 
-   _(Replace `/path/to/rexone-core` with the absolute path to your cloned repository on the host, e.g. `/data/coolify/applications/.../rexone-core`)_
+   _(Replace `/path/to/atomicos-core` with the absolute path to your cloned repository on the host, e.g. `/data/coolify/applications/.../atomicos-core`)_
 
 3. **What this automated job cleans every week:**
    - 🧹 **Dead/Exited Containers**: Pruned via `docker container prune -f`.
    - 🧹 **Deployment Images**: Old images older than 7 days (`168h`) are pruned via `docker image prune -a --filter "until=168h" -f`.
    - 🧹 **Docker BuildKit Cache**: Tagged and intermediate build layers older than 7 days (`168h`) are pruned via `docker builder prune -a --filter "until=168h" -f`.
-   - 🔒 **Absolute Volume Safety**: Database and Garage S3 volumes (`rexone-postgres-data`, `rexone-garage-data`) are NEVER pruned.
+   - 🔒 **Absolute Volume Safety**: Database and Garage S3 volumes (`prod-atomicos-postgres-data`, `atomicos-garage-data`) are NEVER pruned.
    - 📦 **PostgreSQL Auto-Vacuum**: High-churn Solid Queue and Solid Cache tables are automatically vacuumed and compacted by PostgreSQL autovacuum.
 
 ---
@@ -419,15 +459,15 @@ To ensure that the VPS disk remains healthy indefinitely without manual develope
 
 After deploying all services, verify each component:
 
-- [ ] **Database Health:** `docker exec -it prod-rexone-db pg_isready -U postgres` returns `accepting connections`.
+- [ ] **Database Health:** `docker exec -it prod-atomicos-db pg_isready -U postgres` returns `accepting connections`.
 - [ ] **Database Migrations:** Checked API deployment logs to confirm `bundle exec rake db:prepare` ran successfully.
-- [ ] **API Health:** `curl -fsS https://api.rexone.me/up` (or `https://api.rexone.rex9.me/up`) returns `HTTP 200 OK`.
-- [ ] **Action Cable WebSockets:** Browser connects to `wss://api.rexone.me/cable` with `201/101 Switching Protocols` without origin rejection.
-- [ ] **Garage S3 Public Read:** Visit `https://s3.rexone.me/rexone` (should return valid XML from Garage, not Traefik 404/502).
+- [ ] **API Health:** `curl -fsS https://api.atomicos.io/up` returns `HTTP 200 OK`.
+- [ ] **Action Cable WebSockets:** Browser connects to `wss://api.atomicos.io/cable` with `201/101 Switching Protocols` without origin rejection.
+- [ ] **Garage S3 Public Read:** Visit `https://s3.atomicos.io/atomicos` (should return valid XML from Garage, not Traefik 404/502).
 - [ ] **Folder Partitioning:** Upload an asset on Prod → check Garage to verify the key starts with `prod/` (e.g. `prod/user/...`); upload on UAT → starts with `uat/`.
-- [ ] **Media Worker Compression:** Upload a video via web/mobile; check `docker logs prod-rexone-media` for `[CompressMediaJob] Compressed ... bytes`.
-- [ ] **Solid Queue Background Jobs:** `docker logs prod-rexone-waka` shows active Solid Queue polling without errors.
-- [ ] **Web SPA Routing:** Visiting deep links (e.g. `https://rexone.me/profile`, `https://rexone.me/ai`) returns HTTP 200 and loads React correctly (not Nginx 404).
+- [ ] **Media Worker Compression:** Upload a video via web/mobile; inspect the `media` service logs for `[CompressMediaJob] Compressed ... bytes`.
+- [ ] **Solid Queue Background Jobs:** Inspect the `waka` service logs to confirm active Solid Queue polling without errors.
+- [ ] **Web SPA Routing:** Visiting deep links (e.g. `https://atomicos.io/profile`, `https://atomicos.io/ai`) returns HTTP 200 and loads React correctly (not Nginx 404).
 - [ ] **Automated Maintenance & Retention:** Docker log rotation is active (`DOCKER_LOG_MAX_SIZE=10m`, `DOCKER_LOG_MAX_FILE=3`), and recurring cleanup tasks are operational. See **[MAINTENANCE.md](MAINTENANCE.md)**.
 
 ---
@@ -467,16 +507,17 @@ docker system df
 docker ps -q | xargs docker inspect --format='{{.Name}}: {{.LogPath}}' | xargs -n2 sh -c 'ls -lh "$2" 2>/dev/null' _
 
 # 4. Manually trigger instant VPS cleanup (bypasses cron)
-sudo /path/to/rexone-core/scripts/vps_cleanup.sh
+sudo /path/to/atomicos-core/scripts/vps_cleanup.sh
 
 # 5. Check Rails Pulse / Solid Queue status inside API container
-docker exec -it prod-rexone-api bundle exec rails runner "puts SolidQueue::Job.count"
+API_CID=$(docker ps -qf "label=com.docker.compose.service=api" | head -n1)
+docker exec -it "$API_CID" bundle exec rails runner "puts SolidQueue::Job.count"
 ```
 
 ### 6.4 Rollback Procedure
 
 If an issue occurs after deploying a new release:
 
-1. In the Coolify Dashboard for `rexone-core` or `rexone-web`, navigate to **Deployments**.
+1. In the Coolify Dashboard for `atomicos-core` or `atomicos-web`, navigate to **Deployments**.
 2. Select the previous stable deployment and click **Redeploy**.
 3. If database restoration is required, navigate to the PostgreSQL resource → **Backups** tab → select the desired daily snapshot → click **Restore**.

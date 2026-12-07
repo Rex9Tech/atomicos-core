@@ -1,6 +1,6 @@
 # spec/requests/v1/recordings_reprocess_spec.rb
 #
-# POST /v1/recordings/:id/reprocess — re-runs the AI summary for a finished
+# POST /v1/recordings/:id/reprocess - re-runs the AI summary for a finished
 # recording whose summary never landed (provider hiccup, exhausted retries).
 # The job itself is idempotent (skips when a summary exists), so the endpoint
 # additionally refuses early with a clear message when there is nothing to do.

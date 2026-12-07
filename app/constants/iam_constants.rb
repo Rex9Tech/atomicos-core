@@ -14,7 +14,8 @@ module IamConstants
       "iam_permissions",
       "iam_user_roles",
       "client_versions",
-      "client_user_versions"
+      "client_user_versions",
+      "settings"
     ].freeze
   end
 
@@ -72,20 +73,6 @@ module IamConstants
       PAYMENT_PRODUCTS, PAYMENT_PAYMENTS, PAYMENT_SUBSCRIPTIONS, PAYMENT_PURCHASES,
       PAYMENT_COUPONS, PAYMENT_USER_COUPONS, PAYMENT_CREDITS
     ].freeze
-
-    # Compatibility aliases
-    ROLES         = IAM_ROLES
-    PERMISSIONS   = IAM_PERMISSIONS
-    USER_ROLES    = IAM_USER_ROLES
-    PRODUCTS      = PAYMENT_PRODUCTS
-    PAYMENTS      = PAYMENT_PAYMENTS
-    SUBSCRIPTIONS = PAYMENT_SUBSCRIPTIONS
-    PURCHASES     = PAYMENT_PURCHASES
-    COUPONS       = PAYMENT_COUPONS
-    USER_COUPONS  = PAYMENT_USER_COUPONS
-    LOGS          = CLIENT_LOGS
-    VERSIONS      = CLIENT_VERSIONS
-    USER_VERSIONS = CLIENT_USER_VERSIONS
   end
 
   module DefaultPermissions

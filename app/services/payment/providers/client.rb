@@ -15,7 +15,7 @@ module Payment
         end
 
         # Coupons: Stripe sync only makes sense when the Stripe rail is
-        # configured. The MMPay deployment keeps coupons fully local — the
+        # configured. The MMPay deployment keeps coupons fully local - the
         # discount is computed by CouponService on our side and recorded as a
         # redemption, no third-party entity to sync.
         def create_coupon(attributes)

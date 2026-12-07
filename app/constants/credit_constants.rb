@@ -17,7 +17,6 @@ module CreditConstants
     PURCHASE            = "purchase".freeze
     CHECKOUT            = "checkout".freeze
     SUBSCRIPTION_RESET  = "subscription_reset".freeze
-    FEEDBACK_REWARD     = "feedback_reward".freeze
     TRANSCRIPTION    = "transcription".freeze
     MEETING_SUMMARY  = "meeting_summary".freeze
     CHAT             = "chat".freeze

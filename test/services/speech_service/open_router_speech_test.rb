@@ -35,7 +35,7 @@ module SpeechService
       end
     end
 
-    # Minitest 6 no longer ships minitest/mock — stub via singleton methods.
+    # Minitest 6 no longer ships minitest/mock - stub via singleton methods.
     def stub_method(object, name, value)
       object.define_singleton_method(name) do |*args|
         value.respond_to?(:call) ? value.call(*args) : value

@@ -114,6 +114,11 @@ initial_version.assign_attributes(
 initial_version.save!
 puts "✅ Client version #{initial_version.number} (#{initial_version.status}) ready"
 
+# ===== APP SETTINGS =====
+puts "🌱 Syncing Setting defaults..."
+SettingService.sync_defaults!
+puts "✅ #{Setting.count} settings ready"
+
 puts "✅ Seeding complete!"
 
 puts "\n📋 Summary:"
@@ -124,3 +129,4 @@ puts "  - #{Iam::UserRole.count} user-role assignments"
 puts "  - #{User.count} users"
 puts "  - #{Ai::Profile.count} AI profiles"
 puts "  - #{Client::Version.count} client versions"
+puts "  - #{Setting.count} settings"

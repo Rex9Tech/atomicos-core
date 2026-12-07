@@ -2,7 +2,7 @@
 
 # app/services/payment/providers/myanmyanpay.rb
 #
-# MyanMyanPay (MMQR, myanmyanpay.com) provider — server-side API client plus
+# MyanMyanPay (MMQR, myanmyanpay.com) provider - server-side API client plus
 # signed webhook verification/finalization.
 #
 # Contract (from the official mmpay-node-sdk v1.1.4):
@@ -30,7 +30,7 @@ module Payment
       HEARTBEAT_CONDITION = "TOUCHED".freeze
 
       # How long a created (still PENDING) MMQR stays valid & resumable.
-      # Refresh/resume re-displays the SAME stored QR — never a second create.
+      # Refresh/resume re-displays the SAME stored QR - never a second create.
       RESUME_WINDOW = 15.minutes
       CHECKOUT_LOG_PREFIX = "[MMPay Checkout]".freeze
 
@@ -47,7 +47,7 @@ module Payment
 
       # ===== Webhook (callback) verification =====
       #
-      # [payload] must be the exact bytes received — the signature covers them.
+      # [payload] must be the exact bytes received - the signature covers them.
       # [signature] is a Hash `{ nonce: ..., signature: ... }` from request headers.
       def verify_webhook(payload, signature)
         nonce, sig = extract_signature_parts(signature)
@@ -79,7 +79,7 @@ module Payment
       end
 
       # Heartbeats (SUCCESS + TOUCHED) and PENDING creations carry no final
-      # state — acknowledge with 200 and change nothing.
+      # state - acknowledge with 200 and change nothing.
       def ignorable_event?(payload)
         status = status_of(payload)
         status == PENDING_STATUS ||
@@ -110,7 +110,7 @@ module Payment
       # ===== Webhook finalization (runs inside Payment::ProcessWebhookJob) =====
       #
       # Callback body carries the merchant order reference (orderId), the
-      # provider txn id (transactionRefId — idempotency key), amount (number OR
+      # provider txn id (transactionRefId - idempotency key), amount (number OR
       # numeric string) and currency. Amount is the source of truth: never
       # fulfil on a mismatch.
       def process_webhook(payload)
@@ -123,7 +123,7 @@ module Payment
 
         purchase = find_purchase(payload)
         if purchase.nil?
-          Rails.logger.info("#{LOG_PREFIX} Unknown order #{payload["orderId"]} — acknowledged")
+          Rails.logger.info("#{LOG_PREFIX} Unknown order #{payload["orderId"]} - acknowledged")
           return { processed: true, status: status, action: "unknown_order" }
         end
 
@@ -131,7 +131,7 @@ module Payment
         when SUCCESS_STATUS then finalize_success(purchase, payload)
         when *TERMINAL_STATUSES then mark_terminal(purchase, payload, status)
         else
-          Rails.logger.info("#{LOG_PREFIX} Unhandled status #{status} — acknowledged")
+          Rails.logger.info("#{LOG_PREFIX} Unhandled status #{status} - acknowledged")
           { processed: true, status: status, action: "ignored" }
         end
       end
@@ -197,7 +197,7 @@ module Payment
       # The QR payload is stored verbatim on the purchase (metadata) so that
       # refresh/resume re-displays the SAME QR without a second create.
       def create_checkout_session(user_id:, product_id:, success_url: nil, cancel_url: nil, coupon: nil, final_amount: nil, **)
-        unless AppSetting.current.myanmyanpay_enabled?
+        unless SettingService.get(SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED)
           return { error: "MyanMyanPay is currently disabled." }
         end
 
@@ -314,7 +314,7 @@ module Payment
       def grant_entitlement(purchase)
         product = purchase.product
         if product.nil? || purchase.user.nil?
-          Rails.logger.warn("#{LOG_PREFIX} Purchase #{purchase.id} missing product/user — nothing to grant")
+          Rails.logger.warn("#{LOG_PREFIX} Purchase #{purchase.id} missing product/user - nothing to grant")
           return
         end
 
@@ -418,7 +418,7 @@ module Payment
         if purchase.succeeded?
           # Retry safety: finish a grant a previous attempt may have interrupted.
           grant_entitlement(purchase) unless entitlement_granted?(purchase)
-          Rails.logger.info("#{LOG_PREFIX} Replay on already-paid purchase #{purchase.id} — no-op")
+          Rails.logger.info("#{LOG_PREFIX} Replay on already-paid purchase #{purchase.id} - no-op")
           return { processed: true, status: SUCCESS_STATUS, action: "duplicate" }
         end
 
@@ -439,7 +439,7 @@ module Payment
           best_effort_cancel(payload["orderId"].to_s)
           Rails.logger.warn(
             "#{LOG_PREFIX} Amount mismatch on #{payload["orderId"]} " \
-            "(paid=#{amount} expected=#{purchase.unit_amount}) — purchase canceled"
+            "(paid=#{amount} expected=#{purchase.unit_amount}) - purchase canceled"
           )
           return { processed: true, status: SUCCESS_STATUS, action: "amount_mismatch" }
         end
@@ -462,7 +462,7 @@ module Payment
       def mark_terminal(purchase, payload, status)
         if purchase.succeeded?
           # Late correction after fulfilment: NEVER mutate money from the
-          # callback — record the vendor's report and let admins reconcile.
+          # callback - record the vendor's report and let admins reconcile.
           updates = {
             metadata: (purchase.metadata || {}).merge(
               "vendor_status" => status,
@@ -474,7 +474,7 @@ module Payment
           end
           purchase.update!(updates)
           Rails.logger.warn(
-            "#{LOG_PREFIX} Late #{status} after payment on #{payload["orderId"]} — flagged for review"
+            "#{LOG_PREFIX} Late #{status} after payment on #{payload["orderId"]} - flagged for review"
           )
           return { processed: true, status: status, action: "needs_review" }
         end
@@ -489,7 +489,7 @@ module Payment
           return { processed: true, status: status, action: "canceled" }
         end
 
-        Rails.logger.info("#{LOG_PREFIX} #{status} on terminal purchase #{purchase.id} — no-op")
+        Rails.logger.info("#{LOG_PREFIX} #{status} on terminal purchase #{purchase.id} - no-op")
         { processed: true, status: status, action: "noop" }
       end
 
@@ -547,7 +547,7 @@ module Payment
       end
 
       # MMQR is one-shot: recurring products are fulfilled as MANUAL-RENEWAL
-      # period subscriptions — each successful payment extends the period.
+      # period subscriptions - each successful payment extends the period.
       def grant_period_subscription(purchase, product)
         user = purchase.user
         subscription = Payment::Subscription.find_or_initialize_by(
@@ -555,7 +555,7 @@ module Payment
           provider_subscription_id: "mmpay-#{user.id}-#{product.id}"
         )
 
-        # Same payment already applied (retry) — skip period math.
+        # Same payment already applied (retry) - skip period math.
         return subscription if subscription.persisted? &&
                                subscription.metadata&.dig("last_purchase_id") == purchase.id
 

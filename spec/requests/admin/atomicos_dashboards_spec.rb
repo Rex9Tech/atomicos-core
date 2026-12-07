@@ -48,8 +48,8 @@ RSpec.describe "Admin AtomicOS Dashboards (Administrate)", type: :request do
     expect(response.body).to include(super_admin.jti)
   end
 
-  it "serves app_settings, credit_transactions, ai, and client dashboards with full super_admin transparency" do
-    app_setting = AppSetting.current
+  it "serves settings, credit_transactions, ai, and client dashboards with full super_admin transparency" do
+    setting = create(:setting)
     tx = CreditTransaction.create!(
       user: super_admin,
       kind: "grant",
@@ -69,7 +69,7 @@ RSpec.describe "Admin AtomicOS Dashboards (Administrate)", type: :request do
     )
 
     [
-      "/admin/app_settings", "/admin/app_settings/#{app_setting.id}", "/admin/app_settings/#{app_setting.id}/edit",
+      "/admin/settings", "/admin/settings/#{setting.id}", "/admin/settings/#{setting.id}/edit",
       "/admin/credit_transactions", "/admin/credit_transactions/#{tx.id}",
       "/admin/ai/profiles", "/admin/ai/profiles/#{profile.id}", "/admin/ai/profiles/new", "/admin/ai/profiles/#{profile.id}/edit",
       "/admin/ai/prices", "/admin/ai/prices/#{price.id}", "/admin/ai/prices/new", "/admin/ai/prices/#{price.id}/edit",

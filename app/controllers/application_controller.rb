@@ -84,7 +84,8 @@ class ApplicationController < ActionController::API
     end
 
     # Refresh the session TTL on each request
-    CacheService.write(key, bearer_token, expires_in: AppConfig::SESSION_TIMEOUT)
+    ttl = SettingService.get(SettingConstants::Keys::AUTH_SESSION_TIMEOUT_SECONDS).to_i.seconds
+    CacheService.write(key, bearer_token, expires_in: ttl)
   rescue => e
     Rails.logger.error(
       "#{AUTH_LOG_PREFIX} Active session verification failed: #{e.message}"

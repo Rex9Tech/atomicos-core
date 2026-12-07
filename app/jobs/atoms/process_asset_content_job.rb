@@ -47,7 +47,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       entities: parsed.entities
     }
     completion[:title] = parsed.title if parsed.title.present?
-    # Meeting atoms carry a recording lifecycle too — complete it so the
+    # Meeting atoms carry a recording lifecycle too - complete it so the
     # recording never reads as "processing" after the server transcription.
     if atom.source == AtomConstants::Source::MEETING
       completion[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
@@ -55,14 +55,13 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     atom.update!(completion)
     Atoms::SendFollowUpPushJob.schedule_for(atom)
 
-    broadcast(atom)
     notify_completed(atom)
 
     # The transcript above is unlabelled; upgrade it with speaker turns from
     # the same audio now that it is stored server-side.
     Atoms::DiarizeTranscriptJob.perform_later(atom.id)
   rescue ActiveRecord::RecordNotFound
-    # Atom deleted while queued — nothing to do.
+    # Atom deleted while queued - nothing to do.
   end
 
   private
@@ -124,17 +123,6 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     Ai::Providers::Client.text_from(result).to_s.strip
   end
 
-  def broadcast(atom)
-    SocketService::Client.broadcast(
-      user_id: atom.user_id,
-      message: MessageService::Atom.t(MessageService::Atom::ATOM_UPDATED),
-      data: {
-        type: NotificationConstants::NotificationType::ATOM_UPDATED,
-        atom_id: atom.id
-      }
-    )
-  end
-
   def notify_completed(atom)
     title = atom.title.presence || "Your atom"
     NotificationService::Center.notify(
@@ -152,6 +140,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
         atom_id: atom.id
       },
+      send_socket: true,
       send_push: true
     )
   rescue StandardError => e

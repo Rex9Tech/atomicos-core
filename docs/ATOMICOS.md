@@ -46,8 +46,8 @@ Brand configuration lives in `atomicos-core/brand.config.json` and is applied ac
 - **Keyword/Entity Memory Recall & TOON Serialization (`Ai::MemoryRetriever`)**:
   - Queries `atoms.search_vector` (`'simple'` full-text search), `atoms.keywords`, `atoms.entities`, `ILIKE`, and `recording_transcripts.text`, serializing recalled notes/meetings strictly with `Ai::ToonService.encode` inside ```` ```toon ```` blocks before sending context to Chat AI.
 
-### D. Billing, Credits & Feedback Rewards
-- **Single Unified Decimal Credits (`credit_transactions`, `CreditTransaction::Metadata`, `CreditsService`, `AppSetting`)**: Stores `decimal(14,4)` balances directly on `users.credits`, `payment_products.credits`, and `credit_transactions` (`$0.20 = 6 credits`, `$1 = 30 credits`, `$25/mo = 480 credits`, `$240/yr = 5,760 credits`). Meeting charges combine real AI token USD cost and transcription duration, while AI chat charges purely by input/output tokens. Every ledger entry captures `cost_usd`, tokens, and `audio_seconds` inside `CreditTransaction::Metadata` for admin transparency (`GET /v1/admin/payment/credits/summary`). One-time feedback rewards (`feedback_reward_enabled`, `feedback_reward_credits`) grant credits directly.
+### D. Billing & Credits
+- **Single Unified Decimal Credits (`credit_transactions`, `CreditTransaction::Metadata`, `CreditsService`, `AppSetting`)**: Stores `decimal(14,4)` balances directly on `users.credits`, `payment_products.credits`, and `credit_transactions` (`$0.20 = 6 credits`, `$1 = 30 credits`, `$25/mo = 480 credits`, `$240/yr = 5,760 credits`). Meeting charges combine real AI token USD cost and transcription duration, while AI chat charges purely by input/output tokens. Every ledger entry captures `cost_usd`, tokens, and `audio_seconds` inside `CreditTransaction::Metadata` for admin transparency (`GET /v1/admin/payment/credits/summary`).
 - **Payment Providers (`Payment::Providers::Client`)**:
   - **Stripe** (primary web checkout & subscriptions), **Google Play**, and **Apple App Store** (mobile IAP).
   - **MyanMyanPay (`Payment::Providers::Myanmyanpay`)**: Structured under `Payment::Providers::Base` with `SignatureVerificationError`, `verify_webhook`, `supported_webhook_event?`, `get_session`, `Webhooks::MyanmyanpayController`, and `myanmyanpay_enabled` / `available_on_myanmyanpay` toggles. *(See `TODO(myanmyanpay)` markers in `app/services/payment/providers/myanmyanpay.rb` before enabling live MMQR merchant keys.)*
@@ -87,8 +87,8 @@ All size and chunking limits live in `atomicos-core/config/app_config.rb` and `.
 ## 5. Branching (`dev` → `uat` → `main`) & Release Pipelines
 
 All three repositories maintain `dev`, `uat`, and `main` branches:
-- **Core (`atomicos-core`)**: CI via `.github/workflows/test.yml`; production runs via `docker-compose.yaml` (`prod-atomicos-*` containers).
-- **Web (`atomicos-web`)**: CI via `.github/workflows/test.yml`; deployable via `docker-compose.yaml`, `vercel.json`, and `./scripts/uat.sh` / `./scripts/prod.sh`.
+- **Core (`atomicos-core`)**: CI/CD via `.github/workflows/ci-cd.yml`; production runs via `docker-compose.yaml` (`prod-atomicos-*` containers).
+- **Web (`atomicos-web`)**: CI/CD via `.github/workflows/ci-cd.yml`; deployable via `docker-compose.yaml`, `vercel.json`, and `./scripts/uat.sh` / `./scripts/prod.sh`.
 - **Mobile (`atomicos-mobile`)**:
   - **Android Play Store**: `.github/workflows/build_android.yaml` triggers automatically on push to `main` (production) or `uat` (internal track), or manually via `workflow_dispatch`; local helper `./scripts/release_android.sh`.
   - **iOS TestFlight / App Store**: Run `./scripts/release_ios.sh` (or `./scripts/preflight_check.sh` first) to build, sign, and upload to TestFlight automatically using your local App Store Connect / fastlane / Xcode credentials.

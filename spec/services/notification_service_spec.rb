@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe NotificationService::Center do
+  include ActiveJob::TestHelper
+
   before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
 
   it "enqueues only explicitly requested channels" do
@@ -95,6 +97,62 @@ RSpec.describe NotificationService::Center do
     expect(described_class.email(email: "user@example.com", subject: "Hi", body: "Body")).to be(false)
   end
 
+  it "propagates notification template metadata and cta_text across socket, push, and email channels" do
+    user = create(:user)
+    template = create(
+      :notification,
+      event: "promo_offer",
+      cta_text: "Claim Offer",
+      link: "/payment",
+      clients: NotificationConstants::Client::DEFAULT,
+      metadata: { source: "campaign", product_name: "Pro Plan", amount: "$19.99", currency: "USD" }
+    )
+
+    described_class.notify(
+      user_id: user.id,
+      user_email: user.email,
+      template_id: template.id,
+      title: "Special Offer",
+      message: "Save 20% today",
+      push_title: "Special Offer",
+      push_body: "Save 20% today",
+      link: template.link,
+      send_socket: true,
+      send_push: true,
+      send_email: true,
+      email_template: "welcome",
+      email_template_data: { user_name: user.name }
+    )
+
+    user_notification = user.user_notifications.last
+    expect(user_notification.metadata).to include(
+      "source" => "campaign",
+      "product_name" => "Pro Plan",
+      "amount" => "$19.99",
+      "currency" => "USD",
+      "cta_text" => "Claim Offer"
+    )
+    expect(Notification::DeliverJob).to have_been_enqueued.with(
+      channel: :socket,
+      payload: hash_including(
+        data: hash_including("source" => "campaign", "product_name" => "Pro Plan", "cta_text" => "Claim Offer")
+      )
+    )
+    expect(Notification::DeliverJob).to have_been_enqueued.with(
+      channel: :push,
+      payload: hash_including(
+        data: hash_including(source: "campaign", product_name: "Pro Plan", cta_text: "Claim Offer")
+      )
+    )
+    expect(Notification::DeliverJob).to have_been_enqueued.with(
+      channel: :email,
+      payload: hash_including(
+        template_id: "welcome",
+        template_data: hash_including(source: "campaign", product_name: "Pro Plan", cta_text: "Claim Offer", user_name: user.name)
+      )
+    )
+  end
+
   it "updates one persisted notification throughout an async operation lifecycle" do
     user = create(:user)
     attributes = {
@@ -120,6 +178,66 @@ RSpec.describe NotificationService::Center do
       operation_status: NotificationConstants::OperationStatus::COMPLETED,
       link: "/ai?room_id=room-id"
     )
+  end
+
+  it "never creates duplicate UserNotification rows when notify fans out push + email alongside socket" do
+    user = create(:user)
+    allow(SocketService::Client).to receive(:broadcast).and_return(true)
+    allow(PushNotiService::Client).to receive(:send_to_user).and_return(true)
+    allow(EmailService::Client).to receive(:send_email).and_return(true)
+
+    perform_enqueued_jobs do
+      described_class.notify(
+        user_id: user.id,
+        user_email: user.email,
+        title: "Atom ready",
+        message: "Summary finished.",
+        push_title: "Atom ready",
+        push_body: "Summary finished.",
+        link: "/atoms/123",
+        clients: NotificationConstants::Client::DEFAULT,
+        operation_id: "atom_summary:123",
+        operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+        operation_status: NotificationConstants::OperationStatus::COMPLETED,
+        send_socket: true,
+        send_push: true,
+        send_email: true
+      )
+    end
+
+    expect(user.user_notifications.count).to eq(1)
+    expect(user.user_notifications.pluck(:operation_id)).to eq([ "atom_summary:123" ])
+  end
+
+  it "never creates duplicate UserNotification rows when push or email delivery fails" do
+    user = create(:user)
+    allow(SocketService::Client).to receive(:broadcast).and_return(true)
+    allow(PushNotiService::Client).to receive(:send_to_user).and_return(false)
+    allow(EmailService::Client).to receive(:send_email).and_return(false)
+
+    perform_enqueued_jobs do
+      described_class.notify(
+        user_id: user.id,
+        user_email: user.email,
+        title: "Your AI response is ready",
+        message: "Summary completed.",
+        push_title: "Your AI response is ready",
+        push_body: "Summary completed.",
+        link: "/ai",
+        clients: NotificationConstants::Client::DEFAULT,
+        operation_id: "ai_response:456",
+        operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+        operation_status: NotificationConstants::OperationStatus::COMPLETED,
+        send_socket: true,
+        send_push: true,
+        send_email: true
+      )
+    rescue Notification::DeliverJob::DeliveryError
+      nil
+    end
+
+    expect(user.user_notifications.count).to eq(1)
+    expect(user.user_notifications.first.message).to eq("Summary completed.")
   end
 
   it "creates confirmation and password-reset email jobs" do

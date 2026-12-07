@@ -1,7 +1,8 @@
 # app/controllers/v1/assets_controller.rb
 class V1::AssetsController < V1::ApplicationController
   skip_before_action :authenticate_user!, only: [ :index, :show ]
-  before_action :set_asset, only: [ :show, :update, :destroy, :read_playback ]
+  before_action :set_asset, only: [ :show, :update, :destroy, :read_playback, :create_refresh_url ]
+  before_action :ensure_asset_ownership!, only: [ :update, :destroy, :create_refresh_url ]
 
   # GET /v1/assets?type=video&page=1&limit=10
   def index
@@ -50,7 +51,7 @@ class V1::AssetsController < V1::ApplicationController
     public_host = request.headers[AuthConstants::Headers::FORWARDED_HOST].presence || request.host
     delivery = StorageService::Client.playback_url(
       @asset,
-      expires_in: MediaConstants::PLAYBACK_URL_TTL,
+      expires_in: MediaConstants.playback_url_ttl,
       public_host: public_host
     )
 
@@ -121,7 +122,7 @@ class V1::AssetsController < V1::ApplicationController
 
     asset_type = upload[:type].presence || AssetConstants::AssetType::GENERAL
     # Clients send listing-oriented hints ("audio", "video") that are not
-    # asset TYPES — recording uploads were silently 422'd (validation hit
+    # asset TYPES - recording uploads were silently 422'd (validation hit
     # `type` inclusion) so their audio never attached to the atom. Deployed
     # clients can't be hot-fixed; normalize instead of rejecting.
     unless AssetConstants::AssetType::ALL.include?(asset_type)
@@ -263,8 +264,6 @@ class V1::AssetsController < V1::ApplicationController
 
   # POST /assets/:id/refresh_url
   def create_refresh_url
-    set_asset
-
     if @asset.refresh_url
       render_json_response(
         status_code: 200,
@@ -317,8 +316,16 @@ class V1::AssetsController < V1::ApplicationController
 
   def set_asset
     @asset = Asset.find(params.permit(:id)[:id])
-    raise ActiveRecord::RecordNotFound unless @asset.owned_by?(current_user)
   rescue ActiveRecord::RecordNotFound
+    render_json_response(
+      status_code: 404,
+      message: asset_message(MessageService::Asset::NOT_FOUND)
+    )
+  end
+
+  def ensure_asset_ownership!
+    return if @asset&.owned_by?(current_user)
+
     render_json_response(
       status_code: 404,
       message: asset_message(MessageService::Asset::NOT_FOUND)

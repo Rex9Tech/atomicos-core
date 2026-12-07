@@ -1,6 +1,6 @@
 # Production DDoS and API Abuse Protection
 
-This guide hardens RexOne Core's current Coolify, Traefik, Rails, Rack Attack,
+This guide hardens AtomicOS Core's current Coolify, Traefik, Rails, Rack Attack,
 Garage, and worker deployment. Apply changes gradually in UAT, observe normal
 traffic, and then promote the same configuration to production.
 
@@ -14,21 +14,21 @@ Use four defensive layers:
 ```text
 Internet
    ↓
-Cloudflare — absorbs network/HTTP floods, WAF, bots, edge rate limits
+Cloudflare - absorbs network/HTTP floods, WAF, bots, edge rate limits
    ↓
-Coolify/Traefik — connection limits and request-size limits
+Coolify/Traefik - connection limits and request-size limits
    ↓
-Rack Attack — endpoint-specific and account-aware limits
+Rack Attack - endpoint-specific and account-aware limits
    ↓
-Rails/Puma — bounded threads, queues, timeouts, database pools
+Rails/Puma - bounded threads, queues, timeouts, database pools
 ```
 
 ## 1. Put every public hostname behind Cloudflare
 
-Add your domain to Cloudflare and ensure these DNS records are proxied—the orange cloud:
+Add your domain to Cloudflare and ensure these DNS records are proxied - the orange cloud:
 
-- `app.example.com` → RexOne Web
-- `api.example.com` → RexOne Core
+- `atomicos.io` → AtomicOS Web
+- `api.atomicos.io` → AtomicOS Core
 - Your public Garage download hostname, if appropriate
 
 Do not proxy Garage’s administration endpoint or PostgreSQL.
@@ -47,21 +47,14 @@ Use:
 
 This is the most important part. If attackers discover the VPS IP and port `3000`, they can bypass Cloudflare completely.
 
-Your production Compose currently publishes Rails publicly:
-
-```yaml
-ports:
-  - "${RAILS_PORT_MAP:-3000:3000}"
-```
-
-For Coolify, Rails should normally be reachable only through its internal Docker network and Traefik. Prefer:
+Production Compose exposes Rails (`expose: ["3000"]`) and Garage (`expose: ["3100", "3101"]`) strictly on the internal Docker network so Traefik is the only HTTP ingress:
 
 ```yaml
 expose:
   - "3000"
 ```
 
-Do the same for Garage unless its raw S3 endpoint genuinely needs direct public access.
+Never map host `ports:` (e.g. `3000:3000`, `3100:3100`, `5432:5432`) in production because Docker `iptables` rules bypass UFW.
 
 At the VPS firewall:
 
@@ -150,7 +143,7 @@ These are expensive and should have stricter account-based server limits in addi
 
 - `/v1/ai/*`: perhaps 30 requests/minute
 - `/v1/speech/*`: perhaps 10 requests/minute
-- Enforce user quotas inside Rails—not solely by IP, because many legitimate mobile users can share one carrier IP.
+- Enforce user quotas inside Rails - not solely by IP, because many legitimate mobile users can share one carrier IP.
 
 Cloudflare documents rate-limit rules specifically for login and API abuse prevention. [Cloudflare rate-limiting rules](https://developers.cloudflare.com/waf/rate-limiting-rules/)
 
@@ -204,7 +197,7 @@ Your videos currently permit large files, so avoid a buffering middleware that m
 
 ## 5. Make Rack Attack proxy-aware
 
-Once Cloudflare and Traefik are in front, verify that `req.ip` is the actual client IP—not Cloudflare or Traefik’s IP.
+Once Cloudflare and Traefik are in front, verify that `req.ip` is the actual client IP - not Cloudflare or Traefik’s IP.
 
 If every request appears to originate from one proxy IP, the first ten sign-in attempts across all users could throttle everyone.
 
@@ -319,14 +312,14 @@ If legitimate users are blocked:
 Do these first:
 
 1. Proxy the API through Cloudflare.
-2. Remove direct public access to ports `3000`, `3101`, and `5432`.
+2. Keep direct host port mappings disabled so ports `3000`, `3100`, `3101`, `5432`, and `8000` are never publicly reachable.
 3. Confirm Rails sees the real client IP.
 4. Add Cloudflare rules for sign-in, password, client logs, AI, and speech.
 5. Add Traefik in-flight and body-size limits.
 6. Add user-based Rack Attack limits for expensive endpoints.
 7. Move large uploads to presigned direct-to-Garage uploads.
 
-The biggest immediate risk in the current Compose configuration is the public `3000:3000` port mapping. If that port is externally reachable, Cloudflare protection can be bypassed entirely.
+Also verify that Cloudflare Free's 100 MB single-request upload limit matches your S3 upload flow (keep `s3.atomicos.io` DNS-only if direct >100 MB media uploads are enabled).
 
 ## References
 

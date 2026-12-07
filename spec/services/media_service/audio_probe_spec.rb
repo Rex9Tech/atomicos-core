@@ -59,7 +59,7 @@ RSpec.describe MediaService::AudioProbe do
 
     it "falls back to the file size when the data chunk size is a placeholder" do
       path = build_wav(File.join(@dir, "placeholder.wav"), data_bytes: 32_000 * 5)
-      # Zero out the data chunk size (56..60) — pre-finalize WAVs carry it.
+      # Zero out the data chunk size (56..60) - pre-finalize WAVs carry it.
       File.open(path, "r+b") { |f| f.seek(40); f.write([ 0 ].pack("V")) }
 
       expect(described_class.wav_duration_secs(File.new(path))).to eq(5)

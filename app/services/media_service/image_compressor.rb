@@ -8,7 +8,7 @@ module MediaService
     # @param input_path [String] path to the source image file
     # @param output_path [String] optional path for the compressed output
     # @return [String] path to the compressed file
-    # @raise [MediaService::CompressionError] if compression fails
+    # @raise [MediaService::Error] if compression fails
     def self.compress(input_path, output_path: nil)
       new(input_path, output_path: output_path).compress
     end
@@ -43,24 +43,24 @@ module MediaService
       @output_path
     rescue Vips::Error => e
       Rails.logger.error("#{LOG_PREFIX} Vips error: #{e.message}")
-      raise CompressionError, "Image compression failed: #{e.message}"
+      raise Error, "Image compression failed: #{e.message}"
     end
 
     private
 
     def validate_input!
-      raise CompressionError, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
-      raise CompressionError, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
+      raise Error, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
+      raise Error, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
     end
 
     def validate_output!
-      raise CompressionError, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
-      raise CompressionError, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
+      raise Error, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
+      raise Error, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
     end
 
     def resize_if_needed(image)
-      max_w = MediaConstants::IMAGE_MAX_WIDTH
-      max_h = MediaConstants::IMAGE_MAX_HEIGHT
+      max_w = MediaConstants.image_max_width
+      max_h = MediaConstants.image_max_height
 
       if image.width > max_w || image.height > max_h
         scale = [ max_w.to_f / image.width, max_h.to_f / image.height ].min
@@ -74,11 +74,11 @@ module MediaService
     def save_compressed(image, ext)
       case ext
       when MediaConstants::IMAGE_EXT_JPG, MediaConstants::IMAGE_EXT_JPEG
-        image.jpegsave(@output_path, Q: MediaConstants::IMAGE_JPEG_QUALITY, optimize_coding: true, strip: true)
+        image.jpegsave(@output_path, Q: MediaConstants.image_jpeg_quality, optimize_coding: true, strip: true)
       when MediaConstants::IMAGE_EXT_PNG
-        image.pngsave(@output_path, palette: true, Q: MediaConstants::IMAGE_PNG_QUALITY, compression: MediaConstants::IMAGE_PNG_COMPRESSION, strip: true)
+        image.pngsave(@output_path, palette: true, Q: MediaConstants.image_png_quality, compression: MediaConstants.image_png_compression, strip: true)
       when MediaConstants::IMAGE_EXT_WEBP
-        image.webpsave(@output_path, Q: MediaConstants::IMAGE_WEBP_QUALITY, effort: 4, strip: true)
+        image.webpsave(@output_path, Q: MediaConstants.image_webp_quality, effort: 4, strip: true)
       else
         # For unsupported formats, just copy
         FileUtils.cp(@input_path, @output_path)

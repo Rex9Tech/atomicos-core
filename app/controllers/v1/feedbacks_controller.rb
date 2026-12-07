@@ -19,30 +19,16 @@ class V1::FeedbacksController < V1::ApplicationController
 
   # POST /v1/feedbacks
   def create
-    result = FeedbackService.create_with_reward(
+    feedback = FeedbackService.create(
       feedback_params,
       user: current_user,
       platform: platform_session
     )
-    feedback = result[:feedback]
-    reward = result[:reward]
-
-    response_message =
-      if reward[:granted]
-        "Thank you! #{reward[:credits]} free credits have been added to your account."
-      else
-        feedback_message(MessageService::Feedback::CREATED)
-      end
 
     render_json_response(
       status_code: 201,
-      message: response_message,
-      data: FeedbackSerializer.record(feedback),
-      meta: {
-        reward_granted: reward[:granted],
-        reward_credits: reward[:credits],
-        reward_already_claimed: reward[:already_claimed]
-      }
+      message: feedback_message(MessageService::Feedback::CREATED),
+      data: FeedbackSerializer.record(feedback)
     )
   rescue ActiveRecord::RecordInvalid => e
     render_json_response(

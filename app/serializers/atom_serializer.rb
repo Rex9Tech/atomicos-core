@@ -7,7 +7,7 @@ class AtomSerializer < ApplicationSerializer
              :category_id, :meeting_started_at, :meeting_ended_at,
              :created_at, :updated_at, :recording_id
 
-  # The recording session behind this atom (meeting flow) — the app uses it
+  # The recording session behind this atom (meeting flow) - the app uses it
   # to retry a summary that never landed.
   def recording_id
     object.recording&.id

@@ -4,7 +4,7 @@ module Media
   class CompressVideoJob < ApplicationJob
     queue_as :media
 
-    retry_on MediaService::CompressionError, wait: :polynomially_longer, attempts: 3
+    retry_on MediaService::Error, wait: :polynomially_longer, attempts: 3
     retry_on StorageService::Error, wait: :polynomially_longer, attempts: 3
     discard_on ActiveRecord::RecordNotFound
 
@@ -21,7 +21,7 @@ module Media
       compressed_bytes = File.size(compressed_path)
 
       if compressed_bytes >= original_bytes
-        # Compressed file is not smaller — original file is already optimal!
+        # Compressed file is not smaller - original file is already optimal!
         Rails.logger.info("[CompressVideoJob] Original (#{original_bytes} bytes) already optimal (compressed: #{compressed_bytes} bytes). Marking optimal immediately.")
         @asset.mark_optimal!
         broadcast_status_change(MediaConstants::Status::OPTIMAL)
@@ -33,7 +33,7 @@ module Media
       finalize_asset(compressed_path)
       Rails.logger.info("[CompressVideoJob] Compressed #{original_bytes} -> #{compressed_bytes} bytes for asset #{asset_id} (#{(reduction_ratio * 100).round(1)}% reduction)")
 
-      # If reduction is negligible (below threshold), mark optimal immediately — no cache needed
+      # If reduction is negligible (below threshold), mark optimal immediately - no cache needed
       if reduction_ratio < MediaConstants::MIN_REDUCTION_THRESHOLD
         Rails.logger.info("[CompressVideoJob] Asset #{asset_id} reduction (#{(reduction_ratio * 100).round(1)}%) below threshold. Marking optimal immediately.")
         @asset.mark_optimal!
@@ -41,10 +41,10 @@ module Media
         return
       end
 
-      # Meaningful reduction achieved — check pass count fallback
+      # Meaningful reduction achieved - check pass count fallback
       count = @asset.increment_compression_count!
 
-      if count >= MediaConstants::MAX_COMPRESSION_PASSES
+      if count >= MediaConstants.max_compression_passes
         @asset.mark_optimal!
         broadcast_status_change(MediaConstants::Status::OPTIMAL)
       else
@@ -52,7 +52,7 @@ module Media
         broadcast_status_change(MediaConstants::Status::READY)
       end
 
-      Rails.logger.info("[CompressVideoJob] Completed for asset #{asset_id} (pass #{count}/#{MediaConstants::MAX_COMPRESSION_PASSES})")
+      Rails.logger.info("[CompressVideoJob] Completed for asset #{asset_id} (pass #{count}/#{MediaConstants.max_compression_passes})")
     rescue StandardError => e
       @asset&.mark_failed! if @asset&.persisted?
       broadcast_status_change(MediaConstants::Status::FAILED)

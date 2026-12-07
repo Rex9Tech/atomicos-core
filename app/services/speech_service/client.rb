@@ -11,7 +11,7 @@ module SpeechService
         stt_provider.speech_to_text_from_url(audio_url: audio_url, language: language)
       end
 
-      # TTS stays on Azure regardless of the STT provider switch — Gemini
+      # TTS stays on Azure regardless of the STT provider switch - Gemini
       # transcription voices and Azure's neural voices are not interchangeable.
       # Strip Markdown formatting so voices never read out "hashtag", "asterisk",
       # backticks, or raw URLs.
@@ -84,7 +84,7 @@ module SpeechService
         { message: message, job_id: job.job_id }
       end
 
-      # Provider/model pair for the live STT transport actually in use — live
+      # Provider/model pair for the live STT transport actually in use - live
       # routing differs from batch: OpenRouter has no live transport and
       # falls back to the Gemini Live session (see OpenRouterSpeech).
       def live_transcribe_route

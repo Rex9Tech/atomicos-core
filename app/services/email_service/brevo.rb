@@ -8,7 +8,6 @@ module EmailService
 
     def initialize
       @api_key = AppConfig::BREVO_API_KEY
-      @base_url = AppConfig::BREVO_BASE_URL
 
       if @api_key.blank?
         Rails.logger.info("#{LOG_PREFIX} not configured - email delivery disabled")
@@ -86,7 +85,7 @@ module EmailService
 
     def post(payload)
       response = RestClient.post(
-        "#{@base_url}#{SEND_EMAIL_ENDPOINT}",
+        "#{base_url}#{SEND_EMAIL_ENDPOINT}",
         payload.compact.to_json,
         {
           content_type: :json,
@@ -100,8 +99,12 @@ module EmailService
       raise EmailService::Error, "Failed to send email: #{e.message}"
     end
 
+    def base_url
+      SettingService.get(SettingConstants::Keys::EMAIL_BREVO_BASE_URL).to_s.chomp("/")
+    end
+
     def sender_payload(from)
-      address_payload(from.presence || AppConfig::FROM_EMAIL)
+      address_payload(from.presence || SettingService.get(SettingConstants::Keys::EMAIL_FROM_ADDRESS))
     end
 
     def recipients_payload(to)

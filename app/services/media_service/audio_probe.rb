@@ -5,7 +5,7 @@ require "open3"
 module MediaService
   # Reads the true playable length of an uploaded audio file.
   #
-  # The file itself — not the client — is the source of truth for how long it
+  # The file itself - not the client - is the source of truth for how long it
   # plays: older app builds reported the wall-clock timer as `duration_secs`,
   # which runs longer than the captured audio whenever background chunks get
   # dropped (testers: "duration longer than the file").

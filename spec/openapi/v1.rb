@@ -244,7 +244,7 @@ module Openapi
         user_version: object(
           required: [ :version ],
           version: { type: :string, example: "1.2.0", description: "Client marketing semver x.y.z" },
-          version_code: { type: :integer, minimum: 1, nullable: true, example: 84, description: "Optional client build number" }
+          build_number: { type: :integer, minimum: 1, nullable: true, example: 84, description: "Optional client build number" }
         )
       ),
       admin_version_request: object(
@@ -421,7 +421,8 @@ module Openapi
           device: { type: :string, nullable: true, example: "MacBookPro" },
           browser: { type: :string, nullable: true, example: "Chrome" },
           page: { type: :string, nullable: true, example: "/home" },
-          metadata: { type: :object, nullable: true, additionalProperties: true }
+          email: { type: :string, format: :email, nullable: true },
+          metadata: ref(:feedback_metadata)
         )
       ),
       admin_feedback_update_request: object(
@@ -430,6 +431,7 @@ module Openapi
           status: { type: :string, nullable: true, example: "resolved" },
           category: { type: :string, nullable: true },
           priority: { type: :string, nullable: true },
+          featured: { type: :boolean, nullable: true },
           admin_notes: { type: :string, nullable: true }
         )
       ),
@@ -556,6 +558,7 @@ module Openapi
           pattern: "^(?:/(?:home|profile|payment|ai)|https://.+)$",
           description: "Optional shared in-app route or absolute HTTPS external destination."
         },
+        cta_text: { type: :string, nullable: true },
         clients: {
           type: :array,
           minItems: 1,
@@ -565,9 +568,9 @@ module Openapi
           description: "Clients allowed to receive this in-app notification, such as web or mobile."
         },
         admin: { type: :boolean },
+        metadata: ref(:notification_metadata),
         in_app_title: { type: :string, nullable: true },
         in_app_body: { type: :string, nullable: true },
-        in_app_data: { type: :object, additionalProperties: true },
         push_title: { type: :string, nullable: true },
         push_body: { type: :string, nullable: true },
         push_template_id: { type: :string, nullable: true },
@@ -812,7 +815,21 @@ module Openapi
         },
         model: { type: :string, nullable: true, description: "Provider model identifier used for the response." },
         tts_status: { type: :string, enum: STATUSES, nullable: true, description: "Async TTS state for assistant messages." },
-        tts_error: { type: :string, nullable: true, description: "Last TTS failure message when tts_status is failed or retrying." }
+        tts_error: { type: :string, nullable: true, description: "Last TTS failure message when tts_status is failed or processing." }
+      ),
+      notification_metadata: object(
+        source: { type: :string, nullable: true },
+        product_name: { type: :string, nullable: true },
+        active_until: { type: :string, nullable: true },
+        amount: { type: :string, nullable: true },
+        currency: { type: :string, nullable: true }
+      ),
+      feedback_metadata: object(
+        app_version: { type: :string, nullable: true },
+        locale: { type: :string, nullable: true },
+        user_agent: { type: :string, nullable: true },
+        viewport: { type: :string, nullable: true },
+        submitted_email: { type: :string, nullable: true }
       ),
       response_status: object(
         required: %i[code success message],
@@ -1359,16 +1376,28 @@ module Openapi
         atom_id: UUID.merge(nullable: true),
         action_label: { type: :string, nullable: true }
       ),
-      admin_settings_request: object(
-        free_credits_enabled: { type: :boolean },
-        free_credits_amount: { type: :number, minimum: 0 },
-        feedback_reward_enabled: { type: :boolean },
-        feedback_reward_credits: { type: :number, minimum: 0 },
-        credits_per_usd: { type: :number, minimum: 0.0001 },
-        subscription_credits_rollover: { type: :boolean },
-        myanmyanpay_enabled: { type: :boolean },
-        ios_store_url: { type: :string, nullable: true },
-        android_store_url: { type: :string, nullable: true }
+      admin_setting_update_request: object(
+        required: [ :setting ],
+        setting: object(
+          required: [ :value ],
+          value: { type: :string, description: "New setting value encoded as string (booleans accept true/false)." }
+        )
+      ),
+      setting: object(
+        id: UUID,
+        key: { type: :string, example: "ai.default_provider" },
+        category: { type: :string, enum: SettingConstants::Category::ALL },
+        label: { type: :string, example: "Default AI Provider" },
+        description: { type: :string },
+        value_type: { type: :string, enum: SettingConstants::ValueType::ALL },
+        value: { type: :string },
+        default_value: { type: :string },
+        allowed_values: { type: :array, items: { type: :string } },
+        is_public: { type: :boolean },
+        typed_value: { type: :string, nullable: true },
+        customized: { type: :boolean },
+        created_at: DATE_TIME,
+        updated_at: DATE_TIME
       ),
       media_upload_request: object(
         required: [ :file ],
@@ -1483,7 +1512,7 @@ module Openapi
           post: operation(
             tags: "Versions",
             summary: "Record the current user's version for this platform",
-            description: "Authenticated upsert of Client::UserVersion for the current user and X-Platform. Requires create_user_versions. version is required marketing semver; version_code is optional.",
+            description: "Authenticated upsert of Client::UserVersion for the current user and X-Platform. Requires create_user_versions. version is required marketing semver; build_number is optional.",
             body: ref(:user_version_request),
             success: 201,
             errors: [ 401, 403, 422 ]
@@ -2612,9 +2641,42 @@ module Openapi
                        errors: [ 401, 403 ])
       }
       paths["/v1/admin/settings"] = {
-        get: operation(tags: "Admin / Settings", summary: "Get global application settings", errors: [ 401, 403 ]),
-        put: operation(tags: "Admin / Settings", summary: "Update global application settings",
-                       body: ref(:admin_settings_request), errors: [ 401, 403, 422 ])
+        get: operation(
+          tags: "Admin / Settings",
+          summary: "List and filter runtime settings",
+          parameters: [
+            query_parameter(:category, enum: SettingConstants::Category::ALL),
+            query_parameter(:search),
+            query_parameter(:page, type: :integer),
+            query_parameter(:limit, type: :integer),
+            query_parameter(:sort_by, enum: SortConstants::Columns::SETTING),
+            query_parameter(:sort_order, enum: SortConstants::Order::ALL)
+          ],
+          errors: [ 401, 403 ]
+        )
+      }
+      paths["/v1/admin/settings/{id}"] = {
+        get: operation(
+          tags: "Admin / Settings",
+          summary: "Get a runtime setting",
+          parameters: [ path_parameter(:id) ],
+          errors: [ 401, 403, 404 ]
+        ),
+        put: operation(
+          tags: "Admin / Settings",
+          summary: "Update a runtime setting value",
+          parameters: [ path_parameter(:id) ],
+          body: ref(:admin_setting_update_request),
+          errors: [ 401, 403, 404, 422 ]
+        )
+      }
+      paths["/v1/admin/settings/{id}/reset"] = {
+        post: operation(
+          tags: "Admin / Settings",
+          summary: "Reset a runtime setting back to its default value",
+          parameters: [ path_parameter(:id) ],
+          errors: [ 401, 403, 404 ]
+        )
       }
       paths["/v1/payment/mmpay/session/{order_id}"] = {
         get: operation(tags: "Payments", summary: "Check MyanMyanPay checkout session status",

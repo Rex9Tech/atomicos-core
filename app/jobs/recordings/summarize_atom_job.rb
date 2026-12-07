@@ -77,7 +77,6 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
     Atoms::SendFollowUpPushJob.schedule_for(atom)
-    broadcast_atom_updated(atom)
     notify_completed(atom)
   end
 
@@ -111,6 +110,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
         atom_id: atom.id
       },
+      send_socket: true,
       send_push: true
     )
   rescue StandardError => e

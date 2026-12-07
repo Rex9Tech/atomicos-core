@@ -1,7 +1,7 @@
 # app/jobs/atoms/diarize_transcript_job.rb
 #
 # Post-finish speaker diarization: reruns the whole uploaded recording through
-# SpeechService::Diarizer so the atom's transcript is labelled end to end —
+# SpeechService::Diarizer so the atom's transcript is labelled end to end -
 # the live pipeline can miss the tail of a recording (it diarizes slightly
 # behind the audio), and short recordings fall back to unlabelled text when
 # the client's coverage check fails.
@@ -57,7 +57,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     )
     broadcast(atom)
   rescue ActiveRecord::RecordNotFound
-    # Atom deleted while queued — nothing to do.
+    # Atom deleted while queued - nothing to do.
   end
 
   private

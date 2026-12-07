@@ -2,7 +2,7 @@
 Rails.application.routes.draw do
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
-  # The core is an API — opening its domain in a browser lands on the web app.
+  # The core is an API - opening its domain in a browser lands on the web app.
   root to: redirect(
     ENV.fetch("RAILS_CLIENT_BASE_URL", "https://atomicos-web.khantsithu.tech"),
     status: 302
@@ -52,7 +52,7 @@ Rails.application.routes.draw do
     resources :assets, only: %i[index show new create edit update destroy]
     resources :accesses, only: %i[index show new create edit update destroy]
     resources :feedbacks, only: %i[index show new create edit update destroy]
-    resources :app_settings, only: %i[index show edit update]
+    resources :settings, only: %i[index show edit update]
     namespace :client do
       resources :logs, only: %i[index show new create edit update destroy]
       resources :versions, only: %i[index show new create edit update destroy]
@@ -75,7 +75,7 @@ Rails.application.routes.draw do
       resources :webhook_events, only: %i[index show]
     end
 
-    # Credit ledger (grants/spends) — usage by source (chat, meeting_summary, …)
+    # Credit ledger (grants/spends) - usage by source (chat, meeting_summary, …)
     resources :credit_transactions, only: %i[index show]
 
     namespace :chat do
@@ -280,9 +280,11 @@ Rails.application.routes.draw do
         end
       end
 
-      # Dedicated admin application settings (credits promo, feedback rewards, store URLs)
-      get "settings", to: "settings#show"
-      put "settings", to: "settings#update"
+      resources :settings, only: %i[index show update] do
+        member do
+          post :update_reset, path: "reset"
+        end
+      end
 
       resources :notifications do
         collection do
@@ -339,7 +341,7 @@ Rails.application.routes.draw do
     end
 
     # ===== PUBLIC APP SETTINGS & USER PREFERENCES =====
-    get "settings/public", to: "settings#public_settings"
+    get "settings/public", to: "settings#read_public"
     get "settings/preferences", to: "settings#preferences"
     put "settings/preferences", to: "settings#update_preferences"
 
@@ -425,7 +427,7 @@ Rails.application.routes.draw do
       end
     end
 
-    # ===== AI (legacy mobile surface — bridges to the chat stack) =====
+    # ===== AI (legacy mobile surface - bridges to the chat stack) =====
     scope "ai", controller: "ai" do
       post "chat", action: :create_chat
       get "history", action: :read_history

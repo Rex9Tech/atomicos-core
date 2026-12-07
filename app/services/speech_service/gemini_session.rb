@@ -3,12 +3,12 @@
 # Live STT session over the Gemini Live API (BidiGenerateContent WebSocket).
 # Mirrors SpeechService::Session (Azure) so SpeechLiveChannel cannot tell the
 # providers apart:
-#   * write_audio(bytes) — raw PCM16 mono @16k chunks from the client
-#   * idle? / stop — same semantics (30s idle timeout, brief final flush)
+#   * write_audio(bytes) - raw PCM16 mono @16k chunks from the client
+#   * idle? / stop - same semantics (30s idle timeout, brief final flush)
 # Events emitted (identical shape to the Azure session):
-#   {type: "partial", text:}  — cumulative interim transcription
-#   {type: "final",   text:}  — normalized sentence for a completed turn
-#   {type: "error",   error:} — provider failure
+#   {type: "partial", text:}  - cumulative interim transcription
+#   {type: "final",   text:}  - normalized sentence for a completed turn
+#   {type: "error",   error:} - provider failure
 
 require "json"
 require "base64"
@@ -144,7 +144,7 @@ module SpeechService
         emit(type: SpeechConstants::Live::TYPE_FINAL, text: final)
       end
 
-      # Turn closed without an explicit final transcription — promote the last
+      # Turn closed without an explicit final transcription - promote the last
       # interim so the tail of the sentence is not lost.
       if (server["generationComplete"] || server["turnComplete"]) && @pending_final.present?
         emit(type: SpeechConstants::Live::TYPE_FINAL, text: @pending_final)
@@ -304,7 +304,7 @@ module SpeechService
     end
 
     # Push a short run of silence so the model's VAD closes the still-open
-    # turn and emits the final transcription. Runs unconditionally on stop —
+    # turn and emits the final transcription. Runs unconditionally on stop -
     # the last interim may not have arrived yet when the client stops, so
     # gating on it would race.
     def flush_pending_turn

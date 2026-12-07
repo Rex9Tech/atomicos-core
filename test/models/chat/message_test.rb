@@ -13,7 +13,7 @@ class Chat::MessageTest < ActiveSupport::TestCase
   end
 
   # REGRESSION: the raw metadata pointers and the ai_* store-accessor writes
-  # used to share ONE assign_attributes call in the chat controller — a raw
+  # used to share ONE assign_attributes call in the chat controller - a raw
   # `metadata:` hash silently clobbers every accessor write in the same call,
   # so the atom pointers were saved but the chat context and system prompt
   # were dropped for every question. Both halves must persist together.

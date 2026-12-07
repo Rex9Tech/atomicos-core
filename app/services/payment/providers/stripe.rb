@@ -44,7 +44,9 @@ module Payment
             product_id: product.id
           }
 
-          resolved_success_url = success_url || AppConfig::STRIPE_SUCCESS_URL
+          resolved_success_url = success_url || client_redirect_url(
+            SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_SUCCESS_PATH)
+          )
           unless resolved_success_url.include?("{CHECKOUT_SESSION_ID}")
             delimiter = resolved_success_url.include?("?") ? "&" : "?"
             resolved_success_url = "#{resolved_success_url}#{delimiter}session_id={CHECKOUT_SESSION_ID}"
@@ -58,7 +60,9 @@ module Payment
             } ],
             mode: product.recurring? ? PaymentConstants::StripeMode::SUBSCRIPTION : PaymentConstants::StripeMode::PAYMENT,
             success_url: resolved_success_url,
-            cancel_url: cancel_url || AppConfig::STRIPE_CANCEL_URL,
+            cancel_url: cancel_url || client_redirect_url(
+              SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_CANCEL_PATH)
+            ),
             metadata: meta
           }
 
@@ -1165,6 +1169,12 @@ module Payment
           canceled_at: subscription.canceled_at || Time.current,
           ended_at: subscription.ended_at || Time.current
         )
+      end
+
+      def client_redirect_url(path)
+        base = AppConfig::CLIENT_BASE_URL.to_s.chomp("/")
+        suffix = path.to_s.start_with?("/") ? path.to_s : "/#{path}"
+        "#{base}#{suffix}"
       end
 
       def grant_stripe_product_credits(user:, product:, source:, recurring: false)

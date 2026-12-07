@@ -12,7 +12,7 @@ class Payment::MyanmyanpayWebhookTest < ActiveSupport::TestCase
   setup do
     @provider = Payment::Providers::Myanmyanpay.new
     @user = users(:one)
-    # The product row is just the purchase's required association — the
+    # The product row is just the purchase's required association - the
     # amount-lock tests exercise the PURCHASE (15,000 mmk). A free test
     # product sidesteps the store-identifier / Stripe-minimum product gates
     # (making paid MMK products MMPay-payable is a create-flow-phase decision).
@@ -50,7 +50,7 @@ class Payment::MyanmyanpayWebhookTest < ActiveSupport::TestCase
     nonce = "1791922156000"
     signature = OpenSSL::HMAC.hexdigest("SHA256", SECRET, "#{nonce}.#{body}")
 
-    # Minitest 6 has no stub/mock helper — override the secret on a singleton.
+    # Minitest 6 has no stub/mock helper - override the secret on a singleton.
     provider = Payment::Providers::Myanmyanpay.new
     def provider.secret_key
       "test_secret_key"

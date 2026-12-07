@@ -477,7 +477,7 @@ class V1::AtomsController < V1::ApplicationController
     )
   end
 
-  # Category changes must point at one of the CURRENT USER's own categories —
+  # Category changes must point at one of the CURRENT USER's own categories -
   # a foreign or unknown id clears the field instead of leaking a reference
   # into another user's list. Accepts an explicit null to clear.
   #

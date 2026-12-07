@@ -67,4 +67,21 @@ RSpec.describe FeedbackService, type: :service do
       expect(described_class.infer_priority("Loving the app, great work!", nil)).to eq(FeedbackConstants::Priority::LOW)
     end
   end
+
+  describe ".create" do
+    it "stores optional guest email in metadata.submitted_email without error" do
+      feedback = described_class.create(
+        {
+          content: "Please add export to markdown",
+          email: "guest@example.com",
+          metadata: { locale: "en-US" }
+        },
+        platform: "web"
+      )
+
+      expect(feedback).to be_persisted
+      expect(feedback.metadata.submitted_email).to eq("guest@example.com")
+      expect(feedback.metadata.locale).to eq("en-US")
+    end
+  end
 end

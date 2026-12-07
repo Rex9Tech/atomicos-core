@@ -82,57 +82,77 @@ module AiConstants
     # Speech-only provider (live/batch STT sessions); never used by LLM profiles.
     AZURE      = "azure".freeze
 
-    CONFIG = {
+    SPECS = {
       DEEPSEEK => {
-        label:    "DeepSeek",
-        client:   Ai::Providers::DeepSeek,
-        api_key:  AppConfig::DEEPSEEK_API_KEY,
-        base_url: AppConfig::DEEPSEEK_BASE_URL,
-        model:    AppConfig::DEEPSEEK_MODEL
+        label:        "DeepSeek",
+        client:       Ai::Providers::DeepSeek,
+        api_key:      -> { AppConfig::DEEPSEEK_API_KEY },
+        base_url_key: SettingConstants::Keys::AI_DEEPSEEK_BASE_URL,
+        model_key:    SettingConstants::Keys::AI_DEEPSEEK_MODEL
       }.freeze,
       GEMINI => {
-        label:    "Google Gemini",
-        client:   Ai::Providers::Gemini,
-        api_key:  AppConfig::GEMINI_API_KEY,
-        base_url: AppConfig::GEMINI_OPENAI_BASE_URL,
-        model:    AppConfig::GEMINI_MODEL
+        label:        "Google Gemini",
+        client:       Ai::Providers::Gemini,
+        api_key:      -> { AppConfig::GEMINI_API_KEY },
+        base_url_key: SettingConstants::Keys::AI_GEMINI_BASE_URL,
+        model_key:    SettingConstants::Keys::AI_GEMINI_MODEL
       }.freeze,
       OPENAI => {
-        label:    "OpenAI",
-        client:   Ai::Providers::OpenAi,
-        api_key:  AppConfig::OPENAI_API_KEY,
-        base_url: AppConfig::OPENAI_BASE_URL,
-        model:    AppConfig::OPENAI_MODEL
+        label:        "OpenAI",
+        client:       Ai::Providers::OpenAi,
+        api_key:      -> { AppConfig::OPENAI_API_KEY },
+        base_url_key: SettingConstants::Keys::AI_OPENAI_BASE_URL,
+        model_key:    SettingConstants::Keys::AI_OPENAI_MODEL
       }.freeze,
       ANTHROPIC => {
-        label:    "Anthropic",
-        client:   Ai::Providers::Anthropic,
-        api_key:  AppConfig::ANTHROPIC_API_KEY,
-        base_url: AppConfig::ANTHROPIC_BASE_URL,
-        model:    AppConfig::ANTHROPIC_MODEL
+        label:        "Anthropic",
+        client:       Ai::Providers::Anthropic,
+        api_key:      -> { AppConfig::ANTHROPIC_API_KEY },
+        base_url_key: SettingConstants::Keys::AI_ANTHROPIC_BASE_URL,
+        model_key:    SettingConstants::Keys::AI_ANTHROPIC_MODEL
       }.freeze,
       OPENROUTER => {
         label:    "OpenRouter",
         client:   Ai::Providers::OpenRouter,
-        api_key:  AppConfig::OPENROUTER_API_KEY,
-        base_url: AppConfig::OPENROUTER_BASE_URL,
-        model:    AppConfig::OPENROUTER_MODEL
+        api_key:  -> { AppConfig::OPENROUTER_API_KEY },
+        base_url: -> { AppConfig::OPENROUTER_BASE_URL },
+        model:    -> { AppConfig::OPENROUTER_MODEL }
       }.freeze
     }.freeze
 
-    ALL         = CONFIG.keys.freeze
+    ALL         = SPECS.keys.freeze
     SPEECH_ONLY = [ AZURE ].freeze
-    DEFAULT     = CONFIG.key?(AppConfig::AI_DEFAULT_PROVIDER) ? AppConfig::AI_DEFAULT_PROVIDER : DEEPSEEK
+
+    def self.config_for(key)
+      spec = SPECS[key.to_s.downcase]
+      return nil unless spec
+
+      {
+        label:    spec[:label],
+        client:   spec[:client],
+        api_key:  spec[:api_key].call,
+        base_url: spec[:base_url_key] ? SettingService.get(spec[:base_url_key]) : spec[:base_url]&.call,
+        model:    spec[:model_key] ? SettingService.get(spec[:model_key]) : spec[:model]&.call
+      }
+    end
+
+    def self.default_provider
+      configured = SettingService.get(SettingConstants::Keys::AI_DEFAULT_PROVIDER).to_s.downcase
+      ALL.include?(configured) ? configured : DEEPSEEK
+    end
   end
 
   module Pricing
-    DEFAULT_CURRENCY           = "usd".freeze
-    DECIMAL_PRECISION          = 6
-    PER_MILLION                = 1_000_000
+    DEFAULT_CURRENCY             = "usd".freeze
+    DECIMAL_PRECISION            = 6
+    PER_MILLION                  = 1_000_000
     DEFAULT_CACHE_DISCOUNT_RATIO = 0.5
-    PRICING_REGISTRY_URL       = AppConfig::AI_PRICING_REGISTRY_URL
-    SYNC_OPEN_TIMEOUT          = 5
-    SYNC_READ_TIMEOUT          = 10
+    SYNC_OPEN_TIMEOUT            = 5
+    SYNC_READ_TIMEOUT            = 10
+
+    def self.registry_url
+      SettingService.get(SettingConstants::Keys::AI_PRICING_REGISTRY_URL)
+    end
 
     module RegistryKeys
       PROVIDER          = "litellm_provider".freeze
@@ -191,12 +211,11 @@ module AiConstants
   module ChatStatus
     QUEUED     = "queued".freeze
     PROCESSING = "processing".freeze
-    RETRYING   = "retrying".freeze
     COMPLETED  = "completed".freeze
     FAILED     = "failed".freeze
 
-    ALL            = [ QUEUED, PROCESSING, RETRYING, COMPLETED, FAILED ].freeze
-    PROCESSING_SET = [ QUEUED, PROCESSING, RETRYING ].freeze
+    ALL            = [ QUEUED, PROCESSING, COMPLETED, FAILED ].freeze
+    PROCESSING_SET = [ QUEUED, PROCESSING ].freeze
   end
 
   module RunFeature

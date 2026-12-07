@@ -46,5 +46,13 @@ RSpec.describe Recordings::SummarizeAtomJob do
     expect(atom.entities).to eq("people" => [ "Rex" ], "organizations" => [ "ManU" ])
     expect(atom.metadata["reminders"].first["title"]).to eq("Campaign sync")
     expect(atom.metadata["reminders"].first["due_at"]).to eq(next_time.iso8601)
+    expect(SocketService::Client).not_to have_received(:broadcast)
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        send_socket: true,
+        send_push: true
+      )
+    )
   end
 end

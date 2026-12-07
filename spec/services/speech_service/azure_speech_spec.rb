@@ -38,7 +38,7 @@ RSpec.describe SpeechService::AzureSpeech do
     session = start_session
 
     expect(socket.frames.first).to include("Path: speech.config")
-    expect(socket.frames.first).to include("rexone-core")
+    expect(socket.frames.first).to include("#{AppConfig::APP_SLUG}-core")
     expect(socket.frames.first).not_to include("X-RequestId")
     expect(socket.types.first).to eq(:text)
     session.stop
@@ -143,9 +143,10 @@ RSpec.describe SpeechService::AzureSpeech do
 
     before do
       stub_const("AppConfig::AZURE_SPEECH_KEY", "test-key")
-      stub_const("AppConfig::AZURE_SPEECH_REGION", "southeastasia")
-      stub_const("AppConfig::AZURE_SPEECH_LANGUAGE", "en-US")
-      stub_const("AppConfig::AZURE_SPEECH_VOICE", "en-US-AvaNeural")
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::SPEECH_AZURE_REGION).and_return("southeastasia")
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::SPEECH_AZURE_LANGUAGE).and_return("en-US")
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::SPEECH_AZURE_VOICE).and_return("en-US-AvaNeural")
 
       allow(Net::HTTP).to receive(:new).and_return(http)
       allow(http).to receive(:use_ssl=)
@@ -170,7 +171,7 @@ RSpec.describe SpeechService::AzureSpeech do
       expect(request["Content-Type"]).to eq("application/ssml+xml")
       expect(request["Ocp-Apim-Subscription-Key"]).to eq("test-key")
       expect(request["X-Microsoft-OutputFormat"]).to eq("audio-16khz-128kbitrate-mono-mp3")
-      expect(request["User-Agent"]).to eq("rexone-core")
+      expect(request["User-Agent"]).to eq("#{AppConfig::APP_SLUG}-core")
       expect(request.body).to include('xml:lang="en-US"')
       expect(request.body).to include('name="en-US-JennyNeural"')
       expect(request.body).to include("Hello &lt;world&gt;")

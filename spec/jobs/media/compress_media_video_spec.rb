@@ -45,11 +45,11 @@ RSpec.describe Media::CompressMediaJob, type: :job do
     expect(asset.reload.status).to eq("optimal")
     expect(asset.size_bytes).to eq(20_000_000)
     expect(StorageService::Client).not_to have_received(:upload)
-    expect(asset.compression_count).to eq(MediaConstants::MAX_COMPRESSION_PASSES)
+    expect(asset.compression_count).to eq(MediaConstants.max_compression_passes)
   end
 
-  it "marks asset as optimal once it reaches MAX_COMPRESSION_PASSES (2 passes)" do
-    stub_const("MediaConstants::MAX_COMPRESSION_PASSES", 2)
+  it "marks asset as optimal once it reaches max_compression_passes (2 passes)" do
+    allow(MediaConstants).to receive(:max_compression_passes).and_return(2)
 
     # Pass 1 (on upload)
     described_class.perform_now(asset_id: asset.id)
@@ -85,7 +85,7 @@ RSpec.describe Media::CompressMediaJob, type: :job do
   end
 
   it "retries without publishing a terminal failure on the first attempt" do
-    allow(MediaService::VideoCompressor).to receive(:compress).and_raise(MediaService::CompressionError, "ffmpeg killed")
+    allow(MediaService::VideoCompressor).to receive(:compress).and_raise(MediaService::Error, "ffmpeg killed")
 
     described_class.perform_now(asset_id: asset.id)
 

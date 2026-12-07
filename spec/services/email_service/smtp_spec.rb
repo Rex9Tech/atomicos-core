@@ -4,7 +4,8 @@ RSpec.describe EmailService::Smtp do
   before do
     stub_const("AppConfig::SMTP_ADDRESS", "atomicos-postfix")
     stub_const("AppConfig::SMTP_PORT", 25)
-    stub_const("AppConfig::FROM_EMAIL", "support@atomicos.io")
+    allow(SettingService).to receive(:get).and_call_original
+    allow(SettingService).to receive(:get).with(SettingConstants::Keys::EMAIL_FROM_ADDRESS).and_return("support@atomicos.io")
     ActionMailer::Base.deliveries.clear
   end
 
@@ -29,7 +30,7 @@ RSpec.describe EmailService::Smtp do
     )
 
     mail = ActionMailer::Base.deliveries.last
-    expect(mail.subject).to eq("Confirm your RexOne email")
+    expect(mail.subject).to eq("Confirm your AtomicOS email")
     expect(mail.body.to_s).to include("123456")
   end
 

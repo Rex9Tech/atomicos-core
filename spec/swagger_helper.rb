@@ -59,6 +59,7 @@ RSpec.configure do |config|
         { name: 'Admin / Versions', description: 'Super-admin only version CRUD with discard and restore.' },
         { name: 'Admin / User Versions', description: 'Super-admin only current user version snapshots.' },
         { name: 'Admin / AI', description: 'Admin AI profile configuration, dynamic model routing, and execution run telemetry.' },
+        { name: 'Admin / Settings', description: 'Runtime application configuration registry and overrides.' },
         { name: 'IAM Permissions', description: 'Super-admin permission management.' },
         { name: 'IAM Roles', description: 'Role definitions and their permission assignments.' },
         { name: 'IAM User Roles', description: 'Admin-managed role assignments for users.' },
@@ -76,7 +77,7 @@ RSpec.configure do |config|
         { name: 'Calendar', description: 'Scheduled meeting calendar events.' },
         { name: 'Google Calendar', description: 'Google Calendar OAuth integration, event sync, and alert preferences.' },
         { name: 'Admin / Credits', description: 'Admin credit ledger, usage summary, and reward settings.' },
-        { name: 'Settings', description: 'Public application settings.' },
+        { name: 'Settings', description: 'Publicly readable client runtime settings and user notification preferences.' },
         { name: 'Speech', description: 'Text-to-speech synthesis and speech-to-text transcription.' },
         { name: 'Client Logs', description: 'Client error ingestion and authorized operational review.' },
         { name: 'Webhooks', description: 'Provider-signed inbound webhooks.' }

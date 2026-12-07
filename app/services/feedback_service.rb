@@ -73,13 +73,7 @@ class FeedbackService
       end
     end
 
-    FEEDBACK_REWARD_SOURCE = "feedback_reward".freeze
-
     def create(params, user: nil, platform: "web")
-      create_with_reward(params, user: user, platform: platform)[:feedback]
-    end
-
-    def create_with_reward(params, user: nil, platform: "web")
       content = params[:content].to_s.strip
       rating = params[:rating].presence&.to_i
       submitted_email = params[:email].to_s.strip.presence
@@ -110,42 +104,7 @@ class FeedbackService
       )
 
       feedback.save!
-      reward = user&.confirmed_at.present? ? grant_feedback_reward(feedback) : { granted: false, credits: 0, already_claimed: false }
-      { feedback: feedback, reward: reward }
-    end
-
-    def grant_feedback_reward(feedback)
-      user = feedback.user
-      return { granted: false, credits: 0, already_claimed: false } if user.nil? || user.confirmed_at.nil?
-
-      setting = AppSetting.current
-      reward_credits = CreditsService.round_credits(setting.feedback_reward_credits)
-      unless setting.feedback_reward_enabled? && reward_credits.positive?
-        return { granted: false, credits: 0, already_claimed: false }
-      end
-
-      already_claimed = false
-      granted = false
-      user.with_lock do
-        if CreditTransaction.exists?(user_id: user.id, kind: CreditConstants::Kind::GRANT, source: FEEDBACK_REWARD_SOURCE)
-          already_claimed = true
-        else
-          CreditsService.grant!(
-            user: user,
-            amount: reward_credits,
-            source: FEEDBACK_REWARD_SOURCE,
-            metadata: { "feedback_id" => feedback.id }
-          )
-          granted = true
-        end
-      end
-
-      return { granted: false, credits: 0, already_claimed: true } if already_claimed
-
-      { granted: granted, credits: reward_credits.to_f.round(CreditConstants::Pricing::PRECISION), already_claimed: false }
-    rescue StandardError => e
-      Rails.logger.error("#{LOG_PREFIX} Failed to grant feedback reward for user=#{user&.id}: #{e.class}: #{e.message}")
-      { granted: false, credits: 0, already_claimed: false }
+      feedback
     end
 
     private

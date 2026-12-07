@@ -140,8 +140,8 @@ RSpec.describe Payment::Providers::Myanmyanpay do
   describe ".create_checkout_session guards via Client" do
     let(:user) { create(:user) }
 
-    it "rejects checkout when MyanMyanPay is disabled in AppSetting" do
-      AppSetting.current.update!(myanmyanpay_enabled: false)
+    it "rejects checkout when MyanMyanPay is disabled in settings" do
+      create(:setting, :public_setting, :boolean_setting, key: SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED, category: SettingConstants::Category::PAYMENT, value: "false", default_value: "true")
       product = create(:payment_product, available_on_myanmyanpay: true, mmk_amount: 15_000)
 
       result = Payment::Providers::Client.create_checkout_session(
@@ -154,7 +154,7 @@ RSpec.describe Payment::Providers::Myanmyanpay do
     end
 
     it "rejects checkout when product is not available on MyanMyanPay" do
-      AppSetting.current.update!(myanmyanpay_enabled: true)
+      create(:setting, :public_setting, :boolean_setting, key: SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED, category: SettingConstants::Category::PAYMENT, value: "true", default_value: "true")
       product = create(:payment_product, available_on_myanmyanpay: false)
 
       result = Payment::Providers::Client.create_checkout_session(

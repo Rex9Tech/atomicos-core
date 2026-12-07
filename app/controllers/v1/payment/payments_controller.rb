@@ -162,7 +162,7 @@ class V1::Payment::PaymentsController < V1::ApplicationController
   end
 
   # GET /payment/mmpay/session/:order_id
-  # Poll target for the QR checkout — reads OUR DB (updated by the verified
+  # Poll target for the QR checkout - reads OUR DB (updated by the verified
   # webhook), never the gateway. Pending responses re-include the stored QR so
   # refreshes re-display the SAME transaction.
   def mmpay_status
@@ -250,10 +250,10 @@ class V1::Payment::PaymentsController < V1::ApplicationController
   end
 
   # Flagged MMPay products default to the MMQR rail when MyanMyanPay is
-  # enabled in AppSetting; an explicit `provider` param can override.
+  # enabled in settings; an explicit `provider` param can override.
   def selected_checkout_provider(product)
     requested = payment_params[:provider].to_s.downcase.presence
-    mmpay_on = AppSetting.current.myanmyanpay_enabled?
+    mmpay_on = SettingService.get(SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED)
 
     if requested == PaymentConstants::Provider::MYANMYANPAY
       PaymentConstants::Provider::MYANMYANPAY
@@ -266,7 +266,7 @@ class V1::Payment::PaymentsController < V1::ApplicationController
     end
   end
 
-  # MMPay subscriptions are manual-renewal (one QR per period) — an MMPay
+  # MMPay subscriptions are manual-renewal (one QR per period) - an MMPay
   # subscription whose period has fully elapsed no longer blocks repurchase.
   # Otherwise any active/trialing subscription across any plan blocks buying another plan.
   def blocking_subscriptions_scope

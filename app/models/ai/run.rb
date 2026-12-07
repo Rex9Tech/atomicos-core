@@ -12,7 +12,7 @@ module Ai
     belongs_to :chat_message, class_name: "Chat::Message", optional: true
 
     validates :feature, presence: true, inclusion: { in: AiConstants::RunFeature::ALL }
-    # Transcribe runs are live speech sessions, not LLM calls — no profile.
+    # Transcribe runs are live speech sessions, not LLM calls - no profile.
     validates :profile, presence: true, unless: -> { feature == AiConstants::RunFeature::TRANSCRIBE }
     validates :provider, presence: true, inclusion: { in: AiConstants::Provider::ALL + AiConstants::Provider::SPEECH_ONLY }
     validates :model, presence: true

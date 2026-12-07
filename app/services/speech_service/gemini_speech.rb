@@ -19,7 +19,7 @@ module SpeechService
     FILE_POLL_SECONDS = 1
     FILE_POLL_ATTEMPTS = 60
     # Long recordings overflow a single synchronous call's patience (seen: a
-    # 6.7-minute meeting timed out at 300s) — anything past
+    # 6.7-minute meeting timed out at 300s) - anything past
     # LONG_AUDIO_SECONDS is transcribed in CHUNK_SECONDS slices instead.
     CHUNK_SECONDS = 120
     LONG_AUDIO_SECONDS = 150
@@ -107,7 +107,7 @@ module SpeechService
       { error: provider_error_message }
     end
 
-    # One synchronous request for short clips. Models are tried in order —
+    # One synchronous request for short clips. Models are tried in order -
     # the dedicated transcription model, then a sibling (it can regress
     # provider-side; the same request works on a flash model).
     def transcribe_single(bytes, mime_type, filename, language)
@@ -132,7 +132,7 @@ module SpeechService
         return { text: text } if text.present?
 
         if index < models.size - 1
-          Rails.logger.warn("#{LOG_PREFIX} #{model} returned no text — falling back to #{models[index + 1]}")
+          Rails.logger.warn("#{LOG_PREFIX} #{model} returned no text - falling back to #{models[index + 1]}")
         end
       end
 
@@ -141,12 +141,12 @@ module SpeechService
       delete_file(uploaded) if uploaded.present?
     end
 
-    # Bounded slices, joined in order — keeps every provider call well under
+    # Bounded slices, joined in order - keeps every provider call well under
     # the read timeout for long meetings. The first slice that succeeds
     # pins the working model for the rest.
     def transcribe_in_chunks(bytes, filename, language)
       chunks = split_audio(bytes, CHUNK_SECONDS)
-      # Couldn't split (ffmpeg missing/failed) — behave like before.
+      # Couldn't split (ffmpeg missing/failed) - behave like before.
       return transcribe_single(bytes, "audio/wav", filename, language) if chunks.blank?
 
       Rails.logger.info("#{LOG_PREFIX} long audio → transcribing in #{chunks.length} chunks")
@@ -188,14 +188,14 @@ module SpeechService
     end
 
     # A bare audio part makes the model answer with an EMPTY candidate
-    # (finishReason STOP, no content) — it needs to be told what to do.
+    # (finishReason STOP, no content) - it needs to be told what to do.
     STT_INSTRUCTION = "Transcribe this audio verbatim. Output only the transcript text. " \
       "Do not add commentary, headings, speaker labels, or translations.".freeze
 
     def build_stt_payload(part, language)
       hint = language.to_s.strip
       instruction = STT_INSTRUCTION.dup
-      # Pin the language when the caller knows it (BCP-47, e.g. "my-MM") —
+      # Pin the language when the caller knows it (BCP-47, e.g. "my-MM") -
       # without a hint the model can mis-detect Burmese on noisy audio.
       instruction << " The audio language is #{hint}."
 
@@ -394,7 +394,7 @@ module SpeechService
       code = response&.code.to_i
       @last_http_status = response ? code : nil
       unless code == 200
-        # Silent non-200s cost a full debugging session once — always log the
+        # Silent non-200s cost a full debugging session once - always log the
         # body so a provider regression or quota wall is visible in the logs.
         Rails.logger.error("#{LOG_PREFIX} API #{@last_http_status || 'no-response'}: #{response&.body.to_s[0, 300]}")
         return nil
@@ -407,7 +407,7 @@ module SpeechService
     end
 
     # Transient provider failures (no response, 5xx overload spikes, 429
-    # throttling) get one quick retry — Gemini 503 "high demand" spikes
+    # throttling) get one quick retry - Gemini 503 "high demand" spikes
     # usually clear within seconds, while definitive 4xx answers fail fast.
     def post_json_with_retry(path, payload, attempts: 2)
       attempts.times do |index|
@@ -465,7 +465,7 @@ module SpeechService
       parts = Array(response.dig("candidates", 0, "content", "parts")).reject { |part| part["thought"] == true }
 
       # When the model emits dedicated transcription parts, they are the
-      # verbatim truth — some models ALSO attach a conversational "answer"
+      # verbatim truth - some models ALSO attach a conversational "answer"
       # text part, and that must never be mistaken for the transcript.
       transcript = parts.filter_map { |part| part.dig("audioTranscription", "text").presence }
       return transcript.join(" ").strip if transcript.any?

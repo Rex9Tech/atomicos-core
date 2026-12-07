@@ -25,7 +25,7 @@ module EmailService
 
       message = ActionMailer::Base.mail(
         to: to,
-        from: from.presence || AppConfig::FROM_EMAIL,
+        from: from.presence || SettingService.get(SettingConstants::Keys::EMAIL_FROM_ADDRESS),
         reply_to: reply_to.presence,
         subject: subject.to_s,
         body: rendered_body,

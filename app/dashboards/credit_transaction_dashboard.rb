@@ -5,7 +5,7 @@ require "administrate/base_dashboard"
 class CreditTransactionDashboard < Administrate::BaseDashboard
   # How an individual transaction is referenced across the console.
   def display_resource(credit_transaction)
-    "#{credit_transaction.kind} #{credit_transaction.amount} — #{credit_transaction.user&.email || credit_transaction.user_id}"
+    "#{credit_transaction.kind} #{credit_transaction.amount} - #{credit_transaction.user&.email || credit_transaction.user_id}"
   end
 
   # ATTRIBUTE_TYPES
@@ -31,7 +31,7 @@ class CreditTransactionDashboard < Administrate::BaseDashboard
     updated_at: Field::DateTime
   }.freeze
 
-  # COLLECTION_ATTRIBUTES — index table columns.
+  # COLLECTION_ATTRIBUTES - index table columns.
   COLLECTION_ATTRIBUTES = %i[
     user
     kind
@@ -83,7 +83,7 @@ class CreditTransactionDashboard < Administrate::BaseDashboard
     undiscarded_at
   ].freeze
 
-  # Search-field filters — type e.g. "spend:", "grant:", "chat:", "meeting_summary:"
+  # Search-field filters - type e.g. "spend:", "grant:", "chat:", "meeting_summary:"
   COLLECTION_FILTERS = {
     spend: ->(resources) { resources.where(kind: "spend") },
     grant: ->(resources) { resources.where(kind: "grant") },

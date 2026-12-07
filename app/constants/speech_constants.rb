@@ -31,6 +31,7 @@ module SpeechConstants
     RIFF_STREAM_SIZE = 0xFFFFFFFF
 
     RECOGNITION_PATH = "/speech/recognition/conversation/cognitiveservices/v1".freeze
+    AZURE_HOST_TEMPLATE = "wss://%<region>s.stt.speech.microsoft.com".freeze
     FORMAT = "simple".freeze
     IDLE_TIMEOUT_SECONDS = AppConfig::SPEECH_LIVE_IDLE_TIMEOUT_SECONDS
     MAX_SESSION_SECONDS = AppConfig::SPEECH_LIVE_MAX_SESSION_SECONDS
@@ -73,6 +74,7 @@ module SpeechConstants
     AUDIO = "audio".freeze
 
     # Azure Speech REST synthesis
+    AZURE_HOST_TEMPLATE = "https://%<region>s.tts.speech.microsoft.com".freeze
     AZURE_PATH = "/cognitiveservices/v1".freeze
     AZURE_OUTPUT_FORMAT = "audio-16khz-128kbitrate-mono-mp3".freeze
     AZURE_SSML_CONTENT_TYPE = "application/ssml+xml".freeze

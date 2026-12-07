@@ -3,7 +3,7 @@
 # Best-effort text extraction for uploaded documents so the AI can actually
 # read attachments (PDF via poppler's pdftotext, DOCX via unzip, plain text
 # formats read directly). Runs at upload time while the raw bytes are still
-# available on the request's tempfile. Never raises — failures return nil.
+# available on the request's tempfile. Never raises - failures return nil.
 class DocumentExtractionService
   MAX_CHARS = 12_000
   READ_BYTES = 400_000
@@ -12,9 +12,9 @@ class DocumentExtractionService
     txt text md markdown csv tsv json xml log yml yaml ini cfg conf
   ].freeze
 
-  # file       — ActionDispatch::Http::UploadedFile (or anything with tempfile/path)
-  # extension  — downcased original extension, e.g. "pdf"
-  # content_type — the upload's content type, e.g. "text/plain"
+  # file       - ActionDispatch::Http::UploadedFile (or anything with tempfile/path)
+  # extension  - downcased original extension, e.g. "pdf"
+  # content_type - the upload's content type, e.g. "text/plain"
   def self.extract(file:, extension:, content_type: nil)
     path = file_path(file)
     return nil if path.blank? || !File.exist?(path)

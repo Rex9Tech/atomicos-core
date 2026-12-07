@@ -16,7 +16,7 @@ module SpeechService
       end
     end
 
-    # Minitest 6 no longer ships minitest/mock — stub via singleton methods.
+    # Minitest 6 no longer ships minitest/mock - stub via singleton methods.
     def stub_method(object, name, value)
       object.define_singleton_method(name) do |*args|
         value.respond_to?(:call) ? value.call(*args) : value
@@ -54,7 +54,7 @@ module SpeechService
       path, payload = captured
       assert_match(/gemini-3\.5-flash:generateContent/, path)
 
-      # The model needs an instruction — a bare audio part yields an empty
+      # The model needs an instruction - a bare audio part yields an empty
       # candidate (finishReason STOP, no content).
       instruction = payload.dig("contents", 0, "parts", 0)
       assert_match(/transcribe/i, instruction["text"].to_s)
@@ -197,7 +197,7 @@ module SpeechService
       end
 
       assert_equal({ text: "မင်္ဂလာပါ" }, result)
-      # Flash models reject audioTranscriptionConfig — the hint rides on the
+      # Flash models reject audioTranscriptionConfig - the hint rides on the
       # instruction text instead.
       instruction = captured.dig("contents", 0, "parts", 0, "text").to_s
       assert_match(/my-MM/, instruction)

@@ -29,7 +29,7 @@ en:
     response_queued: "Your message is queued. You can keep using the app while AI works on it."
     already_processing: "AI is already working on a message in this room"
     response_ready: "Your AI response is ready"
-    response_ready_context: "Your AI response is ready — %{context}"
+    response_ready_context: "Your AI response is ready - %{context}"
     response_failed: "AI could not complete your message. Please try again."
     room_busy: "Wait for the current AI response before changing this room"
     queue_failed: "AI could not queue your message. Please try again."

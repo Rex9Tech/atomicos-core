@@ -10,17 +10,13 @@ module SpeechService
     READ_TIMEOUT_SECONDS = 120
     OPEN_TIMEOUT_SECONDS = 20
 
-    def initialize
-      @base_url = AppConfig::SPEECH_SERVICE_BASE_URL.to_s.chomp("/")
-    end
-
     def text_to_speech(text:, voice_name: nil)
       payload = { SpeechConstants::Tts::TEXT => text }
       payload[SpeechConstants::Tts::VOICE_NAME] = voice_name if voice_name.present?
       payload[SpeechConstants::Tts::RETURN_FILE] = true
 
       map_tts(
-        request_http(AppConfig::SPEECH_TTS_ENDPOINT_PATH, parse_json: false) do |request|
+        request_http(SettingService.get(SettingConstants::Keys::SPEECH_TTS_ENDPOINT_PATH), parse_json: false) do |request|
           request["Content-Type"] = "application/json"
           request.body = payload.to_json
         end
@@ -28,13 +24,13 @@ module SpeechService
     end
 
     def speech_to_text_from_file(audio:)
-      map_stt(post_multipart(AppConfig::SPEECH_STT_ENDPOINT_PATH, audio: audio))
+      map_stt(post_multipart(SettingService.get(SettingConstants::Keys::SPEECH_STT_ENDPOINT_PATH), audio: audio))
     end
 
     def speech_to_text_from_url(audio_url:)
       payload = { SpeechConstants::Stt::AUDIO_URL => audio_url }
 
-      map_stt(post_json(AppConfig::SPEECH_STT_ENDPOINT_PATH, payload))
+      map_stt(post_json(SettingService.get(SettingConstants::Keys::SPEECH_STT_ENDPOINT_PATH), payload))
     end
 
     private
@@ -62,7 +58,7 @@ module SpeechService
     end
 
     def request_http(path, parse_json: true)
-      uri = URI.parse("#{@base_url}#{path}")
+      uri = URI.parse("#{base_url}#{path}")
       http = Net::HTTP.new(uri.host || "localhost", uri.port || 80)
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = OPEN_TIMEOUT_SECONDS
@@ -142,6 +138,10 @@ module SpeechService
       Rails.logger.info("#{LOG_PREFIX} STT Success: #{body}")
 
       { text: body["data"]["text"].to_s }
+    end
+
+    def base_url
+      SettingService.get(SettingConstants::Keys::SPEECH_SERVICE_BASE_URL).to_s.chomp("/")
     end
 
     def provider_error_message

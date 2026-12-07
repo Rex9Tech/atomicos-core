@@ -52,7 +52,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
     end
   end
 
-  # DELETE /v1/admin/categories/:id (soft discard — atoms keep their history)
+  # DELETE /v1/admin/categories/:id (soft discard - atoms keep their history)
   def destroy
     @category.discard!
 

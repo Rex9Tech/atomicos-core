@@ -1,55 +1,95 @@
 # frozen_string_literal: true
 
 # app/controllers/v1/admin/settings_controller.rb
-#
-# Dedicated admin management for singleton application-wide configuration
-# (free signup credits, feedback rewards, MyanMyanPay toggle, store links).
 class V1::Admin::SettingsController < V1::ApplicationController
+  before_action :set_setting, only: %i[show update update_reset]
+
   # GET /v1/admin/settings
-  def show
+  def index
+    filters = filter_params
+    settings = Setting.by_category(filters[:category])
+                      .search_query(filters[:search])
+    settings = sort(
+      settings,
+      columns: SortConstants::Columns::SETTING,
+      default_direction: SortConstants::Order::ASC
+    )
+    pagy, records = pagy(:offset, settings, limit: filters[:limit])
+    serialized = SettingSerializer.collection_pagy(records, pagy)
+
     render_json_response(
       status_code: 200,
-      message: "Settings fetched",
-      data: AppSetting.current.admin_payload
+      message: setting_message(MessageService::Setting::FETCHED),
+      data: serialized[:data],
+      meta: serialized[:meta].merge(
+        categories: SettingConstants::Category::ALL,
+        integrations: SettingService.integration_statuses
+      )
     )
   end
 
-  # PUT /v1/admin/settings
-  def update
-    setting = AppSetting.current
+  # GET /v1/admin/settings/:id
+  def show
+    render_json_response(
+      status_code: 200,
+      message: setting_message(MessageService::Setting::FETCHED),
+      data: SettingSerializer.record(@setting)
+    )
+  end
 
-    if setting.update(settings_params)
-      render_json_response(
-        status_code: 200,
-        message: "Settings updated",
-        data: setting.admin_payload
-      )
-    else
-      render_json_response(
-        status_code: 422,
-        message: "Failed to update settings",
-        error: setting.errors.full_messages.join(", ")
-      )
-    end
+  # PUT /v1/admin/settings/:id
+  def update
+    setting = SettingService.update!(@setting, value: setting_params[:value])
+
+    render_json_response(
+      status_code: 200,
+      message: setting_message(MessageService::Setting::UPDATED),
+      data: SettingSerializer.record(setting)
+    )
+  rescue ActiveRecord::RecordInvalid => error
+    render_json_response(
+      status_code: 422,
+      message: setting_message(MessageService::Setting::UPDATE_FAILED),
+      error: error.record.errors.full_messages.to_sentence
+    )
+  end
+
+  # POST /v1/admin/settings/:id/reset
+  def update_reset
+    setting = SettingService.reset!(@setting)
+
+    render_json_response(
+      status_code: 200,
+      message: setting_message(MessageService::Setting::RESET),
+      data: SettingSerializer.record(setting)
+    )
   end
 
   private
 
-  def settings_params
-    params.permit(
-      :free_credits_enabled,
-      :free_credits_amount,
-      :feedback_reward_enabled,
-      :feedback_reward_credits,
-      :credits_per_usd,
-      :subscription_credits_rollover,
-      :myanmyanpay_enabled,
-      :ios_store_url,
-      :android_store_url
+  def permission_resource_name
+    IamConstants::Resource::SETTINGS
+  end
+
+  def set_setting
+    @setting = Setting.find(params.permit(:id)[:id])
+  rescue ActiveRecord::RecordNotFound
+    render_json_response(
+      status_code: 404,
+      message: setting_message(MessageService::Setting::NOT_FOUND),
+      error: setting_message(MessageService::Setting::NOT_FOUND)
     )
   end
 
-  def permission_resource_name
-    IamConstants::Resource::SETTINGS
+  def filter_params
+    params.permit(:category, :search, :limit, :page)
+  end
+
+  def setting_params
+    params.require(:setting).permit(:value)
+  end
+
+  def setting_message(key, **options)
+    MessageService::Setting.t(key, **options)
   end
 end

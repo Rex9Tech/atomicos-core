@@ -46,7 +46,7 @@ end
    - **Single-Field & Composite Join Unique Indexes Permitted & Standard**:
      - Single-field natural unique keys (`ai_profiles.key`, `coupons.code`, `payment_products.code`, `assets.url`, `iam_roles.name`, `iam_permissions.name`, `client_versions.number`, `client_versions.ios_build_number`, `client_versions.android_build_number`) enforce physical table-wide uniqueness at the database level.
      - Composite join/association unique keys (`iam_role_permissions [role_id, permission_id]`, `iam_user_roles [user_id, role_id]`, `iam_permissions [resource, action]`, `client_user_versions [user_id, platform]`) are standard and prevent duplicate join relations in the database.
-     - Complex domain entitlements (`accesses [user_id, product_id]`, `user_notifications [user_id, operation_id]`) utilize clean standard query indexes with lifecycle uniqueness managed in Rails models.
+     - Composite domain constraints utilize targeted unique indexes (`accesses [user_id, product_id]`) alongside model validations (`UserNotification#operation_id` scoped to `user_id`).
    - **Zero Raw SQL Partial Indexes**: Raw SQL `WHERE` clauses (e.g. `where: "discarded_at IS NULL"`) in migrations are prohibited.
    - **Zero Sequence/Reordering Collisions**: Multi-column sequence unique indexes on ordering/positional columns are banned to prevent drag-and-drop / re-indexing deadlocks.
    - **Model-Led Business Validation Authority**: Model validations enforce uniqueness across all records (including discarded/recycled records). This ensures administrators are immediately alerted if an entity already exists in the Recycle Bin ("has already been taken"), prompting them to restore it (`undiscard`) or permanently purge it from the bin (`destroy`) before creating a duplicate.
@@ -116,10 +116,10 @@ erDiagram
 | :----------------------- | :--------- | :------: | :------------------ | :--------------------------------------- |
 | `id`                     | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                              |
 | `name`                   | `string`   |    ✔️    | `NULL`              | Full display name (max 50 chars)         |
-| `username`               | `string`   |    ❌    | —                   | Unique handle (`[a-z0-9_]`, 3..30 chars) |
+| `username`               | `string`   |    ❌    | -                   | Unique handle (`[a-z0-9_]`, 3..30 chars) |
 | `email`                  | `string`   |    ❌    | `""`                | Unique email address                     |
 | `encrypted_password`     | `string`   |    ❌    | `""`                | Bcrypt encrypted hash                    |
-| `jti`                    | `string`   |    ❌    | —                   | Devise JWT revocation identifier         |
+| `jti`                    | `string`   |    ❌    | -                   | Devise JWT revocation identifier         |
 | `stripe_customer_id`     | `string`   |    ✔️    | `NULL`              | Stripe Customer ID (`cus_...`)           |
 | `credits`                | `decimal`  |    ❌    | `0.0`               | Unified decimal credit balance `(14,4)`  |
 | `preferences`            | `jsonb`    |    ❌    | `{}`                | Typed `User::Preferences` (`alerts_enabled`, `alert_lead_minutes`) |
@@ -146,8 +146,8 @@ erDiagram
 | `undiscarded_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                       |
 | `discarded_at`           | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                    |
 | `undiscarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp        |
-| `created_at`             | `datetime` |    ❌    | —                   | Timestamp                                |
-| `updated_at`             | `datetime` |    ❌    | —                   | Timestamp                                |
+| `created_at`             | `datetime` |    ❌    | -                   | Timestamp                                |
+| `updated_at`             | `datetime` |    ❌    | -                   | Timestamp                                |
 
 **Indexes**:
 
@@ -180,7 +180,7 @@ erDiagram
 | Column              | Type       | Nullable | Default             | Description / Notes                             |
 | :------------------ | :--------- | :------: | :------------------ | :---------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                     |
-| `name`              | `string`   |    ❌    | —                   | Role name (e.g. `super_admin`, `admin`, `user`) |
+| `name`              | `string`   |    ❌    | -                   | Role name (e.g. `super_admin`, `admin`, `user`) |
 | `description`       | `text`     |    ✔️    | `NULL`              | Human-readable role description                 |
 | `system`            | `boolean`  |    ✔️    | `false`             | Protected system role flag                      |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                               |
@@ -189,8 +189,8 @@ erDiagram
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                              |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                           |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp               |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                       |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                       |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                       |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                       |
 
 **Indexes**:
 
@@ -208,17 +208,17 @@ erDiagram
 | Column              | Type       | Nullable | Default             | Description / Notes                                                                                                                                                                                                                                                                                                                                                                                                       |
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `name`              | `string`   |    ❌    | —                   | Unique identifier (e.g. `read_users`, `create_payments`)                                                                                                                                                                                                                                                                                                                                                                  |
-| `action`            | `string`   |    ❌    | —                   | Enum: `read`, `create`, `update`, `delete`                                                                                                                                                                                                                                                                                                                                                                                |
-| `resource`          | `string`   |    ❌    | —                   | Enum of 23 canonical resources (`users`, `accesses`, `assets`, `notifications`, `feedbacks`, `analytics`, `speech`, `ai_profiles`, `ai_runs`, `chat_rooms`, `chat_messages`, `client_logs`, `client_versions`, `client_user_versions`, `iam_roles`, `iam_permissions`, `iam_user_roles`, `payment_products`, `payment_payments`, `payment_subscriptions`, `payment_purchases`, `payment_coupons`, `payment_user_coupons`) |
+| `name`              | `string`   |    ❌    | -                   | Unique identifier (e.g. `read_users`, `create_payments`)                                                                                                                                                                                                                                                                                                                                                                  |
+| `action`            | `string`   |    ❌    | -                   | Enum: `read`, `create`, `update`, `delete`                                                                                                                                                                                                                                                                                                                                                                                |
+| `resource`          | `string`   |    ❌    | -                   | Enum of 23 canonical resources (`users`, `accesses`, `assets`, `notifications`, `feedbacks`, `analytics`, `speech`, `ai_profiles`, `ai_runs`, `chat_rooms`, `chat_messages`, `client_logs`, `client_versions`, `client_user_versions`, `iam_roles`, `iam_permissions`, `iam_user_roles`, `payment_products`, `payment_payments`, `payment_subscriptions`, `payment_purchases`, `payment_coupons`, `payment_user_coupons`) |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                                                                                                                                                                                                                                                                                                                                                                                         |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **Indexes**:
 
@@ -241,16 +241,16 @@ erDiagram
 | Column              | Type       | Nullable | Default             | Description / Notes               |
 | :------------------ | :--------- | :------: | :------------------ | :-------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                       |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                  |
-| `role_id`           | `uuid`     |    ❌    | —                   | FK to `iam_roles.id`              |
+| `user_id`           | `uuid`     |    ❌    | -                   | FK to `users.id`                  |
+| `role_id`           | `uuid`     |    ❌    | -                   | FK to `iam_roles.id`              |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                 |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder               |
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp             |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                         |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                         |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                         |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                         |
 
 **Indexes & Foreign Keys**:
 
@@ -276,16 +276,16 @@ erDiagram
 | Column              | Type       | Nullable | Default             | Description / Notes               |
 | :------------------ | :--------- | :------: | :------------------ | :-------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                       |
-| `role_id`           | `uuid`     |    ❌    | —                   | FK to `iam_roles.id`              |
-| `permission_id`     | `uuid`     |    ❌    | —                   | FK to `iam_permissions.id`        |
+| `role_id`           | `uuid`     |    ❌    | -                   | FK to `iam_roles.id`              |
+| `permission_id`     | `uuid`     |    ❌    | -                   | FK to `iam_permissions.id`        |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                 |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder               |
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp             |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                         |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                         |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                         |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                         |
 
 **Indexes & Foreign Keys**:
 
@@ -306,14 +306,14 @@ erDiagram
 | Column                   | Type       | Nullable | Default             | Description / Notes                                                                                         |
 | :----------------------- | :--------- | :------: | :------------------ | :---------------------------------------------------------------------------------------------------------- |
 | `id`                     | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                 |
-| `code`                   | `string`   |    ❌    | —                   | Immutable unique product code (10 alphanumeric chars)                                                       |
-| `name`                   | `string`   |    ❌    | —                   | Product display name                                                                                        |
+| `code`                   | `string`   |    ❌    | -                   | Immutable unique product code (10 alphanumeric chars)                                                       |
+| `name`                   | `string`   |    ❌    | -                   | Product display name                                                                                        |
 | `description`            | `text`     |    ✔️    | `NULL`              | Marketing / plan description                                                                                |
-| `unit_amount`              | `integer`  |    ❌    | —                   | Price in smallest currency unit (cents, 0 = Free)                                                           |
+| `unit_amount`              | `integer`  |    ❌    | -                   | Price in smallest currency unit (cents, 0 = Free)                                                           |
 | `mmk_amount`               | `integer`  |    ✔️    | `NULL`              | Fixed MMK checkout price for Myanmar / MyanMyanPay                                                          |
 | `available_on_myanmyanpay` | `boolean`  |    ❌    | `false`             | Enable MyanMyanPay checkout for this product                                                                |
 | `credits`                  | `decimal`  |    ❌    | `0.0`               | Unified decimal credits granted `(14,4)`                                                                    |
-| `currency`               | `string`   |    ❌    | —                   | Currency code (e.g. `usd`)                                                                                  |
+| `currency`               | `string`   |    ❌    | -                   | Currency code (e.g. `usd`)                                                                                  |
 | `interval`               | `string`   |    ✔️    | `NULL`              | Billing interval: `day`, `week`, `month`, `year`, or `NULL` (one-time / free)                               |
 | `active`                 | `boolean`  |    ❌    | `true`              | Availability status                                                                                         |
 | `stripe_product_id`      | `string`   |    ✔️    | `NULL`              | Stripe product identifier (`prod_...`). NULL if unavailable on Stripe / free                                |
@@ -326,8 +326,8 @@ erDiagram
 | `undiscarded_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                                          |
 | `discarded_at`           | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                       |
 | `undiscarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                                                                           |
-| `created_at`             | `datetime` |    ❌    | —                   | Timestamp                                                                                                   |
-| `updated_at`             | `datetime` |    ❌    | —                   | Timestamp                                                                                                   |
+| `created_at`             | `datetime` |    ❌    | -                   | Timestamp                                                                                                   |
+| `updated_at`             | `datetime` |    ❌    | -                   | Timestamp                                                                                                   |
 
 **Indexes**:
 
@@ -348,22 +348,22 @@ erDiagram
 | Column                          | Type       | Nullable | Default             | Description / Notes                                                        |
 | :------------------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------------------- |
 | `id`                            | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                |
-| `user_id`                       | `uuid`     |    ❌    | —                   | FK to `users.id`                                                           |
-| `product_id`                    | `uuid`     |    ❌    | —                   | FK to `payment_products.id`                                                |
+| `user_id`                       | `uuid`     |    ❌    | -                   | FK to `users.id`                                                           |
+| `product_id`                    | `uuid`     |    ❌    | -                   | FK to `payment_products.id`                                                |
 | `provider`                      | `string`   |    ❌    | `"stripe"`          | Payment provider: `stripe`, `google_play`, `app_store`, `myanmyanpay`      |
-| `provider_subscription_id`      | `string`   |    ❌    | —                   | Universal provider subscription identifier (e.g. `sub_...` or store token) |
+| `provider_subscription_id`      | `string`   |    ❌    | -                   | Universal provider subscription identifier (e.g. `sub_...` or store token) |
 | `provider_customer_id`          | `string`   |    ✔️    | `NULL`              | Provider Customer ID (e.g. `cus_...`)                                      |
 | `provider_subscription_item_id` | `string`   |    ✔️    | `NULL`              | Provider Subscription Item ID (e.g. `si_...`)                              |
 | `provider_price_id`             | `string`   |    ✔️    | `NULL`              | Universal provider price / plan identifier (e.g. `price_...`)              |
 | `status`                        | `string`   |    ❌    | `"incomplete"`      | Status: `incomplete`, `active`, `past_due`, `canceled`, `trialing`, etc.   |
-| `currency`                      | `string`   |    ❌    | —                   | Lowercase ISO currency code                                                |
-| `unit_amount`                   | `integer`  |    ❌    | —                   | Price snapshot in minor currency units                                     |
+| `currency`                      | `string`   |    ❌    | -                   | Lowercase ISO currency code                                                |
+| `unit_amount`                   | `integer`  |    ❌    | -                   | Price snapshot in minor currency units                                     |
 | `quantity`                      | `integer`  |    ❌    | `1`                 | Subscription item quantity                                                 |
-| `interval`                      | `string`   |    ❌    | —                   | Recurring interval: `day`, `week`, `month`, or `year`                      |
+| `interval`                      | `string`   |    ❌    | -                   | Recurring interval: `day`, `week`, `month`, or `year`                      |
 | `interval_count`                | `integer`  |    ❌    | `1`                 | Number of intervals between billings                                       |
-| `current_period_start`          | `datetime` |    ❌    | —                   | Subscription period start in UTC                                           |
-| `current_period_end`            | `datetime` |    ❌    | —                   | Subscription period end in UTC                                             |
-| `started_at`                    | `datetime` |    ❌    | —                   | Subscription start timestamp in UTC                                        |
+| `current_period_start`          | `datetime` |    ❌    | -                   | Subscription period start in UTC                                           |
+| `current_period_end`            | `datetime` |    ❌    | -                   | Subscription period end in UTC                                             |
+| `started_at`                    | `datetime` |    ❌    | -                   | Subscription start timestamp in UTC                                        |
 | `ended_at`                      | `datetime` |    ✔️    | `NULL`              | When subscription ceased                                                   |
 | `cancel_at`                     | `datetime` |    ✔️    | `NULL`              | Scheduled future cancellation time                                         |
 | `canceled_at`                   | `datetime` |    ✔️    | `NULL`              | Timestamp cancellation was requested                                       |
@@ -378,8 +378,8 @@ erDiagram
 | `undiscarded_by_id`             | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                         |
 | `discarded_at`                  | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                      |
 | `undiscarded_at`                | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                                          |
-| `created_at`                    | `datetime` |    ❌    | —                   | Timestamp                                                                  |
-| `updated_at`                    | `datetime` |    ❌    | —                   | Timestamp                                                                  |
+| `created_at`                    | `datetime` |    ❌    | -                   | Timestamp                                                                  |
+| `updated_at`                    | `datetime` |    ❌    | -                   | Timestamp                                                                  |
 
 **Indexes & Foreign Keys**:
 
@@ -406,17 +406,17 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                   | Type       | Nullable | Default                     | Description / Notes                                    |
 | :----------------------- | :--------- | :------: | :-------------------------- | :----------------------------------------------------- |
 | `id`                     | `uuid`     |    ❌    | `gen_random_uuid()`         | Primary Key                                            |
-| `user_id`                | `uuid`     |    ❌    | —                           | FK to `users.id`                                       |
-| `product_id`             | `uuid`     |    ❌    | —                           | FK to `payment_products.id`                            |
+| `user_id`                | `uuid`     |    ❌    | -                           | FK to `users.id`                                       |
+| `product_id`             | `uuid`     |    ❌    | -                           | FK to `payment_products.id`                            |
 | `provider`               | `string`   |    ❌    | `"stripe"`                  | Payment provider: `stripe`, `google_play`, `app_store`, `myanmyanpay` |
-| `provider_payment_id`    | `string`   |    ❌    | —                           | Universal provider payment/order/transaction ID        |
+| `provider_payment_id`    | `string`   |    ❌    | -                           | Universal provider payment/order/transaction ID        |
 | `provider_charge_id`     | `string`   |    ✔️    | `NULL`                      | Universal provider charge identifier                   |
 | `provider_customer_id`   | `string`   |    ✔️    | `NULL`                      | Universal provider customer identifier                 |
 | `client_secret`          | `string`   |    ✔️    | `NULL`                      | Client secret for frontend SDK                         |
-| `unit_amount`            | `integer`  |    ❌    | —                           | Amount in minor currency units                         |
+| `unit_amount`            | `integer`  |    ❌    | -                           | Amount in minor currency units                         |
 | `amount_received`        | `integer`  |    ✔️    | `0`                         | Actual captured amount in cents                        |
 | `amount_capturable`      | `integer`  |    ✔️    | `0`                         | Authorized amount ready for capture                    |
-| `currency`               | `string`   |    ❌    | —                           | Currency code (e.g. `usd`)                             |
+| `currency`               | `string`   |    ❌    | -                           | Currency code (e.g. `usd`)                             |
 | `status`                 | `string`   |    ❌    | `"requires_payment_method"` | Payment status: `succeeded`, `processing`, etc.        |
 | `payment_method_id`      | `string`   |    ✔️    | `NULL`                      | Payment method identifier                              |
 | `payment_method_type`    | `string`   |    ✔️    | `NULL`                      | Payment method category (e.g. `card`, `in_app`)        |
@@ -432,8 +432,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`      | `uuid`     |    ✔️    | `NULL`                      | Auditing: Restorer                                     |
 | `discarded_at`           | `datetime` |    ✔️    | `NULL`                      | Soft delete timestamp                                  |
 | `undiscarded_at`         | `datetime` |    ✔️    | `NULL`                      | Soft delete restoration timestamp                      |
-| `created_at`             | `datetime` |    ❌    | —                           | Timestamp                                              |
-| `updated_at`             | `datetime` |    ❌    | —                           | Timestamp                                              |
+| `created_at`             | `datetime` |    ❌    | -                           | Timestamp                                              |
+| `updated_at`             | `datetime` |    ❌    | -                           | Timestamp                                              |
 
 **Indexes & Foreign Keys**:
 
@@ -458,13 +458,13 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :---------------------- | :--------- | :------: | :------------------ | :--------------------------------------------- |
 | `id`                    | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                    |
 | `provider`              | `string`   |    ❌    | `"stripe"`          | Provider: `stripe`, `google_play`, `app_store`, `myanmyanpay` |
-| `provider_event_id`     | `string`   |    ❌    | —                   | Unique provider event ID (e.g. `evt_...`)      |
-| `event_type`            | `string`   |    ❌    | —                   | Provider event name (e.g. `invoice.paid`)      |
+| `provider_event_id`     | `string`   |    ❌    | -                   | Unique provider event ID (e.g. `evt_...`)      |
+| `event_type`            | `string`   |    ❌    | -                   | Provider event name (e.g. `invoice.paid`)      |
 | `status`                | `string`   |    ❌    | `"pending"`         | `pending`, `processing`, `processed`, `failed` |
 | `livemode`              | `boolean`  |    ❌    | `false`             | True if production mode                        |
 | `payload`               | `jsonb`    |    ❌    | `{}`                | Complete raw event payload                     |
 | `attempt_count`         | `integer`  |    ❌    | `0`                 | Number of processing attempts                  |
-| `received_at`           | `datetime` |    ❌    | —                   | When HTTP webhook was received                 |
+| `received_at`           | `datetime` |    ❌    | -                   | When HTTP webhook was received                 |
 | `processing_started_at` | `datetime` |    ✔️    | `NULL`              | Processing dispatch start                      |
 | `processed_at`          | `datetime` |    ✔️    | `NULL`              | Successful completion time                     |
 | `last_error`            | `text`     |    ✔️    | `NULL`              | Backtrace/error of failed execution            |
@@ -474,8 +474,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                             |
 | `discarded_at`          | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                          |
 | `undiscarded_at`        | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp              |
-| `created_at`            | `datetime` |    ❌    | —                   | Timestamp                                      |
-| `updated_at`            | `datetime` |    ❌    | —                   | Timestamp                                      |
+| `created_at`            | `datetime` |    ❌    | -                   | Timestamp                                      |
+| `updated_at`            | `datetime` |    ❌    | -                   | Timestamp                                      |
 
 **Indexes**:
 
@@ -495,11 +495,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column               | Type       | Nullable | Default             | Description / Notes                                           |
 | :------------------- | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
 | `id`                 | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `title`              | `string`   |    ❌    | —                   | Marketing title / description of the promotion                |
+| `title`              | `string`   |    ❌    | -                   | Marketing title / description of the promotion                |
 | `description`        | `text`     |    ✔️    | `NULL`              | Detailed promo terms or campaign notes                        |
-| `code`               | `string`   |    ❌    | —                   | Uppercase unique promo code (e.g. `SAVE20`, `REF-ALICE`)      |
+| `code`               | `string`   |    ❌    | -                   | Uppercase unique promo code (e.g. `SAVE20`, `REF-ALICE`)      |
 | `coupon_type`        | `integer`  |    ❌    | `0`                 | Enum: `0: percentage` (1-100%), `1: fixed` (minor units)      |
-| `amount`             | `integer`  |    ❌    | —                   | Discount magnitude: percentage (1-100) or fixed minor units   |
+| `amount`             | `integer`  |    ❌    | -                   | Discount magnitude: percentage (1-100) or fixed minor units   |
 | `currency`           | `string`   |    ✔️    | `NULL`              | Minor units currency (e.g. `usd`). Nullable for percentage    |
 | `metadata`           | `jsonb`    |    ❌    | `{}`                | Arbitrary JSONB metadata payload                              |
 | `max_usage`          | `integer`  |    ❌    | `0`                 | Total allowable redemptions across all users (0 = unlimited)  |
@@ -519,8 +519,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`  | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
 | `discarded_at`       | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
 | `undiscarded_at`     | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                             |
-| `created_at`         | `datetime` |    ❌    | —                   | Timestamp                                                     |
-| `updated_at`         | `datetime` |    ❌    | —                   | Timestamp                                                     |
+| `created_at`         | `datetime` |    ❌    | -                   | Timestamp                                                     |
+| `updated_at`         | `datetime` |    ❌    | -                   | Timestamp                                                     |
 
 **Indexes & Foreign Keys**:
 
@@ -569,10 +569,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                        |
 | :------------------ | :--------- | :------: | :------------------ | :--------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                |
-| `coupon_id`         | `uuid`     |    ❌    | —                   | FK to `coupons.id`                                         |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                           |
-| `product_id`        | `uuid`     |    ❌    | —                   | FK to `payment_products.id`                                |
-| `payment_id`        | `uuid`     |    ❌    | —                   | FK to `payment_purchases.id` or `payment_subscriptions.id` |
+| `coupon_id`         | `uuid`     |    ❌    | -                   | FK to `coupons.id`                                         |
+| `user_id`           | `uuid`     |    ❌    | -                   | FK to `users.id`                                           |
+| `product_id`        | `uuid`     |    ❌    | -                   | FK to `payment_products.id`                                |
+| `payment_id`        | `uuid`     |    ❌    | -                   | FK to `payment_purchases.id` or `payment_subscriptions.id` |
 | `payment_type`      | `integer`  |    ❌    | `0`                 | Enum: `0: purchase`, `1: subscription`                     |
 | `discount_amount`   | `integer`  |    ❌    | `0`                 | Actual discount deducted in minor currency units           |
 | `original_amount`   | `integer`  |    ❌    | `0`                 | Product original price before discount                     |
@@ -584,8 +584,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                         |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                      |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                          |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                  |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                  |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                  |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                  |
 
 **Indexes & Foreign Keys**:
 
@@ -606,10 +606,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                           |
 | :------------------ | :--------- | :------: | :------------------ | :-------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                   |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                              |
-| `product_id`        | `uuid`     |    ❌    | —                   | FK to `payment_products.id`                   |
+| `user_id`           | `uuid`     |    ❌    | -                   | FK to `users.id`                              |
+| `product_id`        | `uuid`     |    ❌    | -                   | FK to `payment_products.id`                   |
 | `status`            | `string`   |    ❌    | `"active"`          | Enum: `active`, `expired`, `revoked`          |
-| `granted_at`        | `datetime` |    ❌    | —                   | When entitlement was activated                |
+| `granted_at`        | `datetime` |    ❌    | -                   | When entitlement was activated                |
 | `expires_at`        | `datetime` |    ✔️    | `NULL`              | Future expiration timestamp (NULL = lifetime) |
 | `expired_at`        | `datetime` |    ✔️    | `NULL`              | Actual expiration timestamp                   |
 | `revoked_at`        | `datetime` |    ✔️    | `NULL`              | Actual administrative revocation timestamp    |
@@ -619,8 +619,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                            |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                         |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                     |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                     |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                     |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                     |
 
 **Indexes & Foreign Keys**:
 
@@ -644,7 +644,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default              | Description / Notes                 |
 | :------------------ | :--------- | :------: | :------------------- | :---------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()`  | Primary Key                         |
-| `user_id`           | `uuid`     |    ❌    | —                    | FK to `users.id`                    |
+| `user_id`           | `uuid`     |    ❌    | -                    | FK to `users.id`                    |
 | `title`             | `string`   |    ✔️    | `"New Conversation"` | Conversation summary / thread title |
 | `metadata`          | `jsonb`    |    ✔️    | `{}`                 | Settings, system context            |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`               | Auditing: Creator                   |
@@ -653,8 +653,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`               | Auditing: Restorer                  |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`               | Soft delete timestamp               |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`               | Soft delete restoration timestamp   |
-| `created_at`        | `datetime` |    ❌    | —                    | Timestamp                           |
-| `updated_at`        | `datetime` |    ❌    | —                    | Timestamp                           |
+| `created_at`        | `datetime` |    ❌    | -                    | Timestamp                           |
+| `updated_at`        | `datetime` |    ❌    | -                    | Timestamp                           |
 
 **Indexes & Foreign Keys**:
 
@@ -673,10 +673,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                                                                                            |
 | :------------------ | :--------- | :------: | :------------------ | :----------------------------------------------------------------------------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                                    |
-| `room_id`           | `uuid`     |    ❌    | —                   | FK to `chat_rooms.id`                                                                                                          |
+| `room_id`           | `uuid`     |    ❌    | -                   | FK to `chat_rooms.id`                                                                                                          |
 | `ai_profile_id`     | `uuid`     |    ✔️    | `NULL`              | Optional FK to `ai_profiles.id` used for provider/model/prompt controls                                                        |
-| `role`              | `string`   |    ❌    | —                   | Role: `user` or `assistant`                                                                                                    |
-| `content`           | `text`     |    ❌    | —                   | Message text content                                                                                                           |
+| `role`              | `string`   |    ❌    | -                   | Role: `user` or `assistant`                                                                                                    |
+| `content`           | `text`     |    ❌    | -                   | Message text content                                                                                                           |
 | `metadata`          | `jsonb`    |    ✔️    | `{}`                | Store accessor: `ai_status`, `model`, `usage`, `temperature`, `tts_status`, `error`, `split_id`, `chunk_index`, `total_chunks` |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                                                                              |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                                                                             |
@@ -684,8 +684,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                                                             |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                                          |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                                                                                              |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                      |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                      |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                      |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                      |
 
 **Indexes & Foreign Keys**:
 
@@ -711,11 +711,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                 | Type       | Nullable | Default             | Description / Notes                        |
 | :--------------------- | :--------- | :------: | :------------------ | :----------------------------------------- |
 | `id`                   | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                |
-| `key`                  | `string`   |    ❌    | —                   | Stable profile key                         |
-| `name`                 | `string`   |    ❌    | —                   | Admin-readable profile name                |
+| `key`                  | `string`   |    ❌    | -                   | Stable profile key                         |
+| `name`                 | `string`   |    ❌    | -                   | Admin-readable profile name                |
 | `enabled`              | `boolean`  |    ❌    | `true`              | Profile kill switch                        |
 | `provider`             | `string`   |    ❌    | `"deepseek"`        | AI provider key                            |
-| `model`                | `string`   |    ❌    | —                   | Provider model name                        |
+| `model`                | `string`   |    ❌    | -                   | Provider model name                        |
 | `temperature`          | `decimal`  |    ❌    | `0.7`               | Sampling control                           |
 | `max_output_tokens`    | `integer`  |    ❌    | `2000`              | Maximum provider output tokens             |
 | `context_max_tokens`   | `integer`  |    ❌    | `8000`              | Context budget for future context builders |
@@ -729,8 +729,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                         |
 | `discarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                      |
 | `undiscarded_at`       | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp          |
-| `created_at`           | `datetime` |    ❌    | —                   | Timestamp                                  |
-| `updated_at`           | `datetime` |    ❌    | —                   | Timestamp                                  |
+| `created_at`           | `datetime` |    ❌    | -                   | Timestamp                                  |
+| `updated_at`           | `datetime` |    ❌    | -                   | Timestamp                                  |
 
 **Indexes & Foreign Keys**:
 
@@ -749,12 +749,12 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :--------------------- | :--------- | :------: | :------------------ | :------------------------------------- |
 | `id`                   | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                            |
 | `ai_profile_id`        | `uuid`     |    ✔️    | `NULL`              | Optional FK to `ai_profiles.id` (null for `transcribe` runs) |
-| `user_id`              | `uuid`     |    ❌    | —                   | FK to `users.id`                       |
+| `user_id`              | `uuid`     |    ❌    | -                   | FK to `users.id`                       |
 | `chat_message_id`      | `uuid`     |    ✔️    | `NULL`              | Optional FK to `chat_messages.id`      |
-| `feature`              | `string`   |    ❌    | —                   | AI feature key (`chat`, `summarize`, `translate`, `analyze`, `transcribe`) |
-| `provider`             | `string`   |    ❌    | —                   | Provider used                          |
-| `model`                | `string`   |    ❌    | —                   | Provider model used                    |
-| `status`               | `string`   |    ❌    | —                   | `processing`, `completed`, or `failed` |
+| `feature`              | `string`   |    ❌    | -                   | AI feature key (`chat`, `summarize`, `translate`, `analyze`, `transcribe`) |
+| `provider`             | `string`   |    ❌    | -                   | Provider used                          |
+| `model`                | `string`   |    ❌    | -                   | Provider model used                    |
+| `status`               | `string`   |    ❌    | -                   | `processing`, `completed`, or `failed` |
 | `input_messages_count` | `integer`  |    ✔️    | `NULL`              | Number of submitted messages           |
 | `input_chars`          | `integer`  |    ✔️    | `NULL`              | Input character count                  |
 | `output_chars`         | `integer`  |    ✔️    | `NULL`              | Output character count                 |
@@ -771,8 +771,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                     |
 | `discarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                  |
 | `undiscarded_at`       | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp      |
-| `created_at`           | `datetime` |    ❌    | —                   | Timestamp                              |
-| `updated_at`           | `datetime` |    ❌    | —                   | Timestamp                              |
+| `created_at`           | `datetime` |    ❌    | -                   | Timestamp                              |
+| `updated_at`           | `datetime` |    ❌    | -                   | Timestamp                              |
 
 **Indexes & Foreign Keys**:
 
@@ -795,8 +795,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                    | Type       | Nullable | Default             | Description / Notes                                    |
 | :------------------------ | :--------- | :------: | :------------------ | :----------------------------------------------------- |
 | `id`                      | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                            |
-| `provider`                | `string`   |    ❌    | —                   | Provider key (`deepseek`, `gemini`, `openai`, `anthropic`, `openrouter`) |
-| `model`                   | `string`   |    ❌    | —                   | Model identifier (`deepseek-chat`, `gpt-4o`, etc.)     |
+| `provider`                | `string`   |    ❌    | -                   | Provider key (`deepseek`, `gemini`, `openai`, `anthropic`, `openrouter`) |
+| `model`                   | `string`   |    ❌    | -                   | Model identifier (`deepseek-chat`, `gpt-4o`, etc.)     |
 | `currency`                | `string`   |    ❌    | `'usd'`             | Pricing currency (standardized to 3-letter lowercase usd) |
 | `input_cost_per_million`  | `decimal`  |    ❌    | `0.0`               | Cost per 1,000,000 uncached input tokens (12,6)        |
 | `cached_cost_per_million` | `decimal`  |    ❌    | `0.0`               | Cost per 1,000,000 prompt cache hit tokens (12,6)      |
@@ -807,8 +807,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`       | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                     |
 | `discarded_at`            | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                  |
 | `undiscarded_at`          | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                      |
-| `created_at`              | `datetime` |    ❌    | —                   | Timestamp                                              |
-| `updated_at`              | `datetime` |    ❌    | —                   | Timestamp                                              |
+| `created_at`              | `datetime` |    ❌    | -                   | Timestamp                                              |
+| `updated_at`              | `datetime` |    ❌    | -                   | Timestamp                                              |
 
 **Indexes & Foreign Keys**:
 
@@ -828,10 +828,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                                                             |
 | :------------------ | :--------- | :------: | :------------------ | :---------------------------------------------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                     |
-| `name`              | `string`   |    ❌    | —                   | File original name / identifier                                                                 |
+| `name`              | `string`   |    ❌    | -                   | File original name / identifier                                                                 |
 | `title`             | `string`   |    ✔️    | `NULL`              | Human-friendly display title (defaults to name / original filename upon creation)               |
 | `description`       | `text`     |    ✔️    | `NULL`              | Optional asset description or caption                                                           |
-| `url`               | `string`   |    ❌    | —                   | Accessible CDN or storage URL                                                                   |
+| `url`               | `string`   |    ❌    | -                   | Accessible CDN or storage URL                                                                   |
 | `storage_key`       | `string`   |    ✔️    | `NULL`              | Cloud bucket path (e.g. `user/{user_id}/avatar_profile_12345.png`)                              |
 | `type`              | `string`   |    ❌    | `"general"`         | Semantic role: `general`, `avatar`, `thumbnail`, `subtitle`, `tts`, `attachment` (STI disabled) |
 | `source`            | `string`   |    ❌    | `"upload"`          | Source: `upload`, `google`                                                                      |
@@ -850,8 +850,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                              |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                           |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete restoration timestamp                                                               |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                       |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                       |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                       |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                       |
 
 **Indexes**:
 
@@ -893,7 +893,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                                                        |
 | `user_id`           | `uuid`     |    ✔️    | `NULL`              | Submitting user (optional for guest feedback)                                                                                                      |
-| `content`           | `text`     |    ❌    | —                   | Feedback message / report                                                                                                                          |
+| `content`           | `text`     |    ❌    | -                   | Feedback message / report                                                                                                                          |
 | `rating`            | `integer`  |    ✔️    | `NULL`              | User rating (1..10)                                                                                                                                |
 | `category`          | `string`   |    ❌    | `"general"`         | Enum: `general`, `bug`, `feature`, `improvement`, etc.                                                                                             |
 | `priority`          | `string`   |    ❌    | `"normal"`          | Enum: `low`, `normal`, `high`, `urgent`                                                                                                            |
@@ -905,14 +905,14 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `os`                | `string`   |    ✔️    | `NULL`              | Operating system                                                                                                                                   |
 | `device`            | `string`   |    ✔️    | `NULL`              | Client hardware                                                                                                                                    |
 | `page`              | `string`   |    ✔️    | `NULL`              | Source page URL or route                                                                                                                           |
-| `metadata`          | `jsonb`    |    ❌    | `{}`                | Diagnostic payload                                                                                                                                 |
+| `metadata`          | `jsonb`    |    ❌    | `{}`                | Validated key-value hash (`Feedback::Metadata`: `app_version`, `locale`, `user_agent`, `viewport`)                                               |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                                                                                                  |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                                                                                                 |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                                                                                                                |
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                                                                                 |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                                                              |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                          |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                          |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                          |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                          |
 
 **Indexes & Foreign Keys**:
 
@@ -940,7 +940,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :--------------------- | :--------- | :------: | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                   | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                                                        |
 | `user_id`              | `uuid`     |    ✔️    | `NULL`              | Authenticated user (if logged in)                                                                                                                  |
-| `message`              | `string`   |    ❌    | —                   | Error message string                                                                                                                               |
+| `message`              | `string`   |    ❌    | -                   | Error message string                                                                                                                               |
 | `severity`             | `string`   |    ❌    | `"error"`           | `debug`, `info`, `warning`, `error`, `critical`                                                                                                    |
 | `platform`             | `string`   |    ✔️    | `NULL`              | `web`, `ios`, `android`                                                                                                                            |
 | `environment`          | `string`   |    ✔️    | `NULL`              | `development`, `staging`, `production`                                                                                                             |
@@ -965,8 +965,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `created_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                                                                                                  |
 | `updated_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                                                                                                 |
 | `discarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                                                              |
-| `created_at`           | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                          |
-| `updated_at`           | `datetime` |    ❌    | —                   | Timestamp                                                                                                                                          |
+| `created_at`           | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                          |
+| `updated_at`           | `datetime` |    ❌    | -                   | Timestamp                                                                                                                                          |
 
 **Indexes & Foreign Keys**:
 
@@ -993,18 +993,17 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                        |
 | :------------------ | :--------- | :------: | :------------------ | :--------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                |
-| `event`             | `string`   |    ❌    | —                   | Unique event key (e.g. `welcome`, `general_announcement`)  |
-| `name`              | `string`   |    ❌    | —                   | Human-readable notification name                           |
+| `event`             | `string`   |    ❌    | -                   | Unique event key (e.g. `welcome`, `general_announcement`)  |
+| `name`              | `string`   |    ❌    | -                   | Human-readable notification name                           |
 | `description`       | `text`     |    ✔️    | `NULL`              | Administrative description                                 |
 | `category`          | `string`   |    ❌    | `broadcast`         | `system`, `marketing`, or `broadcast`                      |
 | `link`              | `string`   |    ✔️    | `NULL`              | Default target navigation URL/path                         |
 | `cta_text`          | `string`   |    ✔️    | `NULL`              | Call-to-action button text for destination link            |
 | `clients`           | `string[]` |    ❌    | `['web', 'mobile']` | Target client platforms (`web`, `mobile`)                  |
 | `admin`             | `boolean`  |    ❌    | `true`              | Indicates if notification is available for admin broadcast |
-| `metadata`          | `jsonb`    |    ❌    | `{}`                | Custom JSONB metadata payload                              |
+| `metadata`          | `jsonb`    |    ❌    | `{}`                | Validated key-value hash (`Notification::Metadata`: `source`, `product_name`, `active_until`, `amount`, `currency`) |
 | `in_app_title`      | `string`   |    ✔️    | `NULL`              | In-app notification title template                         |
 | `in_app_body`       | `text`     |    ✔️    | `NULL`              | In-app notification body template                          |
-| `in_app_data`       | `jsonb`    |    ❌    | `{}`                | Custom in-app payload / placeholders                       |
 | `push_title`        | `string`   |    ✔️    | `NULL`              | Push notification title template                           |
 | `push_body`         | `text`     |    ✔️    | `NULL`              | Push notification body template                            |
 | `push_template_id`  | `string`   |    ✔️    | `NULL`              | Provider-agnostic push template ID                         |
@@ -1019,8 +1018,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Undiscard actor FK (`users.id`)                            |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                      |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Undiscard timestamp                                        |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                  |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                  |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                  |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                  |
 
 **Indexes & Foreign Keys**:
 
@@ -1031,18 +1030,22 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 ### 10.2. `user_notifications`
 
-- **Model**: [`UserNotification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user_notification.rb)
+- **Model**: [`UserNotification`](app/models/user_notification.rb)
 - **Description**: Persistent historical inbox store for user in-app notifications dispatched via ActionCable WebSocket. Stores immutable snapshot text rendered at dispatch time.
 
 | Column              | Type       | Nullable | Default             | Description / Notes                                                   |
 | :------------------ | :--------- | :------: | :------------------ | :-------------------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                           |
-| `user_id`           | `uuid`     |    ❌    | —                   | Recipient user FK (`users.id`)                                        |
+| `user_id`           | `uuid`     |    ❌    | -                   | Recipient user FK (`users.id`)                                        |
 | `notification_id`   | `uuid`     |    ✔️    | `NULL`              | Originating notification FK (`notifications.id`, nullified on delete) |
-| `title`             | `string`   |    ❌    | —                   | Immutable rendered title                                              |
-| `message`           | `text`     |    ❌    | —                   | Immutable rendered body message                                       |
+| `title`             | `string`   |    ❌    | -                   | Immutable rendered title                                              |
+| `message`           | `text`     |    ❌    | -                   | Immutable rendered body message                                       |
 | `link`              | `string`   |    ✔️    | `NULL`              | Deep link target URL or app route                                     |
-| `metadata`          | `jsonb`    |    ❌    | `{}`                | Custom payload / metadata                                             |
+| `clients`           | `string[]` |    ❌    | `["web", "mobile"]` | Target client channels (`web`, `mobile`)                              |
+| `metadata`          | `jsonb`    |    ❌    | `{}`                | Custom payload / metadata (`UserNotification::Metadata`)              |
+| `operation_id`      | `string`   |    ✔️    | `NULL`              | Idempotent operation key scoped to `user_id`                          |
+| `operation_type`    | `string`   |    ✔️    | `NULL`              | Operation classification (`NotificationConstants::OperationType`)     |
+| `operation_status`  | `string`   |    ✔️    | `NULL`              | Lifecycle status (`NotificationConstants::OperationStatus`)           |
 | `read_at`           | `datetime` |    ✔️    | `NULL`              | Read status timestamp                                                 |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Creator FK (`users.id`)                                               |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Last updater FK (`users.id`)                                          |
@@ -1050,14 +1053,14 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Undiscard actor FK (`users.id`)                                       |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                 |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Undiscard timestamp                                                   |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp                                                             |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp                                                             |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp                                                             |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp                                                             |
 
 **Indexes & Foreign Keys**:
 
 - `index_user_notifications_on_user_id_and_created_at` (`user_id`, `created_at`)
 - `index_user_notifications_on_user_id_and_read_at` (`user_id`, `read_at`)
-- `index_user_notifications_on_user_id_and_operation_id` (`user_id`, `operation_id`) — idempotency scoped uniqueness via model validation (`validates :operation_id, uniqueness: { scope: :user_id }, allow_nil: true`)
+- `index_user_notifications_on_user_id_and_operation_id` (`user_id`, `operation_id`) - composite lookup index alongside model-level uniqueness validation when `operation_id` is present
 - `index_user_notifications_on_discarded_at` (`discarded_at`)
 - FK to `users(id)` on delete cascade.
 - FK to `notifications(id)` on delete nullify.
@@ -1075,30 +1078,30 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column                 | Type       | Nullable | Default             | Description / Notes                                                                                           |
 | :--------------------- | :--------- | :------: | :------------------ | :------------------------------------------------------------------------------------------------------------ |
 | `id`                   | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                                                   |
-| `number`               | `string`   |    ❌    | —                   | Marketing semver `x.y.z`, unique among kept rows                                                              |
-| `title`                | `string`   |    ❌    | —                   | Release title                                                                                                 |
+| `number`               | `string`   |    ❌    | -                   | Marketing semver `x.y.z`, unique among kept rows                                                              |
+| `title`                | `string`   |    ❌    | -                   | Release title                                                                                                 |
 | `description`          | `text`     |    ✔️    | `NULL`              | Release notes                                                                                                 |
 | `is_force_update`      | `boolean`  |    ❌    | `false`             | Client::Version flag; public check exposes computed `must_update`, not this column                            |
 | `status`               | `string`   |    ❌    | `"draft"`           | Frozen enum: `draft`, `published`, `yanked` (`VersionConstants::Status`). Unique among kept `published` rows. |
 | `released_at`          | `datetime` |    ✔️    | `NULL`              | Set on first publish if blank; future value = scheduled. UTC.                                                 |
 | `ios_build_number`     | `integer`  |    ✔️    | `NULL`              | Informational iOS `CFBundleVersion`; unique among kept when present. Not used for `must_update`.              |
 | `android_build_number` | `integer`  |    ✔️    | `NULL`              | Informational Android `versionCode`; unique among kept when present. Not used for `must_update`.              |
-| `metadata`             | `jsonb`    |    ❌    | `{}`                | JSONB metadata payload                                                                                        |
+| `metadata`             | `jsonb`    |    ❌    | `{}`                | Validated key-value hash (`Client::Version::Metadata`: `release_notes`, `min_os_version`)                     |
 | `created_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                                                             |
 | `updated_by_id`        | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                                                            |
 | `discarded_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                                                                           |
 | `undiscarded_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                                                            |
 | `discarded_at`         | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                                                         |
 | `undiscarded_at`       | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                                                                             |
-| `created_at`           | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                                                               |
-| `updated_at`           | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                                                               |
+| `created_at`           | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                                                               |
+| `updated_at`           | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                                                               |
 
 **Indexes & Foreign Keys**:
 
 - `index_client_versions_on_number` (`number`, unique)
 - `index_client_versions_on_ios_build_number` (`ios_build_number`, unique)
 - `index_client_versions_on_android_build_number` (`android_build_number`, unique)
-- `index_client_versions_on_status` (`status`) — single published version enforced via `yank_other_published_versions` model callback
+- `index_client_versions_on_status` (`status`) - single published version enforced via `yank_other_published_versions` model callback
 - `index_client_versions_on_released_at` (`released_at`)
 - `index_client_versions_on_discarded_at` (`discarded_at`)
 - FKs: audit columns → `users(id)`.
@@ -1113,20 +1116,20 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                              |
 | :------------------ | :--------- | :------: | :------------------ | :--------------------------------------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                      |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                                 |
-| `platform`          | `string`   |    ❌    | —                   | Frozen enum: `web`, `android`, `ios` (`AuthConstants::Platform`) |
-| `number`            | `string`   |    ❌    | —                   | Client marketing semver last reported                            |
-| `build_number`      | `integer`  |    ✔️    | `NULL`              | Client `version_code` snapshot; informational only               |
+| `user_id`           | `uuid`     |    ❌    | -                   | FK to `users.id`                                                 |
+| `platform`          | `string`   |    ❌    | -                   | Frozen enum: `web`, `android`, `ios` (`AuthConstants::Platform`) |
+| `number`            | `string`   |    ❌    | -                   | Client marketing semver last reported                            |
+| `build_number`      | `integer`  |    ✔️    | `NULL`              | Client `build_number` snapshot; informational only               |
 | `version_id`        | `uuid`     |    ✔️    | `NULL`              | Matching `Client::Version` if `number` matches a version         |
-| `last_seen_at`      | `datetime` |    ❌    | —                   | Last successful authenticated check (UTC)                        |
+| `last_seen_at`      | `datetime` |    ❌    | -                   | Last successful authenticated check (UTC)                        |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                               |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                              |
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                               |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                            |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                                |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                  |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                  |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                  |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                  |
 
 **Indexes & Foreign Keys**:
 
@@ -1148,9 +1151,9 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                           |
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `recording_id`      | `uuid`     |    ❌    | —                   | FK to `recordings.id`                                         |
+| `recording_id`      | `uuid`     |    ❌    | -                   | FK to `recordings.id`                                         |
 | `atom_id`           | `uuid`     |    ✔️    | `NULL`              | Optional FK to `atoms.id` (linked on recording finish)        |
-| `sequence_index`    | `integer`  |    ❌    | —                   | Zero-based sequential slice index (`>= 0`)                    |
+| `sequence_index`    | `integer`  |    ❌    | -                   | Zero-based sequential slice index (`>= 0`)                    |
 | `started_at_secs`   | `float`    |    ✔️    | `NULL`              | Slice start offset in seconds                                 |
 | `ended_at_secs`     | `float`    |    ✔️    | `NULL`              | Slice end offset in seconds                                   |
 | `segments`          | `jsonb`    |    ❌    | `[]`                | Speaker-labeled transcript segments for this slice            |
@@ -1162,8 +1165,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
 
 **Indexes & Foreign Keys**:
 
@@ -1182,11 +1185,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column              | Type       | Nullable | Default             | Description / Notes                                           |
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `user_id`           | `uuid`     |    ❌    | —                   | FK to `users.id`                                              |
-| `amount`            | `decimal`  |    ❌    | —                   | Credit delta (`(14,4)`: `+` grant, `-` spend)                 |
-| `balance_after`     | `decimal`  |    ❌    | —                   | Resulting user balance `(14,4)`                               |
-| `kind`              | `string`   |    ❌    | —                   | `grant` or `spend` (`CreditConstants::Kind::ALL`)             |
-| `source`            | `string`   |    ✔️    | `NULL`              | `signup`, `backfill`, `purchase:*`, `subscription:*`, `subscription_reset`, `feedback_reward`, `chat`, `meeting_summary`, `transcription` |
+| `user_id`           | `uuid`     |    ❌    | -                   | FK to `users.id`                                              |
+| `amount`            | `decimal`  |    ❌    | -                   | Credit delta (`(14,4)`: `+` grant, `-` spend)                 |
+| `balance_after`     | `decimal`  |    ❌    | -                   | Resulting user balance `(14,4)`                               |
+| `kind`              | `string`   |    ❌    | -                   | `grant` or `spend` (`CreditConstants::Kind::ALL`)             |
+| `source`            | `string`   |    ✔️    | `NULL`              | `signup`, `backfill`, `purchase:*`, `subscription:*`, `subscription_reset`, `chat`, `meeting_summary`, `transcription` |
 | `metadata`          | `jsonb`    |    ✔️    | `{}`                | Typed `CreditTransaction::Metadata`                           |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
@@ -1194,36 +1197,36 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
 | `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
 | `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`        | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
 
 ---
 
-### 11.5. `app_settings`
+### 11.5. `settings`
 
-- **Model**: [`AppSetting`](app/models/app_setting.rb)
-- **Description**: Singleton global settings table managed via `GET/PUT /v1/admin/settings` and Administrate (`/admin/app_settings`), exposed publicly via `GET /v1/settings/public`.
+- **Model**: [`Setting`](app/models/setting.rb)
+- **Description**: Typed runtime configuration registry (58 seeded keys across `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media`) synced via `SettingService.sync_defaults!`, managed via `GET/PUT /v1/admin/settings/:id`, `POST /v1/admin/settings/:id/reset`, and Administrate (`/admin/settings`), and exposed selectively via `GET /v1/settings/public` (including `credits.free_credits_enabled`, `credits.free_credits_amount` defaulting to `10`, `payment.myanmyanpay_enabled`, `store.*`).
 
-| Column                    | Type       | Nullable | Default             | Description / Notes                                           |
-| :------------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
-| `id`                      | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
-| `free_credits_enabled`    | `boolean`  |    ❌    | `true`              | Enable welcome credits on signup                              |
-| `free_credits_amount`     | `decimal`  |    ❌    | `10.0`              | Welcome credit grant `(14,4)`                                 |
-| `credits_per_usd`         | `decimal`  |    ❌    | `30.0`              | Dynamic credits per `$1.00 USD` provider cost `(14,4)`        |
-| `subscription_credits_rollover` | `boolean` | ❌    | `false`             | Roll over unused subscription credits on renewal (`false` = reset) |
-| `feedback_reward_enabled` | `boolean`  |    ❌    | `false`             | Enable one-time feedback reward                               |
-| `feedback_reward_credits` | `decimal`  |    ❌    | `0.0`               | One-time feedback reward credits `(14,4)`                     |
-| `myanmyanpay_enabled`     | `boolean`  |    ❌    | `true`              | Enable MyanMyanPay checkout option                            |
-| `ios_store_url`           | `string`   |    ✔️    | `NULL`              | Apple App Store listing URL                                   |
-| `android_store_url`       | `string`   |    ✔️    | `NULL`              | Google Play Store listing URL                                 |
-| `created_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
-| `updated_by_id`           | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
-| `discarded_by_id`         | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
-| `undiscarded_by_id`       | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
-| `discarded_at`            | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
-| `undiscarded_at`          | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
-| `created_at`              | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
-| `updated_at`              | `datetime` |    ❌    | —                   | Timestamp (UTC)                                               |
+| Column              | Type       | Nullable | Default             | Description / Notes                                           |
+| :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |
+| `id`                | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                   |
+| `key`               | `string`   |    ❌    | -                   | Dotted namespace key (unique index, e.g. `credits.free_credits_amount`) |
+| `category`          | `string`   |    ❌    | -                   | Grouping category (`general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media`) |
+| `label`             | `string`   |    ❌    | -                   | Human-readable setting label                                  |
+| `description`       | `text`     |    ❌    | -                   | Operational hint displayed in Admin Settings                  |
+| `value_type`        | `string`   |    ❌    | -                   | Type contract (`string`, `integer`, `decimal`, `boolean`, `url`) |
+| `value`             | `text`     |    ✔️    | `NULL`              | Current active serialized value                               |
+| `default_value`     | `text`     |    ✔️    | `NULL`              | Baseline default restored on reset                            |
+| `allowed_values`    | `jsonb`    |    ❌    | `[]`                | Optional enum allowlist                                       |
+| `is_public`         | `boolean`  |    ❌    | `false`             | Exposes `key => typed_value` on `/v1/settings/public`         |
+| `created_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                             |
+| `updated_by_id`     | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                            |
+| `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                           |
+| `undiscarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                            |
+| `discarded_at`      | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                         |
+| `undiscarded_at`    | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                             |
+| `created_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
+| `updated_at`        | `datetime` |    ❌    | -                   | Timestamp (UTC)                                               |
 
 ---
 
@@ -1235,10 +1238,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column               | Type       | Nullable | Default             | Description / Notes                                                           |
 | :------------------- | :--------- | :------: | :------------------ | :---------------------------------------------------------------------------- |
 | `id`                 | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                                                   |
-| `user_id`            | `uuid`     |    ❌    | —                   | FK to `users.id`                                                              |
+| `user_id`            | `uuid`     |    ❌    | -                   | FK to `users.id`                                                              |
 | `category_id`        | `uuid`     |    ✔️    | `NULL`              | Optional FK to `categories.id` (`ON DELETE NULL`)                             |
 | `room_id`            | `uuid`     |    ✔️    | `NULL`              | Optional FK to `chat_rooms.id`                                                |
-| `title`              | `string`   |    ❌    | —                   | Concise atom headline                                                         |
+| `title`              | `string`   |    ❌    | -                   | Concise atom headline                                                         |
 | `source`             | `string`   |    ❌    | `"note"`            | Origin: `note`, `url`, `asset`, `share`, `meeting`                            |
 | `status`             | `string`   |    ❌    | `"draft"`           | Lifecycle: `draft`, `processing`, `completed`, `failed`                       |
 | `duration_secs`      | `integer`  |    ✔️    | `NULL`              | Audio / meeting length in seconds                                             |
@@ -1259,8 +1262,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`  | `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                                            |
 | `discarded_at`       | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                                                         |
 | `undiscarded_at`     | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                                             |
-| `created_at`         | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                               |
-| `updated_at`         | `datetime` |    ❌    | —                   | Timestamp (UTC)                                                               |
+| `created_at`         | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                               |
+| `updated_at`         | `datetime` |    ❌    | -                   | Timestamp (UTC)                                                               |
 
 ---
 
@@ -1273,8 +1276,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :---------------- | :--------- | :------: | :------------------ | :------------------------------------------------- |
 | `id`              | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                        |
 | `user_id`         | `uuid`     |    ✔️    | `NULL`              | FK to `users.id` (nullable for system rows)        |
-| `name`            | `string`   |    ❌    | —                   | Neuron display name                                |
-| `slug`            | `string`   |    ❌    | —                   | URL-safe slug (`unique` scoped to `user_id`)       |
+| `name`            | `string`   |    ❌    | -                   | Neuron display name                                |
+| `slug`            | `string`   |    ❌    | -                   | URL-safe slug (`unique` scoped to `user_id`)       |
 | `description`     | `string`   |    ✔️    | `NULL`              | Optional short summary                             |
 | `position`        | `integer`  |    ❌    | `0`                 | Custom workspace sort order                        |
 | `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                  |
@@ -1283,8 +1286,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`| `uuid`    |    ✔️    | `NULL`              | Auditing: Restorer                                 |
 | `discarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                              |
 | `undiscarded_at`  | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                  |
-| `created_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                    |
-| `updated_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                    |
+| `created_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                    |
+| `updated_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                    |
 
 ---
 
@@ -1296,9 +1299,9 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | Column            | Type       | Nullable | Default             | Description / Notes                                 |
 | :---------------- | :--------- | :------: | :------------------ | :-------------------------------------------------- |
 | `id`              | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                         |
-| `user_id`         | `uuid`     |    ❌    | —                   | FK to `users.id`                                    |
+| `user_id`         | `uuid`     |    ❌    | -                   | FK to `users.id`                                    |
 | `atom_id`         | `uuid`     |    ✔️    | `NULL`              | FK to finalized `atoms.id`                          |
-| `title`           | `string`   |    ❌    | —                   | Session title prior to AI summary                   |
+| `title`           | `string`   |    ❌    | -                   | Session title prior to AI summary                   |
 | `status`          | `string`   |    ❌    | `"recording"`       | Lifecycle: `recording`, `paused`, `processing`, `completed` |
 | `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
 | `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
@@ -1310,8 +1313,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_by_id`| `uuid`    |    ✔️    | `NULL`              | Auditing: Restorer                                  |
 | `discarded_at`    | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                               |
 | `undiscarded_at`  | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                   |
-| `created_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                     |
-| `updated_at`      | `datetime` |    ❌    | —                   | Timestamp (UTC)                                     |
+| `created_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+| `updated_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
 
 ---
 
@@ -1319,35 +1322,35 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 | Table Name               | Model                                                                                                           | Domain         | Soft Deletion | Audited | Polymorphic Targets                  |
 | :----------------------- | :-------------------------------------------------------------------------------------------------------------- | :------------- | :-----------: | :-----: | :----------------------------------- |
-| `users`                  | [`User`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user.rb)                                   | IAM            |      ✔️       |   ✔️    | —                                    |
-| `iam_roles`              | [`Iam::Role`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role.rb)                          | IAM            |      ✔️       |   ✔️    | —                                    |
-| `iam_permissions`        | [`Iam::Permission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/permission.rb)              | IAM            |      ✔️       |   ✔️    | —                                    |
-| `iam_user_roles`         | [`Iam::UserRole`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/user_role.rb)                 | IAM            |      ✔️       |   ✔️    | —                                    |
-| `iam_role_permissions`   | [`Iam::RolePermission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role_permission.rb)     | IAM            |      ✔️       |   ✔️    | —                                    |
+| `users`                  | [`User`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user.rb)                                   | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_roles`              | [`Iam::Role`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role.rb)                          | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_permissions`        | [`Iam::Permission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/permission.rb)              | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_user_roles`         | [`Iam::UserRole`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/user_role.rb)                 | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_role_permissions`   | [`Iam::RolePermission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role_permission.rb)     | IAM            |      ✔️       |   ✔️    | -                                    |
 | `payment_products`       | [`Payment::Product`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/product.rb)            | Billing        |      ✔️       |   ✔️    | `assets` (`assetable`)               |
-| `payment_subscriptions`  | [`Payment::Subscription`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/subscription.rb)  | Billing        |      ✔️       |   ✔️    | —                                    |
-| `payment_purchases`      | [`Payment::Purchase`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/purchase.rb)          | Billing        |      ✔️       |   ✔️    | —                                    |
-| `payment_webhook_events` | [`Payment::WebhookEvent`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/webhook_event.rb) | Billing        |      ✔️       |   ✔️    | —                                    |
-| `coupons`                | [`Payment::Coupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/coupon.rb)              | Billing        |      ✔️       |   ✔️    | —                                    |
-| `user_coupons`           | [`Payment::UserCoupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/user_coupon.rb)     | Billing        |      ✔️       |   ✔️    | —                                    |
-| `accesses`               | [`Access`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/access.rb)                               | Access Control |      ✔️       |   ✔️    | —                                    |
-| `chat_rooms`             | [`Chat::Room`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/chat/room.rb)                        | AI / Chat      |      ✔️       |   ✔️    | —                                    |
+| `payment_subscriptions`  | [`Payment::Subscription`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/subscription.rb)  | Billing        |      ✔️       |   ✔️    | -                                    |
+| `payment_purchases`      | [`Payment::Purchase`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/purchase.rb)          | Billing        |      ✔️       |   ✔️    | -                                    |
+| `payment_webhook_events` | [`Payment::WebhookEvent`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/webhook_event.rb) | Billing        |      ✔️       |   ✔️    | -                                    |
+| `coupons`                | [`Payment::Coupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/coupon.rb)              | Billing        |      ✔️       |   ✔️    | -                                    |
+| `user_coupons`           | [`Payment::UserCoupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/user_coupon.rb)     | Billing        |      ✔️       |   ✔️    | -                                    |
+| `accesses`               | [`Access`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/access.rb)                               | Access Control |      ✔️       |   ✔️    | -                                    |
+| `chat_rooms`             | [`Chat::Room`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/chat/room.rb)                        | AI / Chat      |      ✔️       |   ✔️    | -                                    |
 | `chat_messages`          | [`Chat::Message`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/chat/message.rb)                  | AI / Chat      |      ✔️       |   ✔️    | `assets` (`assetable`)               |
-| `ai_profiles`            | [`Ai::Profile`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/profile.rb)                      | AI / Chat      |      ✔️       |   ✔️    | —                                    |
-| `ai_runs`                | [`Ai::Run`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/run.rb)                              | AI / Chat      |      ✔️       |   ✔️    | —                                    |
+| `ai_profiles`            | [`Ai::Profile`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/profile.rb)                      | AI / Chat      |      ✔️       |   ✔️    | -                                    |
+| `ai_runs`                | [`Ai::Run`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/run.rb)                              | AI / Chat      |      ✔️       |   ✔️    | -                                    |
 | `assets`                 | [`Asset`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/asset.rb)                                 | Media          |      ✔️       |   ✔️    | Belongs to `assetable` (Polymorphic) |
-| `feedbacks`              | [`Feedback`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/feedback.rb)                           | Support        |      ✔️       |   ✔️    | —                                    |
-| `client_logs`            | [`Client::Log`](app/models/client/log.rb)                                                                       | Diagnostics    |      ✔️       |   ✔️    | —                                    |
-| `notifications`          | [`Notification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/notification.rb)                   | Notifications  |      ✔️       |   ✔️    | —                                    |
-| `user_notifications`     | [`UserNotification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user_notification.rb)          | Notifications  |      ✔️       |   ✔️    | —                                    |
-| `client_versions`             | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | —                                    |
-| `client_user_versions`        | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | —                                    |
-| `recording_transcripts`       | [`Recording::Transcript`](app/models/recording/transcript.rb)                                                   | Recordings     |      ✔️       |   ✔️    | —                                    |
+| `feedbacks`              | [`Feedback`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/feedback.rb)                           | Support        |      ✔️       |   ✔️    | -                                    |
+| `client_logs`            | [`Client::Log`](app/models/client/log.rb)                                                                       | Diagnostics    |      ✔️       |   ✔️    | -                                    |
+| `notifications`          | [`Notification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/notification.rb)                   | Notifications  |      ✔️       |   ✔️    | -                                    |
+| `user_notifications`     | [`UserNotification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user_notification.rb)          | Notifications  |      ✔️       |   ✔️    | -                                    |
+| `client_versions`             | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | -                                    |
+| `client_user_versions`        | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | -                                    |
+| `recording_transcripts`       | [`Recording::Transcript`](app/models/recording/transcript.rb)                                                   | Recordings     |      ✔️       |   ✔️    | -                                    |
 | `credit_transactions`         | [`CreditTransaction`](app/models/credit_transaction.rb)                                                         | Billing        |      ✔️       |   ✔️    | `CreditTransaction::Metadata`        |
-| `app_settings`                | [`AppSetting`](app/models/app_setting.rb)                                                                       | Settings       |      ✔️       |   ✔️    | —                                    |
+| `settings`                    | [`Setting`](app/models/setting.rb)                                                                              | Settings       |      ✔️       |   ✔️    | -                                    |
 | `atoms`                       | [`Atom`](app/models/atom.rb)                                                                                    | Knowledge      |      ✔️       |   ✔️    | `assets` (`assetable`), `keywords` / `entities` / `search_vector` (GIN + `atoms_search_vector_update` trigger) |
-| `categories`                  | [`Category`](app/models/category.rb)                                                                            | Knowledge      |      ✔️       |   ✔️    | —                                    |
-| `recordings`                  | [`Recording`](app/models/recording.rb)                                                                          | Recordings     |      ✔️       |   ✔️    | —                                    |
+| `categories`                  | [`Category`](app/models/category.rb)                                                                            | Knowledge      |      ✔️       |   ✔️    | -                                    |
+| `recordings`                  | [`Recording`](app/models/recording.rb)                                                                          | Recordings     |      ✔️       |   ✔️    | -                                    |
 
 ---
 

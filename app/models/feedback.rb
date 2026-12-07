@@ -6,6 +6,8 @@ class Feedback < ApplicationRecord
   belongs_to :user, optional: true
   belongs_to :version, class_name: "Client::Version", optional: true
 
+  has_metadata Feedback::Metadata
+
   # ===== ENUMS =====
   enum :status, FeedbackConstants::Status::ALL.index_with(&:itself), prefix: true
   enum :category, FeedbackConstants::Category::ALL.index_with(&:itself), prefix: true

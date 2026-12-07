@@ -2,7 +2,7 @@
 class V1::RecordingsController < V1::ApplicationController
   before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :reprocess ]
 
-  # POST /v1/recordings — start a recording session
+  # POST /v1/recordings - start a recording session
   def create
     title = params[:title]
 
@@ -34,7 +34,7 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
-  # GET /v1/recordings/:id — poll current status
+  # GET /v1/recordings/:id - poll current status
   def show
     render_json_response(
       status_code: 200,
@@ -43,7 +43,7 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
-  # PATCH /v1/recordings/:id — pause/resume/update
+  # PATCH /v1/recordings/:id - pause/resume/update
   def update
     if @recording.update(recording_params)
       render_json_response(
@@ -60,7 +60,7 @@ class V1::RecordingsController < V1::ApplicationController
     end
   end
 
-  # POST /v1/recordings/:id/transcripts — append ordered transcript slices (always-array)
+  # POST /v1/recordings/:id/transcripts - append ordered transcript slices (always-array)
   def create_transcript
     sequence_index = params[:sequence_index].presence || @recording.transcripts.count
     transcripts = Recording::TranscriptService.append!(
@@ -95,7 +95,7 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
-  # POST /v1/recordings/:id/finish — end recording and turn it into an Atom
+  # POST /v1/recordings/:id/finish - end recording and turn it into an Atom
   def create_finish
     # A client-side timeout can land here twice (the request kept running on
     # the server, the app retried). Once finished, return the same payload
@@ -157,7 +157,7 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
-  # POST /v1/recordings/:id/reprocess — re-runs the AI summary when it never
+  # POST /v1/recordings/:id/reprocess - re-runs the AI summary when it never
   # landed: a provider hiccup that exhausted the job's retries, or a finish
   # where the enqueue was lost. Only meaningful for a finished recording with
   # a transcript and no summary yet (retry is idempotent-safe: the job skips

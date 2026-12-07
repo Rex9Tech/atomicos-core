@@ -1,6 +1,6 @@
 # app/controllers/v1/categories_controller.rb
 
-# Personal atom-category taxonomy — every user manages their OWN list.
+# Personal atom-category taxonomy - every user manages their OWN list.
 # (The /v1/admin/categories endpoints remain for admin-panel oversight.)
 class V1::CategoriesController < V1::ApplicationController
   before_action :set_category, only: %i[update destroy]
@@ -52,7 +52,7 @@ class V1::CategoriesController < V1::ApplicationController
     end
   end
 
-  # DELETE /v1/categories/:id (soft discard — atoms keep their content)
+  # DELETE /v1/categories/:id (soft discard - atoms keep their content)
   def destroy
     @category.discard!
 

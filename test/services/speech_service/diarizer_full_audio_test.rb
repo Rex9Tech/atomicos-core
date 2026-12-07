@@ -2,7 +2,7 @@
 #
 # Full-recording diarization: audio is walked in chunks and each chunk gets
 # the voices seen so far as reference samples, so speaker numbering stays
-# stable end to end. Provider calls are faked by subclassing — this pins the
+# stable end to end. Provider calls are faked by subclassing - this pins the
 # chunking, sample chaining and time-offset logic.
 require "test_helper"
 
@@ -32,7 +32,7 @@ class SpeechService::DiarizerFullAudioTest < ActiveSupport::TestCase
     end
   end
 
-  # First chunk succeeds, later chunks fail — a partial transcript is kept.
+  # First chunk succeeds, later chunks fail - a partial transcript is kept.
   class LaterFailingDiarizer < SpeechService::Diarizer
     class << self
       attr_accessor :calls

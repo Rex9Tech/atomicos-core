@@ -32,7 +32,7 @@ class V1::Admin::Payment::CreditsController < V1::ApplicationController
       value.to_d.abs.to_f.round(precision)
     end
 
-    # Purchases are recorded as "purchase:<uuid>" — collapse for readability.
+    # Purchases are recorded as "purchase:<uuid>" - collapse for readability.
     grant_by_source = Hash.new(0.0)
     grant_scope.group(:source).sum(:amount).each do |source, total|
       key = source.to_s.start_with?(CreditConstants::Source::PURCHASE) ? CreditConstants::Source::PURCHASE : source.presence || "other"

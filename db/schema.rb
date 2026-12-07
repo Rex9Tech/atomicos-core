@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -122,31 +122,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
     t.index ["feature"], name: "index_ai_runs_on_feature"
     t.index ["status"], name: "index_ai_runs_on_status"
     t.index ["user_id"], name: "index_ai_runs_on_user_id"
-  end
-
-  create_table "app_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.boolean "free_credits_enabled", default: true, null: false
-    t.decimal "free_credits_amount", precision: 14, scale: 4, default: "10.0", null: false
-    t.decimal "credits_per_usd", precision: 14, scale: 4, default: "30.0", null: false
-    t.string "ios_store_url"
-    t.string "android_store_url"
-    t.uuid "created_by_id"
-    t.uuid "updated_by_id"
-    t.uuid "discarded_by_id"
-    t.uuid "undiscarded_by_id"
-    t.datetime "discarded_at"
-    t.datetime "undiscarded_at"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.boolean "myanmyanpay_enabled", default: true, null: false
-    t.boolean "feedback_reward_enabled", default: false, null: false
-    t.decimal "feedback_reward_credits", precision: 14, scale: 4, default: "0.0", null: false
-    t.boolean "subscription_credits_rollover", default: false, null: false
-    t.index ["created_by_id"], name: "index_app_settings_on_created_by_id"
-    t.index ["discarded_at"], name: "index_app_settings_on_discarded_at"
-    t.index ["discarded_by_id"], name: "index_app_settings_on_discarded_by_id"
-    t.index ["undiscarded_by_id"], name: "index_app_settings_on_undiscarded_by_id"
-    t.index ["updated_by_id"], name: "index_app_settings_on_updated_by_id"
   end
 
   create_table "assets", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -609,7 +584,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
     t.jsonb "metadata", default: {}
     t.string "in_app_title"
     t.text "in_app_body"
-    t.jsonb "in_app_data", default: {}
     t.string "push_title"
     t.text "push_body"
     t.string "push_template_id"
@@ -1222,6 +1196,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
     t.index ["user_id"], name: "index_recordings_on_user_id"
   end
 
+  create_table "settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "key", null: false
+    t.string "category", null: false
+    t.string "label", null: false
+    t.text "description", null: false
+    t.string "value_type", null: false
+    t.text "value"
+    t.text "default_value"
+    t.jsonb "allowed_values", default: [], null: false
+    t.boolean "is_public", default: false, null: false
+    t.datetime "discarded_at"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.datetime "undiscarded_at"
+    t.uuid "undiscarded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["category"], name: "index_settings_on_category"
+    t.index ["discarded_at"], name: "index_settings_on_discarded_at"
+    t.index ["is_public"], name: "index_settings_on_is_public"
+    t.index ["key"], name: "index_settings_on_key", unique: true
+  end
+
   create_table "solid_cable_messages", force: :cascade do |t|
     t.binary "channel", null: false
     t.binary "payload", null: false
@@ -1524,10 +1522,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
   add_foreign_key "ai_runs", "users", column: "discarded_by_id"
   add_foreign_key "ai_runs", "users", column: "undiscarded_by_id"
   add_foreign_key "ai_runs", "users", column: "updated_by_id"
-  add_foreign_key "app_settings", "users", column: "created_by_id"
-  add_foreign_key "app_settings", "users", column: "discarded_by_id"
-  add_foreign_key "app_settings", "users", column: "undiscarded_by_id"
-  add_foreign_key "app_settings", "users", column: "updated_by_id"
   add_foreign_key "assets", "assets", column: "parent_asset_id"
   add_foreign_key "assets", "users", column: "created_by_id"
   add_foreign_key "assets", "users", column: "discarded_by_id"
@@ -1651,6 +1645,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_180000) do
   add_foreign_key "recordings", "users", column: "discarded_by_id"
   add_foreign_key "recordings", "users", column: "undiscarded_by_id"
   add_foreign_key "recordings", "users", column: "updated_by_id"
+  add_foreign_key "settings", "users", column: "created_by_id"
+  add_foreign_key "settings", "users", column: "discarded_by_id"
+  add_foreign_key "settings", "users", column: "undiscarded_by_id"
+  add_foreign_key "settings", "users", column: "updated_by_id"
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade

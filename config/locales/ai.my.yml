@@ -29,7 +29,7 @@ my:
     response_queued: "မက်ဆေ့ခ်ျကို တန်းစီထားပြီး လုပ်ဆောင်နေပါသည်။"
     already_processing: "ဤစကားဝိုင်းတွင် AI လုပ်ဆောင်နေဆဲ ဖြစ်ပါသည်"
     response_ready: "AI အဖြေ အဆင်သင့် ဖြစ်ပါပြီ"
-    response_ready_context: "AI အဖြေ အဆင်သင့် ဖြစ်ပါပြီ — %{context}"
+    response_ready_context: "AI အဖြေ အဆင်သင့် ဖြစ်ပါပြီ - %{context}"
     response_failed: "AI အဖြေ မရပါ။ ထပ်စမ်းပါ။"
     room_busy: "လက်ရှိ AI အဖြေကို ခဏစောင့်ပေးပါ"
     queue_failed: "AI မက်ဆေ့ခ်ျ တန်းစီ၍ မရပါ။ ထပ်စမ်းပါ။"

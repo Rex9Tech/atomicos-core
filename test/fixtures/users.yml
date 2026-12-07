@@ -2,7 +2,7 @@
 #
 # Repaired Sept 2026: the scaffold-era skeleton was missing the NOT NULL
 # columns `username` and `jti` (and referenced the long-gone `password_digest`)
-# — it broke `fixtures :all` for every test run. Fixtures skip validations,
+# - it broke `fixtures :all` for every test run. Fixtures skip validations,
 # so a placeholder digest is fine until a test really signs in.
 
 one:

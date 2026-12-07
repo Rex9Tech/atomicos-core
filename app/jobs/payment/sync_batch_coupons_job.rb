@@ -33,7 +33,7 @@ module Payment
         if stripe_configured?
           sync_coupon(coupon)
         else
-          # No Stripe rail on this deployment — the coupon is local; activate
+          # No Stripe rail on this deployment - the coupon is local; activate
           # it immediately so batch codes are redeemable as soon as created.
           mark_synced_locally(coupon)
         end

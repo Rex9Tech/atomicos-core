@@ -25,7 +25,7 @@ module SpeechService
     OPEN_TIMEOUT_SECONDS = 20
     READ_TIMEOUT_SECONDS = 300
     TRANSIENT_RETRY_SLEEP_SECONDS = 3
-    # Long recordings overflow a single synchronous call's patience — same
+    # Long recordings overflow a single synchronous call's patience - same
     # policy as the Gemini provider: past LONG_AUDIO_SECONDS, transcribe in
     # CHUNK_SECONDS slices and join them in order.
     CHUNK_SECONDS = 120
@@ -49,7 +49,7 @@ module SpeechService
       @last_http_status = nil
     end
 
-    # Live transcription has no OpenRouter transport — the Gemini Live
+    # Live transcription has no OpenRouter transport - the Gemini Live
     # session (direct API) handles it.
     def start_live_stt(language: nil, on_event:, socket: nil)
       gemini_provider.start_live_stt(language: language, on_event: on_event, socket: socket)
@@ -113,7 +113,7 @@ module SpeechService
     end
 
     # One transcription with a graceful cascade: (1) with the language hint
-    # when the caller knows it (BCP-47 — without it the model can mis-detect
+    # when the caller knows it (BCP-47 - without it the model can mis-detect
     # Burmese), (2) without it (the endpoint can reject options the routed
     # provider does not support). Transient failures get one quick retry.
     def transcribe_blob(bytes, format, language)
@@ -189,21 +189,21 @@ module SpeechService
     def fallback_to_gemini_file(audio:, language:, reason:)
       return { error: provider_error_message } if gemini_unavailable?
 
-      Rails.logger.warn("#{LOG_PREFIX} #{reason} — falling back to the direct Gemini provider")
+      Rails.logger.warn("#{LOG_PREFIX} #{reason} - falling back to the direct Gemini provider")
       gemini_provider.speech_to_text_from_file(audio: audio, language: language)
     end
 
     def fallback_to_gemini_url(audio_url:, language:, reason:)
       return { error: provider_error_message } if gemini_unavailable?
 
-      Rails.logger.warn("#{LOG_PREFIX} #{reason} — falling back to the direct Gemini provider")
+      Rails.logger.warn("#{LOG_PREFIX} #{reason} - falling back to the direct Gemini provider")
       gemini_provider.speech_to_text_from_url(audio_url: audio_url, language: language)
     end
 
     def fallback_to_gemini_bytes(bytes, filename, language)
       return { error: provider_error_message } if gemini_unavailable?
 
-      Rails.logger.warn("#{LOG_PREFIX} transcription failed — falling back to the direct Gemini provider")
+      Rails.logger.warn("#{LOG_PREFIX} transcription failed - falling back to the direct Gemini provider")
       tempfile = Tempfile.new([ "atomicos_or_fallback", File.extname(filename.to_s).presence || ".wav" ])
       tempfile.binmode
       tempfile.write(bytes)
@@ -347,7 +347,7 @@ module SpeechService
       @last_http_status = response.code.to_i
       body = response.body.to_s
       unless response.code.to_i == 200
-        # Log the provider's own wording — quota walls and credit errors are
+        # Log the provider's own wording - quota walls and credit errors are
         # otherwise invisible behind the generic code.
         Rails.logger.error("#{LOG_PREFIX} API #{response.code}: #{body[0, 300]}")
         return nil

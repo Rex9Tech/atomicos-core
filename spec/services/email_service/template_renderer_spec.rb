@@ -14,7 +14,7 @@ RSpec.describe EmailService::TemplateRenderer do
       expect(html).to include("Reset your passcode")
       expect(html).to include("user@example.com")
       expect(html).to include("https://example.com/reset?token=&lt;bad&gt;")
-      expect(html).to include("REX<span style=\"color:#ffffff;\">ONE</span>")
+      expect(html).to include('ATOMIC<span style="color:#22C55E;">OS</span>')
       expect(html).to include("ALERT CENTER")
     end
 
@@ -35,13 +35,13 @@ RSpec.describe EmailService::TemplateRenderer do
       html = described_class.render(
         "payment_purchase_confirmation",
         user_name: "Rex",
-        product_name: "RexOne Pro Tier",
+        product_name: "AtomicOS Pro Tier",
         amount: "$99.00",
         date: "September 21, 2026"
       )
 
       expect(html).to include("Payment successful")
-      expect(html).to include("RexOne Pro Tier")
+      expect(html).to include("AtomicOS Pro Tier")
       expect(html).to include("$99.00")
       expect(html).to include("September 21, 2026")
       expect(html).to include("Amount")
@@ -84,7 +84,7 @@ RSpec.describe EmailService::TemplateRenderer do
 
     it "renders security and welcome templates" do
       welcome_html = described_class.render("welcome", user_name: "Rex")
-      expect(welcome_html).to include("Welcome to RexOne")
+      expect(welcome_html).to include("Welcome to AtomicOS")
       expect(welcome_html).to include("Rex")
 
       alert_html = described_class.render("sign_in_alert", user_name: "Rex", time: "14:30 UTC")
@@ -122,7 +122,7 @@ RSpec.describe EmailService::TemplateRenderer do
       expect(html).to include("50% OFF")
       expect(html).to include("Oct 1, 2026")
       expect(html).to include("Offer limited to the first 500 redemptions.")
-      expect(html).to include("&copy; 2026 RexOne Ecosystem")
+      expect(html).to include("&copy; #{Time.current.year} Rex9. All rights reserved.")
     end
 
     it "escapes untrusted user input to prevent HTML injection" do
@@ -158,7 +158,7 @@ RSpec.describe EmailService::TemplateRenderer do
       html = described_class.render(
         "payment_failed",
         user_name: "Rex",
-        product_name: "RexOne Pro",
+        product_name: "AtomicOS Pro",
         due_date: "Oct 1, 2026",
         link: "/payment"
       )
@@ -172,7 +172,7 @@ RSpec.describe EmailService::TemplateRenderer do
 
   describe ".subject" do
     it "resolves standard template subjects and custom overrides" do
-      expect(described_class.subject("email_confirmation")).to eq("Confirm your RexOne email")
+      expect(described_class.subject("email_confirmation")).to eq("Confirm your AtomicOS email")
       expect(described_class.subject("email_confirmation", subject: "Custom Subject: {{code}}", code: "123")).to eq("Custom Subject: 123")
       expect(described_class.subject("custom_campaign_notice")).to eq("Custom Campaign Notice")
     end

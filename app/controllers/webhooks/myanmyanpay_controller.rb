@@ -5,7 +5,7 @@
 # MyanMyanPay callback endpoint (register as callbackUrl with the gateway):
 #   POST https://<core-host>/webhooks/myanmyanpay
 #
-# Signature (x-mmpay-nonce + x-mmpay-signature) is authoritative — a browser
+# Signature (x-mmpay-nonce + x-mmpay-signature) is authoritative - a browser
 # redirect or an unsigned request is never payment proof. Verified events are
 # persisted idempotently (unique provider + provider_event_id = transactionRefId)
 # and finalized asynchronously by Payment::ProcessWebhookJob.

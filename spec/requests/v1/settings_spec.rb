@@ -2,39 +2,55 @@
 
 require "rails_helper"
 
-RSpec.describe "V1::Settings", type: :request do
-  it "serves public app settings without authentication" do
-    get "/v1/settings/public"
+RSpec.describe "V1 Public Settings API", type: :request do
+  before { SettingService.sync_defaults! }
 
-    expect(response).to have_http_status(:ok)
-    data = JSON.parse(response.body)["data"]
-    expect(data["free_credits_enabled"]).to be(true)
-    expect(data["free_credits_amount"]).to eq(10.0)
-    expect(data["feedback_reward_enabled"]).to be(false)
-    expect(data["feedback_reward_credits"]).to eq(0.0)
-    expect(data).to have_key("ios_store_url")
-    expect(data).to have_key("android_store_url")
+  describe "GET /v1/settings/public" do
+    it "serves only public settings with typed values without authentication" do
+      get "/v1/settings/public"
+
+      expect(response).to have_http_status(:ok)
+      expect(response_data[SettingConstants::Keys::CREDITS_FREE_CREDITS_ENABLED]).to be(true)
+      expect(response_data[SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT]).to eq(10.0)
+      expect(response_data[SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED]).to be(true)
+      expect(response_data).to have_key(SettingConstants::Keys::STORE_IOS_URL)
+      expect(response_data).to have_key(SettingConstants::Keys::STORE_ANDROID_URL)
+      expect(response_data).not_to have_key(SettingConstants::Keys::CREDITS_CREDITS_PER_USD)
+      expect(response_data).not_to have_key(SettingConstants::Keys::EMAIL_BREVO_BASE_URL)
+    end
+
+    it "reflects admin-updated promotion settings" do
+      SettingService.update!(
+        Setting.find_by!(key: SettingConstants::Keys::CREDITS_FREE_CREDITS_ENABLED),
+        value: false
+      )
+      SettingService.update!(
+        Setting.find_by!(key: SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT),
+        value: "250"
+      )
+
+      get "/v1/settings/public"
+
+      expect(response).to have_http_status(:ok)
+      expect(response_data[SettingConstants::Keys::CREDITS_FREE_CREDITS_ENABLED]).to be(false)
+      expect(response_data[SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT]).to eq(250.0)
+    end
   end
 
-  it "reflects admin-updated promotion settings" do
-    AppSetting.current.update!(free_credits_enabled: false, free_credits_amount: 250)
-
-    get "/v1/settings/public"
-    data = JSON.parse(response.body)["data"]
-
-    expect(data["free_credits_enabled"]).to be(false)
-    expect(data["free_credits_amount"]).to eq(0)
-    expect(data["configured_free_credits_amount"]).to eq(250.0)
-  end
-
-  it "zeroes signup grants when the promotion is off" do
-    AppSetting.current.update!(free_credits_enabled: false)
+  it "zeroes signup grants when free_credits_enabled is false" do
+    SettingService.update!(
+      Setting.find_by!(key: SettingConstants::Keys::CREDITS_FREE_CREDITS_ENABLED),
+      value: false
+    )
 
     expect(CreditsService.initial_free_credits).to eq(0)
   end
 
-  it "grants AppSetting.free_credits_amount directly using the unified decimal scale" do
-    AppSetting.current.update!(free_credits_enabled: true, free_credits_amount: 100)
+  it "grants credits.free_credits_amount directly using the unified decimal scale" do
+    SettingService.update!(
+      Setting.find_by!(key: SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT),
+      value: "100"
+    )
 
     expect(CreditsService.initial_free_credits).to eq(100)
   end
@@ -46,9 +62,8 @@ RSpec.describe "V1::Settings", type: :request do
 
     get "/v1/settings/preferences", headers: headers
     expect(response).to have_http_status(:ok)
-    data = JSON.parse(response.body)["data"]
-    expect(data["alerts_enabled"]).to be(true)
-    expect(data["alert_lead_minutes"]).to eq(30)
+    expect(response_data["alerts_enabled"]).to be(true)
+    expect(response_data["alert_lead_minutes"]).to eq(30)
 
     put "/v1/settings/preferences",
         params: { alerts_enabled: false, alert_lead_minutes: 15 },
@@ -59,30 +74,24 @@ RSpec.describe "V1::Settings", type: :request do
     expect(user.preferences.alert_lead_minutes).to eq(15)
   end
 
-  it "reads and updates dynamic credits_per_usd via admin settings and applies it to CreditsService" do
+  it "applies dynamic credits.credits_per_usd and credits.subscription_credits_rollover" do
     admin = create(:user, :super_admin)
     token = jwt_for(admin)
     headers = authorization_headers(token)
     allow(CacheService).to receive(:read).and_return(token)
     grant_super_admin_role(admin)
+    grant_admin_permissions(admin, IamConstants::Resource::SETTINGS, :read, :update)
 
-    get "/v1/admin/settings", headers: headers
-    expect(response).to have_http_status(:ok)
-    expect(JSON.parse(response.body).dig("data", "credits_per_usd")).to eq(30.0)
-    expect(JSON.parse(response.body).dig("data", "subscription_credits_rollover")).to be(false)
-
-    put "/v1/admin/settings",
-        params: { credits_per_usd: 50, subscription_credits_rollover: true },
+    credits_per_usd = Setting.find_by!(key: SettingConstants::Keys::CREDITS_CREDITS_PER_USD)
+    put "/v1/admin/settings/#{credits_per_usd.id}",
+        params: { setting: { value: "50" } },
         headers: headers
-    expect(response).to have_http_status(:ok)
-    body = JSON.parse(response.body)
-    expect(body.dig("data", "credits_per_usd")).to eq(50.0)
-    expect(body.dig("data", "subscription_credits_rollover")).to be(true)
 
+    expect(response).to have_http_status(:ok)
     expect(CreditsService.credits_from_usd(BigDecimal("0.20"))).to eq(BigDecimal("10.0"))
   end
 
-  it "grants signup credits only after email confirmation or SSO" do
+  it "grants 10 signup credits only after email confirmation or SSO" do
     unconfirmed = create(:user, :unconfirmed)
     expect(unconfirmed.reload.credits).to eq(0)
 

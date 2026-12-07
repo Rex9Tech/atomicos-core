@@ -10,7 +10,7 @@ module MediaService
     # @param input_path [String] path to the source video file
     # @param output_path [String] optional path for the compressed output (defaults to input_path with _compressed suffix)
     # @return [String] path to the compressed file
-    # @raise [MediaService::CompressionError] if FFmpeg fails
+    # @raise [MediaService::Error] if FFmpeg fails
     def self.compress(input_path, output_path: nil)
       new(input_path, output_path: output_path).compress
     end
@@ -30,13 +30,13 @@ module MediaService
     private
 
     def validate_input!
-      raise CompressionError, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
-      raise CompressionError, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
+      raise Error, "Input file not found: #{@input_path}" unless File.exist?(@input_path)
+      raise Error, "Input file is empty: #{@input_path}" if File.zero?(@input_path)
     end
 
     def validate_output!
-      raise CompressionError, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
-      raise CompressionError, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
+      raise Error, "Output file not created: #{@output_path}" unless File.exist?(@output_path)
+      raise Error, "Output file is empty: #{@output_path}" if File.zero?(@output_path)
     end
 
     def run_ffmpeg!
@@ -47,28 +47,28 @@ module MediaService
 
       unless status.success?
         Rails.logger.error("#{LOG_PREFIX} FFmpeg failed (exit #{status.exitstatus}): #{stderr.last(500)}")
-        raise CompressionError, "FFmpeg exited with status #{status.exitstatus}: #{stderr.last(200)}"
+        raise Error, "FFmpeg exited with status #{status.exitstatus}: #{stderr.last(200)}"
       end
 
       Rails.logger.info("#{LOG_PREFIX} Compression complete: #{File.size(@input_path)} -> #{File.size(@output_path)} bytes")
     end
 
     def build_ffmpeg_command
-      max_w = MediaConstants::VIDEO_MAX_WIDTH
-      max_h = MediaConstants::VIDEO_MAX_HEIGHT
+      max_w = MediaConstants.video_max_width
+      max_h = MediaConstants.video_max_height
 
       [
         "ffmpeg",
         "-i", @input_path,
-        "-vcodec", MediaConstants::VIDEO_CODEC,
-        "-crf", MediaConstants::VIDEO_CRF.to_s,
-        "-preset", MediaConstants::VIDEO_PRESET,
-        "-maxrate", MediaConstants::VIDEO_MAX_BITRATE,
-        "-bufsize", MediaConstants::VIDEO_BUFFER_SIZE,
+        "-vcodec", MediaConstants.video_codec,
+        "-crf", MediaConstants.video_crf.to_s,
+        "-preset", MediaConstants.video_preset,
+        "-maxrate", MediaConstants.video_max_bitrate,
+        "-bufsize", MediaConstants.video_buffer_size,
         "-vf", "scale='min(#{max_w},iw)':'min(#{max_h},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
         "-pix_fmt", "yuv420p",
-        "-acodec", MediaConstants::VIDEO_AUDIO_CODEC,
-        "-b:a", MediaConstants::VIDEO_AUDIO_BITRATE,
+        "-acodec", MediaConstants.video_audio_codec,
+        "-b:a", MediaConstants.video_audio_bitrate,
         "-movflags", "+faststart",
         "-y",  # overwrite output
         @output_path
