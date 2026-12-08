@@ -3,6 +3,8 @@
 require "rails_helper"
 
 RSpec.describe Payment::SyncBatchCouponsJob, type: :job do
+  before { stub_const("AppConfig::STRIPE_SECRET_KEY", "sk_test_123") }
+
   describe "#perform" do
     it "synchronizes batch coupons, activates them, and updates metadata to succeeded" do
       coupon1 = create(:payment_coupon, active: false, provider_coupon_id: nil, metadata: { "status" => "processing" })

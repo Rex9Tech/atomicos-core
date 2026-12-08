@@ -5,6 +5,8 @@ require "rails_helper"
 RSpec.describe SpeechService::GeminiSession do
   let(:events) { [] }
 
+  before { stub_const("AppConfig::GEMINI_API_KEY", "test-gemini-key") }
+
   def build_mock_socket
     socket = instance_double("MockWebSocket", send: true, close: true)
     allow(socket).to receive(:on)

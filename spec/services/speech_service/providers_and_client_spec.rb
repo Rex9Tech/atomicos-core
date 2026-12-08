@@ -48,6 +48,7 @@ RSpec.describe "SpeechService providers and client" do
   describe SpeechService::OpenRouterSpeech do
     it "falls back to GeminiSpeech when OPENROUTER_API_KEY is blank" do
       stub_const("AppConfig::OPENROUTER_API_KEY", "")
+      stub_const("AppConfig::GEMINI_API_KEY", "test-gemini-key")
       gemini = instance_double(SpeechService::GeminiSpeech, speech_to_text_from_file: { text: "fallback ok" })
       speech = described_class.new
       allow(speech).to receive(:gemini_provider).and_return(gemini)

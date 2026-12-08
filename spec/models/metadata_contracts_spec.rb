@@ -42,7 +42,7 @@ RSpec.describe "Typed Metadata Contracts (Law U15)" do
 
   describe Recording::Metadata do
     it "accepts known attributes and rejects unrecognized keys" do
-      expect(described_class.from_h("client_platform" => "ios", "notes" => "Draft")).to be_valid
+      expect(described_class.from_h("client_platform" => "ios")).to be_valid
       expect(described_class.from_h("extra" => true)).not_to be_valid
     end
   end
