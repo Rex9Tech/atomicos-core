@@ -894,6 +894,10 @@ components:
               type: string
               nullable: true
               example: "/home"
+            email:
+              type: string
+              format: email
+              nullable: true
             metadata:
               "$ref": "#/components/schemas/feedback_metadata"
           required:
@@ -915,6 +919,9 @@ components:
               nullable: true
             priority:
               type: string
+              nullable: true
+            featured:
+              type: boolean
               nullable: true
             admin_notes:
               type: string
@@ -1519,8 +1526,7 @@ components:
               type: string
               nullable: true
             settings:
-              type: object
-              additionalProperties: true
+              "$ref": "#/components/schemas/ai_profile_settings"
           required:
             - key
             - name
@@ -1571,8 +1577,7 @@ components:
               type: string
               nullable: true
             settings:
-              type: object
-              additionalProperties: true
+              "$ref": "#/components/schemas/ai_profile_settings"
           required: []
       required:
         - profile
@@ -1832,6 +1837,116 @@ components:
           nullable: true
           description: Last TTS failure message when tts_status is failed or processing.
       required: []
+    chat_room_metadata:
+      type: object
+      properties:
+        topic:
+          type: string
+          nullable: true
+        context_summary:
+          type: string
+          nullable: true
+      required: []
+    ai_profile_settings:
+      type: object
+      properties:
+        top_p:
+          type: number
+          format: float
+          nullable: true
+        presence_penalty:
+          type: number
+          format: float
+          nullable: true
+        frequency_penalty:
+          type: number
+          format: float
+          nullable: true
+        stop_sequences:
+          type: array
+          items:
+            type: string
+          nullable: true
+      required: []
+    prep_brief_open_action:
+      type: object
+      properties:
+        atom_id:
+          type: string
+          format: uuid
+        atom_title:
+          type: string
+        reminder_id:
+          type: string
+        title:
+          type: string
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+      required: []
+    prep_brief_related_atom:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        source:
+          type: string
+          enum:
+            - note
+            - url
+            - asset
+            - share
+            - meeting
+        date:
+          type: string
+          format: date-time
+          nullable: true
+      required: []
+    atom_summary_block:
+      type: object
+      properties:
+        type:
+          type: string
+        text:
+          type: string
+      required: []
+    atom_reminder:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        kind:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - proposed
+            - confirmed
+            - dismissed
+        date:
+          type: string
+          nullable: true
+        time:
+          type: string
+          nullable: true
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+        remind_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed:
+          type: boolean
+      required: []
     notification_metadata:
       type: object
       properties:
@@ -1864,6 +1979,9 @@ components:
           type: string
           nullable: true
         viewport:
+          type: string
+          nullable: true
+        submitted_email:
           type: string
           nullable: true
       required: []
@@ -3121,11 +3239,7 @@ components:
         title:
           type: string
         metadata:
-          type: object
-          description:
-            Server-owned room metadata. No public request currently accepts
-            room metadata.
-          additionalProperties: true
+          "$ref": "#/components/schemas/chat_room_metadata"
         message_count:
           type: integer
         last_message:
@@ -3292,6 +3406,257 @@ components:
           type: string
           format: uuid
       required: []
+    atom_prep_brief_request:
+      type: object
+      properties:
+        title:
+          type: string
+        attendees:
+          type: array
+          items:
+            type: string
+          nullable: true
+        start_at:
+          type: string
+          nullable: true
+      required:
+        - title
+    atom_reminder_update_request:
+      type: object
+      properties:
+        completed:
+          type: boolean
+          nullable: true
+        status:
+          type: string
+          enum:
+            - proposed
+            - confirmed
+            - dismissed
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+        remind_at:
+          type: string
+          format: date-time
+          nullable: true
+      required: []
+    atom_reminders_confirm_request:
+      type: object
+      properties:
+        confirm_ids:
+          type: array
+          items:
+            type: string
+          nullable: true
+        dismiss_ids:
+          type: array
+          items:
+            type: string
+          nullable: true
+      required: []
+    atom_recap_response:
+      type: object
+      properties:
+        status:
+          type: object
+          properties:
+            code:
+              type: integer
+              example: 200
+            success:
+              type: boolean
+              example: true
+            message:
+              type: string
+          required:
+            - code
+            - success
+            - message
+        data:
+          type: object
+          properties:
+            recap:
+              type: object
+              properties:
+                period:
+                  type: string
+                  enum:
+                    - week
+                    - month
+                    - year
+                period_label:
+                  type: string
+                range_start:
+                  type: string
+                  format: date-time
+                  nullable: true
+                range_end:
+                  type: string
+                  format: date-time
+                  nullable: true
+                atoms_count:
+                  type: integer
+                meetings_count:
+                  type: integer
+                notes_count:
+                  type: integer
+                total_minutes:
+                  type: integer
+                busiest_weekday:
+                  type: string
+                  nullable: true
+                unique_people_count:
+                  type: integer
+                persona_key:
+                  type: string
+              required: []
+          required: []
+      required:
+        - status
+    atom_prep_brief_response:
+      type: object
+      properties:
+        status:
+          type: object
+          properties:
+            code:
+              type: integer
+              example: 200
+            success:
+              type: boolean
+              example: true
+            message:
+              type: string
+          required:
+            - code
+            - success
+            - message
+        data:
+          type: object
+          properties:
+            prep_brief:
+              type: object
+              properties:
+                title:
+                  type: string
+                has_history:
+                  type: boolean
+                summary:
+                  type: string
+                  nullable: true
+                bullets:
+                  type: array
+                  items:
+                    type: string
+                open_actions:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/prep_brief_open_action"
+                related_atoms:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/prep_brief_related_atom"
+              required: []
+          required: []
+      required:
+        - status
+    atom_follow_up_draft_response:
+      type: object
+      properties:
+        status:
+          type: object
+          properties:
+            code:
+              type: integer
+              example: 200
+            success:
+              type: boolean
+              example: true
+            message:
+              type: string
+          required:
+            - code
+            - success
+            - message
+        data:
+          type: object
+          properties:
+            draft:
+              type: object
+              properties:
+                subject:
+                  type: string
+                body:
+                  type: string
+              required: []
+          required: []
+      required:
+        - status
+    shared_atom_response:
+      type: object
+      properties:
+        status:
+          type: object
+          properties:
+            code:
+              type: integer
+              example: 200
+            success:
+              type: boolean
+              example: true
+            message:
+              type: string
+          required:
+            - code
+            - success
+            - message
+        data:
+          type: object
+          properties:
+            shared_atom:
+              type: object
+              properties:
+                title:
+                  type: string
+                source:
+                  type: string
+                duration_secs:
+                  type: integer
+                  nullable: true
+                meeting_started_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                created_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                shared_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                summary_blocks:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/atom_summary_block"
+                keywords:
+                  type: array
+                  items:
+                    type: string
+                reminders:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/atom_reminder"
+              required: []
+          required: []
+      required:
+        - status
     category_request:
       type: object
       properties:
@@ -5335,7 +5700,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Users
       summary: Update an admin-managed user
@@ -5868,7 +6233,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / IAM Roles
       summary: Update an admin-managed role
@@ -6206,7 +6571,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / IAM Permissions
       summary: Update an admin-managed permission
@@ -6629,7 +6994,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Chat Rooms
       summary: Update an admin chat room
@@ -6921,7 +7286,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Chat Messages
       summary: Update an admin chat message
@@ -7534,7 +7899,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Payment Products
       summary: Update a Stripe-backed product
@@ -7971,7 +8336,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Accesses
       summary: Extend or update entitlement
@@ -12089,7 +12454,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Coupons
       summary: Update coupon details
@@ -12972,7 +13337,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Feedbacks
       summary: Update feedback status and admin notes
@@ -13830,7 +14195,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Admin / Assets
       summary: Update an admin-managed asset
@@ -14648,7 +15013,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/error_response"
-    patch:
+    put:
       tags:
         - Assets
       summary: Update asset record
@@ -16812,7 +17177,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Atoms
       summary: Update atom
@@ -17464,6 +17829,520 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
+  "/v1/atoms/recap":
+    get:
+      tags:
+        - Atoms
+      summary: Get activity recap metrics (week, month, year)
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: end_date
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/atom_recap_response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+  "/v1/atoms/prep-brief":
+    post:
+      tags:
+        - Atoms
+      summary: Generate a pre-meeting prep brief from past atoms
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/atom_prep_brief_response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "422":
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/atom_prep_brief_request"
+  "/v1/atoms/{id}/reminders/confirm":
+    put:
+      tags:
+        - Atoms
+      summary: Confirm or dismiss proposed atom reminders
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "422":
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/atom_reminders_confirm_request"
+  "/v1/atoms/{id}/reminders/{reminder_id}":
+    put:
+      tags:
+        - Atoms
+      summary: Update completion, status, title, or time on an atom reminder
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: reminder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "422":
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/atom_reminder_update_request"
+  "/v1/atoms/{id}/follow-up-draft":
+    post:
+      tags:
+        - Atoms
+      summary: Generate a follow-up message draft from an atom
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/atom_follow_up_draft_response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+  "/v1/atoms/{id}/share":
+    post:
+      tags:
+        - Atoms
+      summary: Enable public read-only sharing on an atom
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+    delete:
+      tags:
+        - Atoms
+      summary: Revoke public sharing on an atom
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+  "/v1/shared-atoms/{token}":
+    get:
+      tags:
+        - Atoms
+      summary: Fetch public read-only shared atom snapshot
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/shared_atom_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
   "/v1/categories":
     get:
       tags:
@@ -17576,7 +18455,7 @@ paths:
             schema:
               "$ref": "#/components/schemas/category_request"
   "/v1/categories/{id}":
-    patch:
+    put:
       tags:
         - Categories
       summary: Update a category
@@ -17834,7 +18713,7 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
-    patch:
+    put:
       tags:
         - Recordings
       summary: Update a recording

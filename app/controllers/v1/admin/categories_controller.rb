@@ -1,5 +1,10 @@
-# app/controllers/v1/admin/categories_controller.rb
+# frozen_string_literal: true
 
+# app/controllers/v1/admin/categories_controller.rb
+#
+# NOTE: Currently unmounted in config/routes.rb (user-owned categories live at
+# /v1/categories, and super_admin inspection runs via Administrate /admin/categories).
+# Retained intentionally for future Client Admin Panel category oversight.
 class V1::Admin::CategoriesController < V1::ApplicationController
   before_action :set_category, only: %i[update destroy discard]
   before_action :set_category_including_discarded, only: :undiscard
@@ -7,7 +12,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
   # GET /v1/admin/categories
   def index
     categories = Category.ordered
-    pagy, records = pagy(:offset, categories, limit: params[:limit])
+    pagy, records = pagy(:offset, categories, limit: index_params[:limit])
 
     render_json_response(
       status_code: 200,
@@ -35,7 +40,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
     end
   end
 
-  # PATCH/PUT /v1/admin/categories/:id
+  # PUT /v1/admin/categories/:id
   def update
     if @category.update(category_params)
       render_json_response(
@@ -86,7 +91,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
   private
 
   def set_category
-    @category = Category.find(params[:id])
+    @category = Category.find(category_identifier_param)
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
@@ -95,12 +100,20 @@ class V1::Admin::CategoriesController < V1::ApplicationController
   end
 
   def set_category_including_discarded
-    @category = Category.with_discarded.find(params[:id])
+    @category = Category.with_discarded.find(category_identifier_param)
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
       message: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
     )
+  end
+
+  def index_params
+    params.permit(:limit)
+  end
+
+  def category_identifier_param
+    params.permit(:id)[:id]
   end
 
   def category_params

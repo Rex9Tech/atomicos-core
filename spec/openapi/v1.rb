@@ -115,7 +115,7 @@ module Openapi
             parameters: [ path_parameter(:id) ],
             errors: [ 401, 403, 404 ]
           ),
-          patch: operation(
+          put: operation(
             tags: tag,
             summary: "Update #{tag.downcase.singularize}",
             body: ref(writable),
@@ -679,7 +679,7 @@ module Openapi
           history_max_messages: { type: :integer, minimum: 1 },
           timeout_seconds: { type: :integer, minimum: 1 },
           system_prompt: { type: :string, nullable: true },
-          settings: { type: :object, additionalProperties: true }
+          settings: ref(:ai_profile_settings)
         )
       ),
       ai_profile_update_request: object(
@@ -696,7 +696,7 @@ module Openapi
           history_max_messages: { type: :integer, minimum: 1 },
           timeout_seconds: { type: :integer, minimum: 1 },
           system_prompt: { type: :string, nullable: true },
-          settings: { type: :object, additionalProperties: true }
+          settings: ref(:ai_profile_settings)
         )
       ),
       ai_text_request: object(
@@ -816,6 +816,44 @@ module Openapi
         model: { type: :string, nullable: true, description: "Provider model identifier used for the response." },
         tts_status: { type: :string, enum: STATUSES, nullable: true, description: "Async TTS state for assistant messages." },
         tts_error: { type: :string, nullable: true, description: "Last TTS failure message when tts_status is failed or processing." }
+      ),
+      chat_room_metadata: object(
+        topic: { type: :string, nullable: true },
+        context_summary: { type: :string, nullable: true }
+      ),
+      ai_profile_settings: object(
+        top_p: { type: :number, format: :float, nullable: true },
+        presence_penalty: { type: :number, format: :float, nullable: true },
+        frequency_penalty: { type: :number, format: :float, nullable: true },
+        stop_sequences: { type: :array, items: { type: :string }, nullable: true }
+      ),
+      prep_brief_open_action: object(
+        atom_id: UUID,
+        atom_title: { type: :string },
+        reminder_id: { type: :string },
+        title: { type: :string },
+        due_at: DATE_TIME
+      ),
+      prep_brief_related_atom: object(
+        id: UUID,
+        title: { type: :string },
+        source: { type: :string, enum: AtomConstants::Source::ALL },
+        date: DATE_TIME
+      ),
+      atom_summary_block: object(
+        type: { type: :string },
+        text: { type: :string }
+      ),
+      atom_reminder: object(
+        id: { type: :string },
+        title: { type: :string },
+        kind: { type: :string, nullable: true },
+        status: { type: :string, enum: AtomConstants::ReminderStatus::ALL },
+        date: { type: :string, nullable: true },
+        time: { type: :string, nullable: true },
+        due_at: DATE_TIME,
+        remind_at: DATE_TIME,
+        completed: { type: :boolean }
       ),
       notification_metadata: object(
         source: { type: :string, nullable: true },
@@ -1248,11 +1286,7 @@ module Openapi
         id: UUID,
         user_id: UUID,
         title: { type: :string },
-        metadata: {
-          type: :object,
-          description: "Server-owned room metadata. No public request currently accepts room metadata.",
-          additionalProperties: true
-        },
+        metadata: ref(:chat_room_metadata),
         message_count: { type: :integer },
         last_message: { type: :string, nullable: true },
         created_at: DATE_TIME,
@@ -1311,6 +1345,103 @@ module Openapi
       ),
       atom_asset_attach_request: object(
         asset_id: UUID
+      ),
+      atom_prep_brief_request: object(
+        required: [ :title ],
+        title: { type: :string },
+        attendees: { type: :array, items: { type: :string }, nullable: true },
+        start_at: { type: :string, nullable: true }
+      ),
+      atom_reminder_update_request: object(
+        completed: { type: :boolean, nullable: true },
+        status: { type: :string, enum: AtomConstants::ReminderStatus::ALL, nullable: true },
+        title: { type: :string, nullable: true },
+        due_at: DATE_TIME,
+        remind_at: DATE_TIME
+      ),
+      atom_reminders_confirm_request: object(
+        confirm_ids: { type: :array, items: { type: :string }, nullable: true },
+        dismiss_ids: { type: :array, items: { type: :string }, nullable: true }
+      ),
+      atom_recap_response: object(
+        required: [ :status ],
+        status: object(
+          required: %i[code success message],
+          code: { type: :integer, example: 200 },
+          success: { type: :boolean, example: true },
+          message: { type: :string }
+        ),
+        data: object(
+          recap: object(
+            period: { type: :string, enum: %w[week month year] },
+            period_label: { type: :string },
+            range_start: DATE_TIME,
+            range_end: DATE_TIME,
+            atoms_count: { type: :integer },
+            meetings_count: { type: :integer },
+            notes_count: { type: :integer },
+            total_minutes: { type: :integer },
+            busiest_weekday: { type: :string, nullable: true },
+            unique_people_count: { type: :integer },
+            persona_key: { type: :string }
+          )
+        )
+      ),
+      atom_prep_brief_response: object(
+        required: [ :status ],
+        status: object(
+          required: %i[code success message],
+          code: { type: :integer, example: 200 },
+          success: { type: :boolean, example: true },
+          message: { type: :string }
+        ),
+        data: object(
+          prep_brief: object(
+            title: { type: :string },
+            has_history: { type: :boolean },
+            summary: { type: :string, nullable: true },
+            bullets: { type: :array, items: { type: :string } },
+            open_actions: { type: :array, items: ref(:prep_brief_open_action) },
+            related_atoms: { type: :array, items: ref(:prep_brief_related_atom) }
+          )
+        )
+      ),
+      atom_follow_up_draft_response: object(
+        required: [ :status ],
+        status: object(
+          required: %i[code success message],
+          code: { type: :integer, example: 200 },
+          success: { type: :boolean, example: true },
+          message: { type: :string }
+        ),
+        data: object(
+          draft: object(
+            subject: { type: :string },
+            body: { type: :string }
+          )
+        )
+      ),
+      shared_atom_response: object(
+        required: [ :status ],
+        status: object(
+          required: %i[code success message],
+          code: { type: :integer, example: 200 },
+          success: { type: :boolean, example: true },
+          message: { type: :string }
+        ),
+        data: object(
+          shared_atom: object(
+            title: { type: :string },
+            source: { type: :string },
+            duration_secs: { type: :integer, nullable: true },
+            meeting_started_at: DATE_TIME,
+            created_at: DATE_TIME,
+            shared_at: DATE_TIME,
+            summary_blocks: { type: :array, items: ref(:atom_summary_block) },
+            keywords: { type: :array, items: { type: :string } },
+            reminders: { type: :array, items: ref(:atom_reminder) }
+          )
+        )
       ),
       category_request: object(
         category: object(
@@ -1642,9 +1773,9 @@ module Openapi
       paths["/v1/admin/users/{id}"] = {
         get: operation(tags: "Admin / Users", summary: "Get an admin-managed user",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Users", summary: "Update an admin-managed user",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_user_request),
-                         errors: [ 401, 403, 404, 422 ])
+        put: operation(tags: "Admin / Users", summary: "Update an admin-managed user",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_user_request),
+                       errors: [ 401, 403, 404, 422 ])
       }
       %w[discard undiscard].each do |action|
         paths["/v1/admin/users/{id}/#{action}"] = {
@@ -1676,9 +1807,9 @@ module Openapi
       paths["/v1/admin/iam/roles/{id}"] = {
         get: operation(tags: "Admin / IAM Roles", summary: "Get an admin-managed role",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / IAM Roles", summary: "Update an admin-managed role",
-                         parameters: [ path_parameter(:id) ], body: ref(:role_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / IAM Roles", summary: "Update an admin-managed role",
+                       parameters: [ path_parameter(:id) ], body: ref(:role_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / IAM Roles", summary: "Delete an admin-managed role",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
       }
@@ -1691,9 +1822,9 @@ module Openapi
       paths["/v1/admin/iam/permissions/{id}"] = {
         get: operation(tags: "Admin / IAM Permissions", summary: "Get an admin-managed permission",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / IAM Permissions", summary: "Update an admin-managed permission",
-                         parameters: [ path_parameter(:id) ], body: ref(:permission_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / IAM Permissions", summary: "Update an admin-managed permission",
+                       parameters: [ path_parameter(:id) ], body: ref(:permission_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / IAM Permissions", summary: "Delete an admin-managed permission",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
       }
@@ -1717,9 +1848,9 @@ module Openapi
       paths["/v1/admin/chat/rooms/{id}"] = {
         get: operation(tags: "Admin / Chat Rooms", summary: "Get an admin chat room",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Chat Rooms", summary: "Update an admin chat room",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_chat_room_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Chat Rooms", summary: "Update an admin chat room",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_chat_room_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Chat Rooms", summary: "Delete an admin chat room",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -1739,9 +1870,9 @@ module Openapi
       paths["/v1/admin/chat/messages/{id}"] = {
         get: operation(tags: "Admin / Chat Messages", summary: "Get an admin chat message",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Chat Messages", summary: "Update an admin chat message",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_chat_message_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Chat Messages", summary: "Update an admin chat message",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_chat_message_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Chat Messages", summary: "Delete an admin chat message",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -1769,9 +1900,9 @@ module Openapi
       paths["/v1/admin/payment/products/{id}"] = {
         get: operation(tags: "Admin / Payment Products", summary: "Get a Stripe-backed product",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Payment Products", summary: "Update a Stripe-backed product",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_product_request),
-                         errors: [ 401, 403, 404, 422 ])
+        put: operation(tags: "Admin / Payment Products", summary: "Update a Stripe-backed product",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_product_request),
+                       errors: [ 401, 403, 404, 422 ])
       }
       paths["/v1/admin/payment/products/{id}/discard"] = {
         post: operation(tags: "Admin / Payment Products", summary: "Discard a Stripe-backed product",
@@ -1804,9 +1935,9 @@ module Openapi
       paths["/v1/admin/accesses/{id}"] = {
         get: operation(tags: "Admin / Accesses", summary: "Get entitlement details",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Accesses", summary: "Extend or update entitlement",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_access_update_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Accesses", summary: "Extend or update entitlement",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_access_update_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Accesses", summary: "Revoke an entitlement",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2140,9 +2271,9 @@ module Openapi
       paths["/v1/admin/payment/coupons/{id}"] = {
         get: operation(tags: "Admin / Coupons", summary: "Get coupon details",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Coupons", summary: "Update coupon details",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_coupon_update_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Coupons", summary: "Update coupon details",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_coupon_update_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Coupons", summary: "Permanently destroy a coupon",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2214,8 +2345,8 @@ module Openapi
       paths["/v1/admin/feedbacks/{id}"] = {
         get: operation(tags: "Admin / Feedbacks", summary: "Get feedback details",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Feedbacks", summary: "Update feedback status and admin notes",
-                         parameters: [ path_parameter(:id) ], body: ref(:admin_feedback_update_request), errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Feedbacks", summary: "Update feedback status and admin notes",
+                       parameters: [ path_parameter(:id) ], body: ref(:admin_feedback_update_request), errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Feedbacks", summary: "Delete or discard feedback",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2274,9 +2405,9 @@ module Openapi
       paths["/v1/admin/assets/{id}"] = {
         get: operation(tags: "Admin / Assets", summary: "Get an admin-managed asset",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Admin / Assets", summary: "Update an admin-managed asset",
-                         parameters: [ path_parameter(:id) ], body: ref(:asset_update_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Admin / Assets", summary: "Update an admin-managed asset",
+                       parameters: [ path_parameter(:id) ], body: ref(:asset_update_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Admin / Assets", summary: "Permanently destroy an asset",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2344,8 +2475,8 @@ module Openapi
       paths["/v1/assets/{id}"] = {
         get: operation(tags: "Assets", summary: "Get asset record",
                        security: nil, parameters: [ path_parameter(:id) ], errors: [ 404 ]),
-        patch: operation(tags: "Assets", summary: "Update asset record",
-                         parameters: [ path_parameter(:id) ], body: ref(:asset_update_request), errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Assets", summary: "Update asset record",
+                       parameters: [ path_parameter(:id) ], body: ref(:asset_update_request), errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Assets", summary: "Delete asset record",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2558,6 +2689,47 @@ module Openapi
                        parameters: [ path_parameter(:id), query_parameter(:refresh, type: :string) ],
                        errors: [ 401, 403, 404 ])
       }
+      paths["/v1/atoms/recap"] = {
+        get: operation(tags: "Atoms", summary: "Get activity recap metrics (week, month, year)",
+                       parameters: [
+                         query_parameter(:period, type: :string),
+                         query_parameter(:start_date, type: :string),
+                         query_parameter(:end_date, type: :string)
+                       ],
+                       errors: [ 401, 403 ],
+                       success_schema: ref(:atom_recap_response))
+      }
+      paths["/v1/atoms/prep-brief"] = {
+        post: operation(tags: "Atoms", summary: "Generate a pre-meeting prep brief from past atoms",
+                        body: ref(:atom_prep_brief_request), errors: [ 401, 403, 422 ],
+                        success_schema: ref(:atom_prep_brief_response))
+      }
+      paths["/v1/atoms/{id}/reminders/confirm"] = {
+        put: operation(tags: "Atoms", summary: "Confirm or dismiss proposed atom reminders",
+                       parameters: [ path_parameter(:id) ],
+                       body: ref(:atom_reminders_confirm_request), errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/atoms/{id}/reminders/{reminder_id}"] = {
+        put: operation(tags: "Atoms", summary: "Update completion, status, title, or time on an atom reminder",
+                       parameters: [ path_parameter(:id), path_parameter(:reminder_id) ],
+                       body: ref(:atom_reminder_update_request), errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/atoms/{id}/follow-up-draft"] = {
+        post: operation(tags: "Atoms", summary: "Generate a follow-up message draft from an atom",
+                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ],
+                        success_schema: ref(:atom_follow_up_draft_response))
+      }
+      paths["/v1/atoms/{id}/share"] = {
+        post: operation(tags: "Atoms", summary: "Enable public read-only sharing on an atom",
+                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        delete: operation(tags: "Atoms", summary: "Revoke public sharing on an atom",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      paths["/v1/shared-atoms/{token}"] = {
+        get: operation(tags: "Atoms", summary: "Fetch public read-only shared atom snapshot",
+                       security: nil, parameters: [ path_parameter(:token) ], errors: [ 404 ],
+                       success_schema: ref(:shared_atom_response))
+      }
 
       # ===== CATEGORIES =====
       paths["/v1/categories"] = {
@@ -2566,9 +2738,9 @@ module Openapi
                         body: ref(:category_request), errors: [ 401, 403, 422 ])
       }
       paths["/v1/categories/{id}"] = {
-        patch: operation(tags: "Categories", summary: "Update a category",
-                         parameters: [ path_parameter(:id) ], body: ref(:category_request),
-                         errors: [ 401, 403, 404, 422 ]),
+        put: operation(tags: "Categories", summary: "Update a category",
+                       parameters: [ path_parameter(:id) ], body: ref(:category_request),
+                       errors: [ 401, 403, 404, 422 ]),
         delete: operation(tags: "Categories", summary: "Discard a category",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
@@ -2581,9 +2753,9 @@ module Openapi
       paths["/v1/recordings/{id}"] = {
         get: operation(tags: "Recordings", summary: "Get a recording",
                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
-        patch: operation(tags: "Recordings", summary: "Update a recording",
-                         parameters: [ path_parameter(:id) ], body: ref(:recording_update_request),
-                         errors: [ 401, 403, 404, 422 ])
+        put: operation(tags: "Recordings", summary: "Update a recording",
+                       parameters: [ path_parameter(:id) ], body: ref(:recording_update_request),
+                       errors: [ 401, 403, 404, 422 ])
       }
       paths["/v1/recordings/{id}/transcripts"] = {
         post: operation(tags: "Recordings", summary: "Append an ordered transcript slice",

@@ -29,6 +29,12 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
                 .first
     return if asset.blank?
 
+    unless CreditsService.sufficient_credits?(atom.user)
+      atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
+      atom.update!(status: AtomConstants::Status::FAILED, metadata: atom.metadata)
+      return
+    end
+
     transcript = transcribe(asset, atom)
     raise "empty transcript" if transcript.blank?
 
@@ -36,6 +42,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     raise "empty summary" if summary.blank?
 
     parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
+    atom.metadata.failure_reason = nil
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
 
     completion = {
@@ -53,7 +60,6 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       completion[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
     end
     atom.update!(completion)
-    Atoms::SendFollowUpPushJob.schedule_for(atom)
 
     notify_completed(atom)
 
@@ -116,6 +122,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       user: atom.user,
       text: text,
       locale: locale,
+      user_notes: atom.note,
       metadata: { atom_id: atom.id, flow: "asset_upload" }
     )
     raise "summarize error: #{result[:error]}" if result[:error].present?

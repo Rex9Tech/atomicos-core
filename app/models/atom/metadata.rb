@@ -26,9 +26,23 @@ class Atom
     attribute :server_stt_queued, :boolean
     attribute :diarization_queued, :boolean
     attribute :diarized, :boolean
+    attribute :failure_reason, :string
 
     validate :validate_reminders_shape
     validate :validate_suggested_speakers_shape
+
+    # Deterministically resolves a reminder's identifier, backfilling legacy
+    # reminder hashes created without an explicit `"id"` key.
+    def self.reminder_id_for(item, index)
+      item[AtomConstants::ReminderKey::ID].presence&.to_s || "rem_#{index + 1}"
+    end
+
+    # Resolves reminder confirmation state, treating legacy records without an
+    # explicit `"status"` key as confirmed.
+    def self.reminder_status_for(item)
+      raw = item[AtomConstants::ReminderKey::STATUS].to_s.strip.downcase
+      AtomConstants::ReminderStatus::ALL.include?(raw) ? raw : AtomConstants::ReminderStatus::CONFIRMED
+    end
 
     private
 

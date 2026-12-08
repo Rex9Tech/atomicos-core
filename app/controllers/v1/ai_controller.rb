@@ -4,7 +4,8 @@ class V1::AiController < V1::ApplicationController
 
   # POST /ai/chat
   def create_chat
-    message = params[:message]
+    permitted = chat_params
+    message = permitted[:message]
 
     if message.blank?
       render_json_response(
@@ -23,10 +24,10 @@ class V1::AiController < V1::ApplicationController
       user: current_user,
       room: @room,
       content: message,
-      system_prompt: params[:system_prompt],
-      context: params[:context],
-      atom_id: params[:atom_id],
-      atom_title: params[:atom_title]
+      system_prompt: current_user.admin? ? permitted[:system_prompt] : nil,
+      context: permitted[:context],
+      atom_id: permitted[:atom_id],
+      atom_title: permitted[:atom_title]
     )
 
     render_json_response(
@@ -60,7 +61,7 @@ class V1::AiController < V1::ApplicationController
   # GET /ai/history?page=1&limit=50
   def read_history
     messages = @room.messages.chronological.includes(:assets)
-    pagy, records = pagy(:offset, messages, limit: params[:limit])
+    pagy, records = pagy(:offset, messages, limit: pagination_params[:limit])
 
     render_json_response(
       status_code: 200,
@@ -83,7 +84,7 @@ class V1::AiController < V1::ApplicationController
 
   # PUT /ai/rename
   def update_rename
-    title = params[:title]
+    title = rename_params[:title]
 
     if title.blank?
       render_json_response(
@@ -108,7 +109,7 @@ class V1::AiController < V1::ApplicationController
   # GET /ai/rooms?page=1&limit=10
   def read_rooms
     rooms = current_user.rooms.recent.includes(:messages)
-    pagy, records = pagy(:offset, rooms, limit: params[:limit])
+    pagy, records = pagy(:offset, rooms, limit: pagination_params[:limit])
 
     render_json_response(
       status_code: 200,
@@ -123,18 +124,19 @@ class V1::AiController < V1::ApplicationController
   # room, so asking about it again reopens the same history. Without one it
   # always creates a fresh room.
   def create_room
-    category = current_user.categories.find_by(id: params[:category_id]) if params[:category_id].present?
+    permitted = room_create_params
+    category = current_user.categories.find_by(id: permitted[:category_id]) if permitted[:category_id].present?
 
     room =
       if category
         Chat::Room.for_category(
           user: current_user,
           category: category,
-          title: params[:title].presence
+          title: permitted[:title].presence
         )
       else
         current_user.rooms.create!(
-          title: params[:title] || ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
+          title: permitted[:title].presence || ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
         )
       end
 
@@ -149,7 +151,7 @@ class V1::AiController < V1::ApplicationController
 
   # DELETE /ai/rooms/:id
   def destroy_room
-    room = current_user.rooms.find(params[:id])
+    room = current_user.rooms.find(room_id_param)
     return render_room_busy if room.processing?
 
     room.destroy
@@ -216,7 +218,8 @@ class V1::AiController < V1::ApplicationController
 
   # POST /ai/translate
   def create_translate
-    text = params[:text]
+    permitted = translate_params
+    text = permitted[:text]
 
     if text.blank?
       render_json_response(
@@ -229,7 +232,7 @@ class V1::AiController < V1::ApplicationController
     return unless ensure_sufficient_credits!
 
     messages = [
-      { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::TRANSLATE % { language: params[:language] } },
+      { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::TRANSLATE % { language: permitted[:language] } },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
@@ -261,8 +264,9 @@ class V1::AiController < V1::ApplicationController
 
   # POST /ai/analyze
   def create_analyze
-    text = params[:text]
-    analysis_type = params[:type].presence || AiConstants::AiPrompt::DEFAULT_ANALYSIS
+    permitted = analyze_params
+    text = permitted[:text]
+    analysis_type = permitted[:type].presence || AiConstants::AiPrompt::DEFAULT_ANALYSIS
 
     if text.blank?
       render_json_response(
@@ -274,15 +278,16 @@ class V1::AiController < V1::ApplicationController
     end
     return unless ensure_sufficient_credits!
 
+    toon_fence = AiConstants::AiPrompt::TOON_FENCE
     system_prompt = case analysis_type
     when "sentiment"
-      "Analyze the sentiment of the following text. Return JSON with: sentiment (positive/negative/neutral), confidence (0-100), and key_emotions (array)."
+      "Analyze the sentiment of the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\nsentiment: positive\nconfidence: 85\nkey_emotions[2]: optimistic,focused\n#{toon_fence}"
     when "entities"
-      "Extract named entities from the following text. Return JSON with: people, places, organizations, dates."
+      "Extract named entities from the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\npeople[1]: Alice\nplaces[1]: Singapore\norganizations[1]: Acme\ndates[1]: 2026-12-08\n#{toon_fence}"
     when "keywords"
-      "Extract key topics and keywords from the following text. Return JSON with: topics (array), keywords (array)."
+      "Extract key topics and keywords from the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\ntopics[2]: launch,pricing\nkeywords[2]: Q2,roadmap\n#{toon_fence}"
     else
-      "Analyze the following text and provide insights:"
+      "Analyze the following text and provide concise insights:"
     end
 
     messages = [
@@ -307,11 +312,12 @@ class V1::AiController < V1::ApplicationController
     else
       response_text = Ai::Providers::Client.text_from(result).presence ||
                       ai_message(MessageService::Ai::NO_RESPONSE)
+      structured = decode_toon_analysis(response_text)
 
       render_json_response(
         status_code: 200,
         message: ai_message(MessageService::Ai::ANALYSIS_GENERATED),
-        data: { analysis: response_text }
+        data: { analysis: response_text, structured: structured }.compact
       )
     end
   end
@@ -432,7 +438,8 @@ class V1::AiController < V1::ApplicationController
   # 2. Single Atom context when `atom_id` is passed (+ optional `text`).
   # 3. Plain `params[:text]` fallback.
   def resolve_ai_text
-    explicit_text = params[:text].to_s.strip
+    permitted = ai_context_params
+    explicit_text = permitted[:text].to_s.strip
 
     category = resolve_ai_category
     if category.present?
@@ -442,7 +449,7 @@ class V1::AiController < V1::ApplicationController
       return parts.compact.reject(&:blank?).join("\n\n").presence
     end
 
-    atom_id = params[:atom_id]
+    atom_id = permitted[:atom_id]
     if atom_id.present?
       atom = current_user.atoms.includes(:assets).find_by(id: atom_id)
       if atom.present?
@@ -457,13 +464,14 @@ class V1::AiController < V1::ApplicationController
   end
 
   def resolve_ai_category
-    if params[:category_id].present?
-      cat = current_user.categories.find_by(id: params[:category_id])
+    permitted = ai_context_params
+    if permitted[:category_id].present?
+      cat = current_user.categories.find_by(id: permitted[:category_id])
       return cat if cat.present?
     end
 
-    if params[:room_id].present?
-      room = current_user.rooms.includes(:category).find_by(id: params[:room_id])
+    if permitted[:room_id].present?
+      room = current_user.rooms.includes(:category).find_by(id: permitted[:room_id])
       return room.category if room&.category.present?
     end
 
@@ -639,7 +647,7 @@ class V1::AiController < V1::ApplicationController
   end
 
   def set_room
-    room_id = params[:room_id]
+    room_id = ai_context_params[:room_id]
 
     if room_id.present?
       @room = current_user.rooms.find(room_id)
@@ -648,6 +656,12 @@ class V1::AiController < V1::ApplicationController
         title: ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
       )
     end
+  rescue ActiveRecord::RecordNotFound
+    render_json_response(
+      status_code: 404,
+      message: ai_message(MessageService::Ai::NOT_FOUND),
+      error: ai_message(MessageService::Ai::NOT_FOUND)
+    )
   end
 
   def render_room_busy
@@ -661,12 +675,13 @@ class V1::AiController < V1::ApplicationController
   # Persists a structured/command AI action as a real user + assistant turn
   # inside the active chat room so it appears in chat history on reopen.
   def persist_action_to_room(command_label:, content:)
-    return {} if params[:room_id].blank? || content.to_s.strip.blank?
+    permitted = ai_context_params
+    return {} if permitted[:room_id].blank? || content.to_s.strip.blank?
 
-    room = current_user.rooms.find_by(id: params[:room_id])
+    room = current_user.rooms.find_by(id: permitted[:room_id])
     return {} if room.blank?
 
-    label = params[:action_label].to_s.strip.presence || command_label
+    label = permitted[:action_label].to_s.strip.presence || command_label
     user_msg = room.messages.create!(
       role: AiConstants::ChatRole::USER,
       content: label,
@@ -683,8 +698,47 @@ class V1::AiController < V1::ApplicationController
       assistant_message_id: assistant_msg.id
     }
   rescue StandardError => e
-    Rails.logger.warn("[AI-ACTION] failed to persist action to room #{params[:room_id]}: #{e.message}")
+    Rails.logger.warn("[AI-ACTION] failed to persist action to room #{ai_context_params[:room_id]}: #{e.message}")
     {}
+  end
+
+  def decode_toon_analysis(raw_output)
+    inner = raw_output.to_s.match(/```toon\s*\n(.*?)\n```/mi)&.captures&.first || raw_output.to_s
+    Ai::ToonService.decode(inner)
+  rescue StandardError
+    nil
+  end
+
+  def chat_params
+    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title)
+  end
+
+  def pagination_params
+    params.permit(:limit)
+  end
+
+  def rename_params
+    params.permit(:title)
+  end
+
+  def room_create_params
+    params.permit(:category_id, :title)
+  end
+
+  def room_id_param
+    params.permit(:id)[:id]
+  end
+
+  def translate_params
+    params.permit(:text, :language)
+  end
+
+  def analyze_params
+    params.permit(:text, :type)
+  end
+
+  def ai_context_params
+    params.permit(:text, :atom_id, :category_id, :room_id, :action_label)
   end
 
   def format_decisions_markdown(decisions)

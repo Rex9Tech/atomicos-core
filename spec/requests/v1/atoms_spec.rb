@@ -151,4 +151,83 @@ RSpec.describe "V1::Atoms", type: :request do
       expect(other_asset.reload.assetable).to be_nil
     end
   end
+
+  describe "additional V1::Atoms actions (show, from-url, from-asset, assets)" do
+    it "shows own atom or returns 404 for foreign atom" do
+      atom = user.atoms.create!(title: "Readable", source: AtomConstants::Source::NOTE, status: AtomConstants::Status::COMPLETED)
+      other_atom = create(:user).atoms.create!(title: "Secret", source: AtomConstants::Source::NOTE, status: AtomConstants::Status::COMPLETED)
+
+      get "/v1/atoms/#{atom.id}", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data.dig("atom", "title")).to eq("Readable")
+
+      get "/v1/atoms/#{other_atom.id}", headers: headers
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "validates and creates an atom from URL via ContentFetchService" do
+      post "/v1/atoms/from-url", params: { url: "" }, headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+
+      allow(ContentFetchService).to receive(:fetch).and_return(
+        ContentFetchService::Result.new(title: "Release Blog", description: "Launch notes", text: "We shipped v2.", error: nil)
+      )
+      allow(Ai::RunService).to receive(:execute_summarize).and_return({ error: "skip ai" })
+
+      post "/v1/atoms/from-url", params: { url: "https://example.com/release" }, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response_data.dig("atom", "source")).to eq(AtomConstants::Source::URL)
+    end
+
+    it "creates an atom from an owned audio asset and manages attached atom assets" do
+      audio_asset = Asset.create!(
+        name: "voice-memo.m4a",
+        url: "https://storage.example.com/user/#{user.id}/general/voice-memo.m4a",
+        storage_key: "user/#{user.id}/general/voice-memo.m4a",
+        creator: user,
+        type: AssetConstants::AssetType::GENERAL,
+        format: AssetConstants::AssetFormat::AUDIO,
+        source: AssetConstants::AssetSource::UPLOAD,
+        status: MediaConstants::Status::READY,
+        duration_secs: 45
+      )
+
+      user.update!(credits: 0)
+      post "/v1/atoms/from-asset", params: { asset_id: audio_asset.id }, headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response_data["insufficient_credits"]).to be(true)
+      failed_atom = user.atoms.order(created_at: :desc).first
+      expect(failed_atom.status).to eq(AtomConstants::Status::FAILED)
+      expect(failed_atom.metadata.failure_reason).to eq("insufficient_credits")
+
+      user.update!(credits: 10)
+      expect do
+        post "/v1/atoms/from-asset", params: { asset_id: audio_asset.id, title: "Voice Memo" }, headers: headers
+      end.to have_enqueued_job(Atoms::ProcessAssetContentJob)
+      expect(response).to have_http_status(:created)
+
+      atom_id = response_data.dig("atom", "id")
+      get "/v1/atoms/#{atom_id}/assets", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data["assets"].size).to eq(1)
+
+      extra_doc = Asset.create!(
+        name: "deck.pdf",
+        url: "https://storage.example.com/user/#{user.id}/attachment/deck.pdf",
+        storage_key: "user/#{user.id}/attachment/deck.pdf",
+        creator: user,
+        type: AssetConstants::AssetType::ATTACHMENT,
+        format: AssetConstants::AssetFormat::DOC,
+        source: AssetConstants::AssetSource::UPLOAD,
+        status: MediaConstants::Status::READY
+      )
+
+      post "/v1/atoms/#{atom_id}/assets", params: { asset_id: extra_doc.id }, headers: headers
+      expect(response).to have_http_status(:created)
+
+      delete "/v1/atoms/#{atom_id}/assets/#{extra_doc.id}", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(Asset.exists?(extra_doc.id)).to be(false)
+    end
+  end
 end

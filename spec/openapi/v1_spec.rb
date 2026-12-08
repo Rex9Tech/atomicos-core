@@ -59,6 +59,8 @@ RSpec.describe "OpenAPI V1 document" do
     )
 
     document[:paths].each_value do |methods|
+      expect(methods.keys.map(&:to_sym)).not_to include(:patch)
+
       methods.each_value do |operation|
         expect(operation[:responses]).not_to be_empty
         expect(operation[:tags]).not_to be_empty

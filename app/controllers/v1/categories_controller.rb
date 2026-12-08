@@ -1,18 +1,19 @@
 # app/controllers/v1/categories_controller.rb
 
 # Personal atom-category taxonomy - every user manages their OWN list.
-# (The /v1/admin/categories endpoints remain for admin-panel oversight.)
+# Superadmins inspect records via /admin/categories; V1::Admin::CategoriesController is retained unmounted for future Client Admin Panel oversight.
 class V1::CategoriesController < V1::ApplicationController
   before_action :set_category, only: %i[update destroy]
 
   # GET /v1/categories
   def index
     categories = current_user.categories.ordered
+    atom_counts = Atom.where(category_id: categories.select(:id)).group(:category_id).count
 
     render_json_response(
       status_code: 200,
       message: category_message(MessageService::Category::CATEGORIES_FETCHED),
-      data: CategorySerializer.new(categories).serializable_hash[:data]
+      data: CategorySerializer.new(categories, params: { atom_counts: atom_counts }).serializable_hash[:data]
     )
   end
 
@@ -65,12 +66,16 @@ class V1::CategoriesController < V1::ApplicationController
   private
 
   def set_category
-    @category = current_user.categories.find(params[:id])
+    @category = current_user.categories.find(category_identifier_param)
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
       message: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
     )
+  end
+
+  def category_identifier_param
+    params.permit(:id)[:id]
   end
 
   def category_params

@@ -2,11 +2,11 @@
 
 <div align="center">
 
-# RexOne Architecture Foundation (Core)
+# AtomicOS Core (Built on the RexOne Architecture Foundation)
 
-### Start from One. Not from Zero. A battle-hardened Rails foundation, forged so the product can wage the interesting war.
+### An AI-native personal knowledge, meeting capture, and memory OS built on the battle-hardened RexOne Rails 8 Core foundation.
 
-A battle-hardened, production-grade API core for modern web and mobile products. Authentication, hierarchical IAM, Stripe billing, access control, media pipelines, notifications, durable AI queues, real-time Action Cable WebSockets, background job topologies, operational administration, and glass-box observability stand ready - not as scattered trophies, but as one disciplined system.
+AtomicOS pairs real-time long-meeting recording, live speech transcription, hierarchical map-reduce summarization, keyword/entity TOON memory recall, pre-meeting prep briefs, UTC activity recaps, checkable action-item reminders, and read-only shared atom links with the full RexOne foundation: authentication, hierarchical IAM, Stripe & IAP billing, decimal credit ledgers, self-hosted Garage S3 storage, Solid Queue fiber/thread workers, Action Cable WebSockets, and glass-box observability.
 
 Built under an immutable creed: **Start from One. Not from Zero. Clear in thought, exact in structure, simple in use, and strong enough to endure what comes after launch.**
 
@@ -33,6 +33,7 @@ Built under an immutable creed: **Start from One. Not from Zero. Clear in though
 
 | Resource                              | Purpose & Canonical Specification                                                                                                                                       |
 | :------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **🏛️ AtomicOS Architecture Guide** | Canonical AtomicOS subsystem reference (Atoms, Neurons, Long Meetings, Credits, Design Tokens): **[docs/ATOMICOS.md](docs/ATOMICOS.md)**                                                                                             |
 | **🏛️ Unified Ecosystem**              | Complete cross-platform architecture, feature parity matrix, and communication protocols across Core, Web, and Mobile: **[ECOSYSTEM.md](ECOSYSTEM.md)**                 |
 | **📖 Interactive API Docs & Swagger** | Full OpenAPI 3.0 specification & interactive Swagger UI explorer at `/admin/api-docs`: **[swagger.yaml](swagger/v1/swagger.yaml)** (Spec: `spec/openapi/v1.rb`)               |
 | **🏛️ System Architecture**            | High-level system topology, domain services, Solid Queue, and provider boundaries: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**                                    |
@@ -378,6 +379,14 @@ Just deliberate engineering, tested boundaries, and a foundation built to remain
 | | Real-Time Action Cable WebSocket Alerts | ✅ | ✅ | ✅ | [Notifications & Real Time](docs/FOUNDATION.md#notifications-and-real-time-delivery) |
 | | Scheduled Notification Retention Cleanup | ✅ | N/A | N/A | [Notifications & Real Time](docs/FOUNDATION.md#notifications-and-real-time-delivery) |
 | **📱 Client Experience & UI** | 100% Design System Parity (Light / Dark Theming) | N/A | ✅ | ✅ | [Visual Walkthrough](docs/VISUAL_WALKTHROUGH.md) |
+| **🧠 AtomicOS Knowledge & Meetings** | Atoms (`note`, `url`, `asset`, `share`, `meeting`) & Neurons (`categories`) | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Unified Always-Array Transcript Ingest & Long-Meeting Recordings (`1h-8h+`) | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Map-Reduce AI Summarization & Scratchpad-Guided Meeting Notes | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Keyword/Entity TOON Memory Recall & Contextual Prep Briefs (`POST /v1/atoms/prep-brief`) | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Zero-AI UTC Activity Recap (`GET /v1/atoms/recap`) & Follow-Up Drafts | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Checkable Reminders (`PUT /v1/atoms/:id/reminders/:reminder_id`) & Push Alerts | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Public Read-Only Shared Atom Links (`POST/DELETE /v1/atoms/:id/share`, `/v1/shared-atoms/:token`) | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
+| | Unified Decimal Credit Ledger (`CreditTransaction`, `users.credits`, Usage Summary) | ✅ | ✅ | ✅ | [AtomicOS Architecture](docs/ATOMICOS.md) |
 | | Multi-Language Localization (`en`, `es`, `my`) | ✅ | ✅ | ✅ | [Data & API Design](docs/FOUNDATION.md#data-and-api-design) |
 | | Dynamic `X-Locale` / `Accept-Language` Synchronization | ✅ | ✅ | ✅ | [Data & API Design](docs/FOUNDATION.md#data-and-api-design) |
 | | Client Error Telemetry Logging (`/v1/client/logs`) | ✅ | ✅ | ✅ | [Observability](docs/FOUNDATION.md#observability-and-administration) |
@@ -463,13 +472,24 @@ Solid Queue is part of the application architecture, not an afterthought. RexOne
 
 The API, worker (`waka`), and media processor run as separate services in Docker, keeping request handling, async I/O, and CPU-intensive operations independently scalable.
 
+#### AtomicOS Core Domain Models, Routes & Event Contracts
+
+- **Core Domain Models (`app/models/`)**: `Atom` (`atoms` with `Atom::Metadata`), `Category` (`categories` / Neurons), `Recording` (`recordings`), `Recording::Transcript` (`recording_transcripts`), `CreditTransaction` (`credit_transactions` with `CreditTransaction::Metadata`), and per-user preferences on `User` (`User::Preferences`: `alerts_enabled`, `alert_lead_minutes`).
+- **Primary API Routes (`config/routes.rb`)**:
+  - **Atoms (`/v1/atoms`)**: Standard CRUD (`index`, `show`, `create`, `update`, `destroy`), captures (`POST /v1/atoms/from-note`, `/from-url`, `/from-asset`, `/from-share`), attachments (`GET/POST /v1/atoms/:id/assets`, `DELETE /v1/atoms/:id/assets/:asset_id`), speaker suggestions (`GET /v1/atoms/:id/speaker-suggestions`), Granola-inspired workflows (`GET /v1/atoms/recap`, `POST /v1/atoms/prep-brief`, `PUT /v1/atoms/:id/reminders/confirm`, `PUT /v1/atoms/:id/reminders/:reminder_id`, `POST /v1/atoms/:id/follow-up-draft`, `POST/DELETE /v1/atoms/:id/share`), and public shared viewer (`GET /v1/shared-atoms/:token`).
+  - **Neurons (`/v1/categories`)**: Personal category taxonomy (`index`, `create`, `update`, `destroy`).
+  - **Recordings (`/v1/recordings`)**: Session lifecycle (`POST /v1/recordings`, `GET /v1/recordings/:id`, `PUT /v1/recordings/:id`), transcript streaming (`POST /v1/recordings/:id/transcripts`), finalize (`POST /v1/recordings/:id/finish`), and summary retry (`POST /v1/recordings/:id/reprocess`).
+  - **Preferences & Credits**: `GET/PUT /v1/settings/preferences` and admin credit summary `GET /v1/admin/payment/credits/summary`.
+- **Real-Time WebSocket Events (`NotificationChannel`)**: Emits `recording_processing`, `recording_completed`, `atom_updated`, `asset_processed`, and `meeting_reminder` in addition to core session, AI chat, TTS, asset, and payment events.
+
 #### Long-Meeting Transcript Streaming, Waka AI Processing & Map-Reduce Summarization
 
 - **Unified Always-Array Ingest (`POST /v1/recordings/:id/transcripts`)**: Long and short meetings alike use one unified ordered array format (`recording_transcripts` / `Recording::Transcript` keyed by `(recording_id, sequence_index)`), automatically splitting oversized batches by `MEETING_TRANSCRIPT_MAX_CHARS` / `MEETING_TRANSCRIPT_MAX_SEGMENTS` so client timeouts never drop meeting data.
 - **Seamless Live STT Socket Rotation**: `SpeechService::GeminiSession` rotates upstream live WebSockets cleanly at `SPEECH_LIVE_MAX_SESSION_SECONDS` (and recovers on unexpected closes while buffering audio in flight) so devs can test multi-hour session behavior in 30s–1m runs by tuning `SPEECH_LIVE_*` in `.env`.
 - **Waka `:ai` Queue & Zero-Truncation Summarization**: `Recordings::SummarizeAtomJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::DiarizeTranscriptJob` run asynchronously on the `ai` (Waka) queue - never blocking API requests - with deterministic `operation_id` notification tracking so retries never duplicate notifications. `Ai::RunService.execute_summarize` runs hierarchical map-reduce summarization above `AI_SUMMARY_CHUNK_MAX_CHARS`, writing summaries in the user's device locale while preserving original-language technical terms and key phrases.
-- **Native-First Calendar & Smart UTC Reminders**: Calendar sync runs natively on-device across iCloud, Google, Outlook, and Exchange (`DeviceCalendarService`), while per-user reminder preferences (`alerts_enabled`, `alert_lead_minutes`) live in `users.preferences` (`GET/PUT /v1/settings/preferences`). Smart multi-slot reminders extracted from meeting summaries into `atoms.metadata["reminders"]` (exact timestamps or randomized local-timezone time windows like `"morning"`/`"evening"`) schedule `Atoms::SendFollowUpPushJob` (`atom_reminder:<atom_id>:<reminder_id>:<remind_unix>`) in UTC.
+- **Native-First Calendar & Smart UTC Reminders**: Calendar sync runs natively on-device across iCloud, Google, Outlook, and Exchange (`DeviceCalendarService`), while per-user reminder preferences (`alerts_enabled`, `alert_lead_minutes`) live in `users.preferences` (`GET/PUT /v1/settings/preferences`). Smart multi-slot reminders extracted from meeting summaries into `atoms.metadata["reminders"]` (exact timestamps or randomized local-timezone time windows like `"morning"`/`"evening"`) schedule `Atoms::SendReminderPushJob` (`atom_reminder:<atom_id>:<reminder_id>:<remind_unix>`) in UTC.
 - **Speaker Naming & TOON Memory Recall**: `SpeechService::SpeakerNamer` resolves contextual speaker names/nicknames (`Rex`, `Bro 1`, `Bro 2`) and falls back to friendly `Adjective + Animal` names (`Blazing Fox`, `Burning Tiger`, …) instead of `Speaker 1/2`. `Ai::MemoryRetriever` indexes `atoms.keywords` (GIN), `atoms.entities` (JSONB GIN), and `atoms.search_vector` (PostgreSQL `'simple'` full-text trigger + GIN) and injects recalled meeting context strictly via `Ai::ToonService.encode`.
+- **Scratchpad-Guided AI, Prep Briefs, Recap & Public Share Links**: Recording scratchpad notes (`atoms.note`) are prioritized during AI summarization (`SUMMARIZE_MARKDOWN` + `USER_NOTES_GUIDANCE`); `GET /v1/atoms/recap` aggregates zero-AI UTC activity recaps (`period`, optional `start_date`/`end_date`); `POST /v1/atoms/prep-brief` synthesizes pre-meeting briefs from related past atoms (`prep_brief` run feature); `PUT /v1/atoms/:id/reminders/confirm` confirms or dismisses proposed AI reminders in bulk; `PUT /v1/atoms/:id/reminders/:reminder_id` updates reminder completion, status, title, or UTC time with row locking; `POST /v1/atoms/:id/follow-up-draft` generates copy-ready follow-up messages (`follow_up_draft` run feature); and `POST/DELETE /v1/atoms/:id/share` + public `GET /v1/shared-atoms/:token` (`SharedAtomSerializer`) power read-only shared note links (`atoms.share_token`, `atoms.shared_at`).
 - **Database Runtime Configuration (`settings`)**: 60 runtime parameters (`general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media`) stored in PostgreSQL and editable via `Admin > Settings` without redeploys, while storage infrastructure (`STORAGE_PROVIDER`, `S3_*`) and secrets stay in `.env`.
 - **Configurable Limits (ENV)**: `MEETING_TRANSCRIPT_MAX_CHARS` (`8000`), `MEETING_TRANSCRIPT_MAX_SEGMENTS` (`100`), `AI_SUMMARY_CHUNK_MAX_CHARS` (`12000`), `SPEECH_LIVE_IDLE_TIMEOUT_SECONDS` (`30`), `SPEECH_LIVE_MAX_SESSION_SECONDS` (`480`), `SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS` (`300`), `SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS` (`60`), `SPEECH_LIVE_DIARIZATION_MIN_SECONDS` (`8`), `APP_SLUG`, and `APP_DEEP_LINK_SCHEME`.
 

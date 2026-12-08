@@ -71,6 +71,26 @@ module AiConstants
       suggestions[0]:
       #{TOON_FENCE}
     PROMPT
+    USER_NOTES_GUIDANCE = <<~PROMPT
+      The user also jotted down rough live scratchpad notes during the conversation.
+      Prioritize those user notes: anchor headings and bullet points around topics, names, numbers, and questions the user highlighted, and enrich them with concrete facts, decisions, and timelines from the transcript.
+    PROMPT
+    PREP_BRIEF = <<~PROMPT
+      You are Atom preparing a sharp 30-second pre-meeting brief in %{language}.
+      Given recent related notes/meetings and open action items, return ONLY a TOON block (never JSON) with a concise overview summary and up to 3 actionable bullets (specific names, last decisions, pending follow-ups):
+      #{TOON_FENCE}toon
+      summary: One-sentence recap of where things left off
+      bullets[2]: "Confirmed Q2 budget scope with Sarah","Pending: finalize launch checklist before Friday"
+      #{TOON_FENCE}
+    PROMPT
+    FOLLOW_UP_DRAFT = <<~PROMPT
+      You are Atom drafting a crisp, ready-to-send post-meeting follow-up message in %{language}.
+      Based on the atom summary, user notes, and action items, return ONLY a TOON block (never JSON) with a concise subject line and warm, clear body covering key decisions and next steps:
+      #{TOON_FENCE}toon
+      subject: Follow-up: Next steps from our sync
+      body: "Hi team,\\n\\nThanks for the conversation today. Here are the key takeaways and next steps..."
+      #{TOON_FENCE}
+    PROMPT
   end
 
   module Provider
@@ -219,13 +239,15 @@ module AiConstants
   end
 
   module RunFeature
-    CHAT       = "chat".freeze
-    SUMMARIZE  = "summarize".freeze
-    TRANSLATE  = "translate".freeze
-    ANALYZE    = "analyze".freeze
-    TRANSCRIBE = "transcribe".freeze
+    CHAT            = "chat".freeze
+    SUMMARIZE       = "summarize".freeze
+    PREP_BRIEF      = "prep_brief".freeze
+    FOLLOW_UP_DRAFT = "follow_up_draft".freeze
+    TRANSLATE       = "translate".freeze
+    ANALYZE         = "analyze".freeze
+    TRANSCRIBE      = "transcribe".freeze
 
-    ALL = [ CHAT, SUMMARIZE, TRANSLATE, ANALYZE, TRANSCRIBE ].freeze
+    ALL = [ CHAT, SUMMARIZE, PREP_BRIEF, FOLLOW_UP_DRAFT, TRANSLATE, ANALYZE, TRANSCRIBE ].freeze
   end
 
   module RequestMetadata

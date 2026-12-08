@@ -60,7 +60,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["discarded_at"], name: "index_ai_prices_on_discarded_at"
-    t.index ["provider", "model"], name: "index_ai_prices_on_provider_and_model", unique: true, where: "(discarded_at IS NULL)"
+    t.index ["provider", "model"], name: "index_ai_prices_on_provider_and_model", unique: true
   end
 
   create_table "ai_profiles", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -191,6 +191,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.datetime "undiscarded_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "share_token"
+    t.datetime "shared_at"
     t.index ["category_id"], name: "index_atoms_on_category_id"
     t.index ["created_by_id"], name: "index_atoms_on_created_by_id"
     t.index ["discarded_at"], name: "index_atoms_on_discarded_at"
@@ -199,6 +201,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.index ["keywords"], name: "index_atoms_on_keywords", using: :gin
     t.index ["room_id"], name: "index_atoms_on_room_id"
     t.index ["search_vector"], name: "index_atoms_on_search_vector", using: :gin
+    t.index ["share_token"], name: "index_atoms_on_share_token", unique: true
     t.index ["status"], name: "index_atoms_on_status"
     t.index ["undiscarded_by_id"], name: "index_atoms_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_atoms_on_updated_by_id"
@@ -1162,7 +1165,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.index ["created_by_id"], name: "index_recording_transcripts_on_created_by_id"
     t.index ["discarded_at"], name: "index_recording_transcripts_on_discarded_at"
     t.index ["discarded_by_id"], name: "index_recording_transcripts_on_discarded_by_id"
-    t.index ["recording_id", "sequence_index"], name: "index_recording_transcripts_on_recording_and_sequence", unique: true, where: "(discarded_at IS NULL)"
+    t.index ["recording_id", "sequence_index"], name: "index_recording_transcripts_on_recording_and_sequence"
     t.index ["recording_id"], name: "index_recording_transcripts_on_recording_id"
     t.index ["undiscarded_by_id"], name: "index_recording_transcripts_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_recording_transcripts_on_updated_by_id"

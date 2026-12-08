@@ -3,7 +3,7 @@
 # Delivers smart push notifications for all follow-up meetings, tasks, and
 # casual commitments extracted into atom.metadata["reminders"] (exact times or
 # random-in-window local-timezone slots), even when no calendar event exists.
-class Atoms::SendFollowUpPushJob < ApplicationJob
+class Atoms::SendReminderPushJob < ApplicationJob
   queue_as :notifications
 
   # Fuzzy reminders fire right at due_at (remind_at == due_at), so queue latency
@@ -20,10 +20,12 @@ class Atoms::SendFollowUpPushJob < ApplicationJob
 
     reminders.each do |reminder|
       next unless reminder.is_a?(Hash)
+      next unless Atom::Metadata.reminder_status_for(reminder) == AtomConstants::ReminderStatus::CONFIRMED
+      next if reminder[AtomConstants::ReminderKey::COMPLETED] == true
 
-      reminder_id = reminder["id"].to_s
-      remind_at = parse_utc(reminder["remind_at"])
-      due_at = parse_utc(reminder["due_at"]) || remind_at
+      reminder_id = reminder[AtomConstants::ReminderKey::ID].to_s
+      remind_at = parse_utc(reminder[AtomConstants::ReminderKey::REMIND_AT])
+      due_at = parse_utc(reminder[AtomConstants::ReminderKey::DUE_AT]) || remind_at
       next if reminder_id.blank? || remind_at.nil? || due_at <= now_utc - SCHEDULE_GRACE_PERIOD
 
       remind_unix = remind_at.to_i
@@ -41,18 +43,20 @@ class Atoms::SendFollowUpPushJob < ApplicationJob
     return if atom.user&.preferences&.alerts_enabled == false
 
     reminder = Array(atom.metadata.reminders).find do |entry|
-      entry.is_a?(Hash) && entry["id"].to_s == reminder_id.to_s
+      entry.is_a?(Hash) && entry[AtomConstants::ReminderKey::ID].to_s == reminder_id.to_s
     end
     return if reminder.nil?
+    return unless Atom::Metadata.reminder_status_for(reminder) == AtomConstants::ReminderStatus::CONFIRMED
+    return if reminder[AtomConstants::ReminderKey::COMPLETED] == true
 
-    remind_at = self.class.parse_utc(reminder["remind_at"])
-    due_at = self.class.parse_utc(reminder["due_at"]) || remind_at
+    remind_at = self.class.parse_utc(reminder[AtomConstants::ReminderKey::REMIND_AT])
+    due_at = self.class.parse_utc(reminder[AtomConstants::ReminderKey::DUE_AT]) || remind_at
     now_utc = Time.current.utc
     return if remind_at.nil? || remind_at.to_i != expected_remind_unix.to_i
     return if now_utc > due_at + DELIVERY_GRACE_PERIOD
 
-    is_meeting = reminder["kind"].to_s == "meeting"
-    reminder_title = reminder["title"].to_s.strip.presence || atom.title
+    is_meeting = reminder[AtomConstants::ReminderKey::KIND].to_s == AtomConstants::ReminderKind::MEETING
+    reminder_title = reminder[AtomConstants::ReminderKey::TITLE].to_s.strip.presence || atom.title
     push_title = is_meeting ? "Follow-up meeting reminder" : "Smart reminder"
     body =
       if is_meeting
@@ -77,7 +81,7 @@ class Atoms::SendFollowUpPushJob < ApplicationJob
         type: NotificationConstants::NotificationType::MEETING_REMINDER,
         atom_id: atom.id,
         reminder_id: reminder_id,
-        kind: reminder["kind"],
+        kind: reminder[AtomConstants::ReminderKey::KIND],
         title: reminder_title,
         start_at: due_at.iso8601
       },

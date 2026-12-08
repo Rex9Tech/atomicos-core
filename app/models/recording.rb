@@ -1,6 +1,8 @@
 # app/models/recording.rb
 
 class Recording < ApplicationRecord
+  has_metadata Recording::Metadata
+
   belongs_to :user
   belongs_to :atom, optional: true
   has_many :transcripts, class_name: "Recording::Transcript", dependent: :destroy

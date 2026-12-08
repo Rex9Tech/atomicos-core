@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # app/serializers/atom_serializer.rb
 
 class AtomSerializer < ApplicationSerializer
@@ -5,7 +7,32 @@ class AtomSerializer < ApplicationSerializer
              :summary_blocks, :transcript_segments, :note, :room_id,
              :recording_status, :metadata, :keywords, :entities,
              :category_id, :meeting_started_at, :meeting_ended_at,
+             :share_token, :shared_at,
              :created_at, :updated_at, :recording_id
+
+  attribute :metadata do |object|
+    hash = object.metadata.to_h
+    reminders_key = AtomConstants::MetadataKey::REMINDERS
+    if hash[reminders_key].is_a?(Array)
+      hash[reminders_key] = hash[reminders_key].each_with_index.map do |item, idx|
+        next item unless item.is_a?(Hash)
+
+        item.merge(
+          AtomConstants::ReminderKey::ID => Atom::Metadata.reminder_id_for(item, idx),
+          AtomConstants::ReminderKey::STATUS => Atom::Metadata.reminder_status_for(item)
+        )
+      end
+    end
+    hash
+  end
+
+  attribute :share_url do |object|
+    object.share_token.present? ? AppConfig.client_url(AtomConstants::Share.path_for(object.share_token)) : nil
+  end
+
+  attribute :assets, if: proc { |_object, params| params && params[:include_assets] } do |object|
+    object.assets.map { |asset| AssetSerializer.record_attributes(asset) }
+  end
 
   # The recording session behind this atom (meeting flow) - the app uses it
   # to retry a summary that never landed.

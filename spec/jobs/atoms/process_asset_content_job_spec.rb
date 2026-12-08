@@ -5,9 +5,10 @@ require "rails_helper"
 RSpec.describe Atoms::ProcessAssetContentJob do
   let(:user) { create(:user) }
 
-  it "transcribes audio, stores keywords/entities/metadata reminders, and queues diarization & push" do
+  before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
+
+  it "transcribes audio, stores keywords/entities/proposed metadata reminders without auto-scheduling pushes, and queues diarization" do
     next_time = 2.hours.from_now.utc.change(sec: 0)
-    expected_remind = next_time - 30.minutes
     atom = user.atoms.create!(
       title: "Uploaded Audio",
       source: AtomConstants::Source::MEETING,
@@ -46,8 +47,9 @@ RSpec.describe Atoms::ProcessAssetContentJob do
 
     expect do
       described_class.perform_now(atom.id, "en")
-    end.to have_enqueued_job(Atoms::SendFollowUpPushJob).with(atom.id, "rem_1", expected_remind.to_i)
-      .and have_enqueued_job(Atoms::DiarizeTranscriptJob).with(atom.id)
+    end.to have_enqueued_job(Atoms::DiarizeTranscriptJob).with(atom.id)
+
+    expect(Atoms::SendReminderPushJob).not_to have_been_enqueued
 
     atom.reload
     expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
@@ -56,6 +58,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     expect(atom.keywords).to eq([ "ManU", "budget" ])
     expect(atom.entities).to eq("people" => [ "Rex" ], "organizations" => [ "ManU" ])
     expect(atom.metadata["reminders"].first["title"]).to eq("ManU follow-up")
+    expect(atom.metadata["reminders"].first["status"]).to eq(AtomConstants::ReminderStatus::PROPOSED)
     expect(SocketService::Client).not_to have_received(:broadcast)
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(

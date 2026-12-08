@@ -5,9 +5,8 @@ require "rails_helper"
 RSpec.describe Recordings::SummarizeAtomJob do
   let(:user) { create(:user) }
 
-  it "summarizes transcript, stores keywords/entities/metadata reminders, and schedules push" do
+  it "summarizes transcript and stores keywords/entities/proposed metadata reminders without auto-scheduling pushes" do
     next_time = 3.hours.from_now.utc.change(sec: 0)
-    expected_remind = next_time - 30.minutes
     atom = user.atoms.create!(
       title: "Live meeting",
       source: AtomConstants::Source::MEETING,
@@ -37,7 +36,7 @@ RSpec.describe Recordings::SummarizeAtomJob do
 
     expect do
       described_class.perform_now(atom.id, "Follow up on ManU campaign.", "en")
-    end.to have_enqueued_job(Atoms::SendFollowUpPushJob).with(atom.id, "rem_1", expected_remind.to_i)
+    end.not_to have_enqueued_job(Atoms::SendReminderPushJob)
 
     atom.reload
     expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
@@ -45,6 +44,7 @@ RSpec.describe Recordings::SummarizeAtomJob do
     expect(atom.keywords).to eq([ "ManU", "campaign" ])
     expect(atom.entities).to eq("people" => [ "Rex" ], "organizations" => [ "ManU" ])
     expect(atom.metadata["reminders"].first["title"]).to eq("Campaign sync")
+    expect(atom.metadata["reminders"].first["status"]).to eq(AtomConstants::ReminderStatus::PROPOSED)
     expect(atom.metadata["reminders"].first["due_at"]).to eq(next_time.iso8601)
     expect(SocketService::Client).not_to have_received(:broadcast)
     expect(NotificationService::Center).to have_received(:notify).with(
@@ -54,5 +54,46 @@ RSpec.describe Recordings::SummarizeAtomJob do
         send_push: true
       )
     )
+  end
+
+  it "is a no-op when atom is missing, and marks completed idempotently when summary_blocks or blank transcript exist" do
+    allow(SocketService::Client).to receive(:broadcast)
+    expect { described_class.perform_now(SecureRandom.uuid) }.not_to raise_error
+
+    summarized = user.atoms.create!(
+      title: "Already Done",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      summary_blocks: [ { "type" => "summary", "text" => "Existing summary" } ]
+    )
+    described_class.perform_now(summarized.id)
+    expect(summarized.reload.status).to eq(AtomConstants::Status::COMPLETED)
+
+    empty_atom = user.atoms.create!(
+      title: "Silent Clip",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING
+    )
+    described_class.perform_now(empty_atom.id, "  ")
+    expect(empty_atom.reload.status).to eq(AtomConstants::Status::COMPLETED)
+  end
+
+  it "marks atom failed with insufficient_credits when credits are exhausted" do
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+    allow(SocketService::Client).to receive(:broadcast)
+
+    atom = user.atoms.create!(
+      title: "No Credits Call",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      transcript_segments: [ { "speaker" => "Speaker 1", "text" => "Important notes." } ]
+    )
+
+    described_class.perform_now(atom.id, "Important notes.")
+
+    atom.reload
+    expect(atom.status).to eq(AtomConstants::Status::FAILED)
+    expect(atom.metadata.failure_reason).to eq("insufficient_credits")
+    expect(SocketService::Client).to have_received(:broadcast)
   end
 end

@@ -7,7 +7,7 @@
 class V1::SettingsController < V1::ApplicationController
   skip_before_action :authenticate_user!, only: %i[read_public]
   skip_before_action :enforce_active_platform_session!, only: %i[read_public]
-  skip_before_action :authorize_action!
+  skip_before_action :authorize_action!, only: %i[read_public]
 
   # GET /v1/settings/public
   def read_public
@@ -19,10 +19,10 @@ class V1::SettingsController < V1::ApplicationController
   end
 
   # GET /v1/settings/preferences
-  def preferences
+  def read_preferences
     render_json_response(
       status_code: 200,
-      message: "Preferences fetched",
+      message: MessageService::Setting.t(MessageService::Setting::PREFERENCES_FETCHED),
       data: current_user.preferences.to_h
     )
   end
@@ -45,19 +45,23 @@ class V1::SettingsController < V1::ApplicationController
     if current_user.save
       render_json_response(
         status_code: 200,
-        message: "Preferences updated",
+        message: MessageService::Setting.t(MessageService::Setting::PREFERENCES_UPDATED),
         data: current_user.preferences.to_h
       )
     else
       render_json_response(
         status_code: 422,
-        message: "Failed to update preferences",
+        message: MessageService::Setting.t(MessageService::Setting::PREFERENCES_UPDATE_FAILED),
         error: current_user.errors.full_messages.to_sentence
       )
     end
   end
 
   private
+
+  def permission_resource_name
+    IamConstants::Resource::USERS
+  end
 
   def preferences_params
     params.permit(:alerts_enabled, :alert_lead_minutes)

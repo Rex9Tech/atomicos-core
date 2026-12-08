@@ -5,3 +5,6 @@ en:
     reset: "Setting reset to default successfully"
     not_found: "Setting not found"
     update_failed: "Failed to update setting"
+    preferences_fetched: "Preferences retrieved successfully"
+    preferences_updated: "Preferences updated successfully"
+    preferences_update_failed: "Failed to update preferences"

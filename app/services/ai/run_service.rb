@@ -69,10 +69,11 @@ module Ai
         raise
       end
 
-      def execute_summarize(user:, text:, profile_key: nil, locale: nil, metadata: {})
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, user_notes: nil, metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
         language = summary_language_for(locale)
         clean_text = text.to_s.strip
+        clean_notes = user_notes.to_s.strip.presence
         max_chars = [ AppConfig::AI_SUMMARY_CHUNK_MAX_CHARS, 1_000 ].max
 
         if clean_text.length <= max_chars
@@ -81,6 +82,7 @@ module Ai
             profile: profile,
             text: clean_text,
             language: language,
+            user_notes: clean_notes,
             metadata: metadata
           )
         end
@@ -91,6 +93,23 @@ module Ai
           text: clean_text,
           language: language,
           max_chars: max_chars,
+          user_notes: clean_notes,
+          metadata: metadata
+        )
+      end
+
+      def execute_prompt(user:, feature:, system_prompt:, user_content:, profile_key: nil, metadata: {})
+        profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
+        messages = [
+          { role: AiConstants::ChatRole::SYSTEM, content: system_prompt },
+          { role: AiConstants::ChatRole::USER, content: user_content.to_s }
+        ]
+
+        run_chat_completion(
+          user: user,
+          profile: profile,
+          feature: feature,
+          messages: messages,
           metadata: metadata
         )
       end
@@ -146,17 +165,35 @@ module Ai
         SUMMARY_LANGUAGES.fetch(code, "English")
       end
 
-      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, metadata: {})
+      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, user_notes: nil, metadata: {})
         resolved_prompt = system_prompt || format(
           AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
           today: Time.zone.today.strftime("%A, %Y-%m-%d"),
           language: language
         )
+        if system_prompt.nil? && user_notes.present?
+          resolved_prompt = "#{resolved_prompt}\n#{AiConstants::AiPrompt::USER_NOTES_GUIDANCE}"
+        end
+        user_content = if system_prompt.nil? && user_notes.present?
+          "User scratchpad notes (prioritize and expand these points):\n#{user_notes}\n\nTranscript:\n#{text}"
+        else
+          text
+        end
         messages = [
           { role: AiConstants::ChatRole::SYSTEM, content: resolved_prompt },
-          { role: AiConstants::ChatRole::USER, content: text }
+          { role: AiConstants::ChatRole::USER, content: user_content }
         ]
-        run = create_run!(user, profile, AiConstants::RunFeature::SUMMARIZE, messages, nil, metadata)
+        run_chat_completion(
+          user: user,
+          profile: profile,
+          feature: AiConstants::RunFeature::SUMMARIZE,
+          messages: messages,
+          metadata: metadata
+        )
+      end
+
+      def run_chat_completion(user:, profile:, feature:, messages:, metadata: {})
+        run = create_run!(user, profile, feature, messages, nil, metadata)
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         result = Ai::Providers::Client.chat(
@@ -187,7 +224,7 @@ module Ai
         raise
       end
 
-      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, metadata: {})
+      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, user_notes: nil, metadata: {})
         chunks = split_text_for_summary(text, max_chars)
         total_chunks = chunks.size
         today = Time.zone.today.strftime("%A, %Y-%m-%d")
@@ -226,6 +263,7 @@ module Ai
             text: combined,
             language: language,
             max_chars: max_chars,
+            user_notes: user_notes,
             metadata: base_meta
           )
         end
@@ -235,6 +273,7 @@ module Ai
           profile: profile,
           text: combined,
           language: language,
+          user_notes: user_notes,
           metadata: base_meta.merge("total_chunks" => total_chunks)
         )
       end

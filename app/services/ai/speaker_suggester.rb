@@ -2,15 +2,14 @@
 
 # app/services/ai/speaker_suggester.rb
 # Extracts real speaker names or clear speaker roles from an Atom's transcript
-# using TOON output and caches the result on atom.metadata.suggested_speakers.
+# using TOON output, billed through Ai::RunService, and caches the result with
+# row locking on atom.metadata.suggested_speakers.
 module Ai
   class SpeakerSuggester
     MAX_TRANSCRIPT_CHARS = 6_000
     MAX_SUGGESTIONS = 5
     MIN_LABEL_LENGTH = 2
     MAX_LABEL_LENGTH = 32
-    TEMPERATURE = 0.1
-    MAX_TOKENS = 200
 
     class << self
       def suggest_for(atom, refresh: false)
@@ -21,21 +20,24 @@ module Ai
 
         transcript_text = extract_transcript_text(atom)
         return [] if transcript_text.blank?
+        return [] unless CreditsService.sufficient_credits?(atom.user)
 
-        result = Ai::Providers::Client.chat(
-          provider: AiConstants::Provider.default_provider,
-          messages: [
-            { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::SPEAKER_SUGGESTIONS.strip },
-            { role: AiConstants::ChatRole::USER, content: "Title: #{atom.title}\n\nTranscript:\n#{transcript_text}" }
-          ],
-          temperature: TEMPERATURE,
-          max_tokens: MAX_TOKENS
+        result = Ai::RunService.execute_prompt(
+          user: atom.user,
+          feature: AiConstants::RunFeature::ANALYZE,
+          profile_key: AiConstants::ProfileKey::ANALYZE,
+          system_prompt: AiConstants::AiPrompt::SPEAKER_SUGGESTIONS.strip,
+          user_content: "Title: #{atom.title}\n\nTranscript:\n#{transcript_text}",
+          metadata: { atom_id: atom.id, flow: "speaker_suggestions" }
         )
         return [] if result[:error].present?
 
         suggestions = parse_suggestions(Ai::Providers::Client.text_from(result))
-        atom.metadata.suggested_speakers = suggestions
-        atom.update(metadata: atom.metadata)
+        atom.with_lock do
+          atom.reload
+          atom.metadata.suggested_speakers = suggestions
+          atom.update!(metadata: atom.metadata)
+        end
         suggestions
       end
 

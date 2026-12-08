@@ -16,7 +16,7 @@ RSpec.describe "Recording reprocess", type: :request do
     # request's token (same stub as the other authenticated request specs).
     allow(CacheService).to receive(:read).and_return(token)
     allow(CacheService).to receive(:write)
-    grant_permissions(user, "recordings", :read)
+    grant_permissions(user, "recordings", :read, :create)
   end
 
   def finished_recording_with(transcript:, summary: [])
@@ -57,6 +57,18 @@ RSpec.describe "Recording reprocess", type: :request do
 
     expect(response).to have_http_status(:unprocessable_entity)
     expect(JSON.parse(response.body).dig("status", "error")).to be_present
+  end
+
+  it "refuses read-only users without recordings:create permission" do
+    read_only = create(:user)
+    read_token = jwt_for(read_only)
+    allow(CacheService).to receive(:read).and_return(read_token)
+    grant_permissions(read_only, "recordings", :read)
+    recording = read_only.recordings.create!(title: "Weekly sync", status: "completed")
+
+    post "/v1/recordings/#{recording.id}/reprocess", headers: authorization_headers(read_token)
+
+    expect(response).to have_http_status(:forbidden)
   end
 
   it "refuses when there is no transcript to summarize" do

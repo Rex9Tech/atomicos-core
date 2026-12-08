@@ -30,5 +30,37 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include("```toon")
       expect(context).to include("Football Sync")
     end
+
+    it "extracts matching transcript slices from preloaded transcripts without N+1 queries" do
+      atom = Atom.create!(
+        user: user,
+        title: "Architecture Deep Dive",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED
+      )
+      rec = user.recordings.create!(title: "Architecture Recording", atom: atom, status: RecordingConstants::Status::COMPLETED)
+      rec.transcripts.create!(atom: atom, sequence_index: 1, text: "Garage S3 storage handles media buckets reliably.")
+      rec.transcripts.create!(atom: atom, sequence_index: 0, text: "Welcome everyone to the call.")
+
+      expect(Recording::Transcript).not_to receive(:exists?)
+      context = described_class.build_toon_context(user: user, query: "storage", atom_id: atom.id)
+
+      expect(context).to include("Garage S3 storage handles media buckets reliably.")
+    end
+
+    it "tokenizes Burmese Unicode words with combining marks intact for topic recall" do
+      atom = Atom.create!(
+        user: user,
+        title: "စျေးကွက် မဟာဗျူဟာ အစည်းအဝေး",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        summary_blocks: [ { "type" => "summary", "text" => "မဟာဗျူဟာ အသစ်ကို သဘောတူခဲ့သည်။" } ]
+      )
+
+      context = described_class.build_toon_context(user: user, query: "မဟာဗျူဟာ")
+
+      expect(context).to include("စျေးကွက် မဟာဗျူဟာ အစည်းအဝေး")
+      expect(context).to include(atom.id)
+    end
   end
 end

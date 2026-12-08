@@ -812,7 +812,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 **Indexes & Foreign Keys**:
 
-- `index_ai_prices_on_provider_and_model` (`provider, model`, unique, where: `discarded_at IS NULL`)
+- `index_ai_prices_on_provider_and_model` (`provider`, `model`, unique)
 - `index_ai_prices_on_discarded_at` (`discarded_at`)
 - FK to `users(id)` for created/updated/discarded/undiscarded user references.
 
@@ -1170,7 +1170,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 **Indexes & Foreign Keys**:
 
-- `index_recording_transcripts_on_recording_and_sequence` (`recording_id`, `sequence_index`, unique, where: `discarded_at IS NULL`)
+- `index_recording_transcripts_on_recording_and_sequence` (`recording_id`, `sequence_index`)
 - `index_recording_transcripts_on_atom_id` (`atom_id`)
 - `index_recording_transcripts_on_discarded_at` (`discarded_at`)
 - FKs to `recordings(id)`, `atoms(id)`, and `users(id)` (audit columns).
@@ -1256,6 +1256,8 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `keywords`           | `string[]` |    ❌    | `{}`                | Extracted topics for workspace recall (GIN indexed)                           |
 | `entities`           | `jsonb`    |    ❌    | `{}`                | Extracted people, organizations & projects (GIN indexed)                      |
 | `search_vector`      | `tsvector` |    ✔️    | `NULL`              | Weighted FTS column updated by `atoms_search_vector_update` trigger (GIN)     |
+| `share_token`        | `string`   |    ✔️    | `NULL`              | Unique public read-only share token (`index_atoms_on_share_token`)            |
+| `shared_at`          | `datetime` |    ✔️    | `NULL`              | Timestamp when sharing was enabled (UTC)                                      |
 | `created_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                                             |
 | `updated_by_id`      | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                                            |
 | `discarded_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                                           |
@@ -1322,27 +1324,27 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 | Table Name               | Model                                                                                                           | Domain         | Soft Deletion | Audited | Polymorphic Targets                  |
 | :----------------------- | :-------------------------------------------------------------------------------------------------------------- | :------------- | :-----------: | :-----: | :----------------------------------- |
-| `users`                  | [`User`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user.rb)                                   | IAM            |      ✔️       |   ✔️    | -                                    |
-| `iam_roles`              | [`Iam::Role`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role.rb)                          | IAM            |      ✔️       |   ✔️    | -                                    |
-| `iam_permissions`        | [`Iam::Permission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/permission.rb)              | IAM            |      ✔️       |   ✔️    | -                                    |
-| `iam_user_roles`         | [`Iam::UserRole`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/user_role.rb)                 | IAM            |      ✔️       |   ✔️    | -                                    |
-| `iam_role_permissions`   | [`Iam::RolePermission`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/iam/role_permission.rb)     | IAM            |      ✔️       |   ✔️    | -                                    |
-| `payment_products`       | [`Payment::Product`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/product.rb)            | Billing        |      ✔️       |   ✔️    | `assets` (`assetable`)               |
-| `payment_subscriptions`  | [`Payment::Subscription`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/subscription.rb)  | Billing        |      ✔️       |   ✔️    | -                                    |
-| `payment_purchases`      | [`Payment::Purchase`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/purchase.rb)          | Billing        |      ✔️       |   ✔️    | -                                    |
-| `payment_webhook_events` | [`Payment::WebhookEvent`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/webhook_event.rb) | Billing        |      ✔️       |   ✔️    | -                                    |
-| `coupons`                | [`Payment::Coupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/coupon.rb)              | Billing        |      ✔️       |   ✔️    | -                                    |
-| `user_coupons`           | [`Payment::UserCoupon`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/payment/user_coupon.rb)     | Billing        |      ✔️       |   ✔️    | -                                    |
-| `accesses`               | [`Access`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/access.rb)                               | Access Control |      ✔️       |   ✔️    | -                                    |
-| `chat_rooms`             | [`Chat::Room`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/chat/room.rb)                        | AI / Chat      |      ✔️       |   ✔️    | -                                    |
-| `chat_messages`          | [`Chat::Message`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/chat/message.rb)                  | AI / Chat      |      ✔️       |   ✔️    | `assets` (`assetable`)               |
-| `ai_profiles`            | [`Ai::Profile`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/profile.rb)                      | AI / Chat      |      ✔️       |   ✔️    | -                                    |
-| `ai_runs`                | [`Ai::Run`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/ai/run.rb)                              | AI / Chat      |      ✔️       |   ✔️    | -                                    |
-| `assets`                 | [`Asset`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/asset.rb)                                 | Media          |      ✔️       |   ✔️    | Belongs to `assetable` (Polymorphic) |
-| `feedbacks`              | [`Feedback`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/feedback.rb)                           | Support        |      ✔️       |   ✔️    | -                                    |
+| `users`                  | [`User`](app/models/user.rb)                                                                                   | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_roles`              | [`Iam::Role`](app/models/iam/role.rb)                                                                          | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_permissions`        | [`Iam::Permission`](app/models/iam/permission.rb)                                                              | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_user_roles`         | [`Iam::UserRole`](app/models/iam/user_role.rb)                                                                 | IAM            |      ✔️       |   ✔️    | -                                    |
+| `iam_role_permissions`   | [`Iam::RolePermission`](app/models/iam/role_permission.rb)                                                     | IAM            |      ✔️       |   ✔️    | -                                    |
+| `payment_products`       | [`Payment::Product`](app/models/payment/product.rb)                                                            | Billing        |      ✔️       |   ✔️    | `assets` (`assetable`)               |
+| `payment_subscriptions`  | [`Payment::Subscription`](app/models/payment/subscription.rb)                                                  | Billing        |      ✔️       |   ✔️    | -                                    |
+| `payment_purchases`      | [`Payment::Purchase`](app/models/payment/purchase.rb)                                                          | Billing        |      ✔️       |   ✔️    | -                                    |
+| `payment_webhook_events` | [`Payment::WebhookEvent`](app/models/payment/webhook_event.rb)                                                 | Billing        |      ✔️       |   ✔️    | -                                    |
+| `coupons`                | [`Payment::Coupon`](app/models/payment/coupon.rb)                                                              | Billing        |      ✔️       |   ✔️    | -                                    |
+| `user_coupons`           | [`Payment::UserCoupon`](app/models/payment/user_coupon.rb)                                                     | Billing        |      ✔️       |   ✔️    | -                                    |
+| `accesses`               | [`Access`](app/models/access.rb)                                                                               | Access Control |      ✔️       |   ✔️    | -                                    |
+| `chat_rooms`             | [`Chat::Room`](app/models/chat/room.rb)                                                                        | AI / Chat      |      ✔️       |   ✔️    | -                                    |
+| `chat_messages`          | [`Chat::Message`](app/models/chat/message.rb)                                                                  | AI / Chat      |      ✔️       |   ✔️    | `assets` (`assetable`)               |
+| `ai_profiles`            | [`Ai::Profile`](app/models/ai/profile.rb)                                                                      | AI / Chat      |      ✔️       |   ✔️    | -                                    |
+| `ai_runs`                | [`Ai::Run`](app/models/ai/run.rb)                                                                              | AI / Chat      |      ✔️       |   ✔️    | -                                    |
+| `assets`                 | [`Asset`](app/models/asset.rb)                                                                                 | Media          |      ✔️       |   ✔️    | Belongs to `assetable` (Polymorphic) |
+| `feedbacks`              | [`Feedback`](app/models/feedback.rb)                                                                           | Support        |      ✔️       |   ✔️    | -                                    |
 | `client_logs`            | [`Client::Log`](app/models/client/log.rb)                                                                       | Diagnostics    |      ✔️       |   ✔️    | -                                    |
-| `notifications`          | [`Notification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/notification.rb)                   | Notifications  |      ✔️       |   ✔️    | -                                    |
-| `user_notifications`     | [`UserNotification`](file:///Users/rex/Desktop/Dev/rexone/rexone-core/app/models/user_notification.rb)          | Notifications  |      ✔️       |   ✔️    | -                                    |
+| `notifications`          | [`Notification`](app/models/notification.rb)                                                                   | Notifications  |      ✔️       |   ✔️    | -                                    |
+| `user_notifications`     | [`UserNotification`](app/models/user_notification.rb)                                                          | Notifications  |      ✔️       |   ✔️    | -                                    |
 | `client_versions`             | [`Client::Version`](app/models/client/version.rb)                                                               | Versions       |      ✔️       |   ✔️    | -                                    |
 | `client_user_versions`        | [`Client::UserVersion`](app/models/client/user_version.rb)                                                      | Versions       |      ✔️       |   ✔️    | -                                    |
 | `recording_transcripts`       | [`Recording::Transcript`](app/models/recording/transcript.rb)                                                   | Recordings     |      ✔️       |   ✔️    | -                                    |

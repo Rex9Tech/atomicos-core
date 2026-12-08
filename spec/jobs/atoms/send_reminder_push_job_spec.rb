@@ -2,7 +2,7 @@
 
 require "rails_helper"
 
-RSpec.describe Atoms::SendFollowUpPushJob do
+RSpec.describe Atoms::SendReminderPushJob do
   let(:user) { create(:user) }
 
   it "schedules all future reminders in atom.metadata['reminders'] and delivers exact/task pushes" do
@@ -108,6 +108,43 @@ RSpec.describe Atoms::SendFollowUpPushJob do
     expect(NotificationService::Center).not_to have_received(:notify)
   end
 
+  it "skips proposed and dismissed reminders in both schedule_for and perform_now" do
+    due_utc = 1.hour.from_now.utc.change(usec: 0)
+    atom = Atom.create!(
+      user: user,
+      title: "Unconfirmed Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      metadata: {
+        "reminders" => [
+          {
+            "id" => "rem_1",
+            "title" => "Pending confirmation",
+            "kind" => "task",
+            "status" => AtomConstants::ReminderStatus::PROPOSED,
+            "due_at" => due_utc.iso8601,
+            "remind_at" => due_utc.iso8601
+          },
+          {
+            "id" => "rem_2",
+            "title" => "Dismissed item",
+            "kind" => "task",
+            "status" => AtomConstants::ReminderStatus::DISMISSED,
+            "due_at" => due_utc.iso8601,
+            "remind_at" => due_utc.iso8601
+          }
+        ]
+      }
+    )
+
+    expect { described_class.schedule_for(atom) }.not_to have_enqueued_job(described_class)
+
+    allow(NotificationService::Center).to receive(:notify)
+    described_class.perform_now(atom.id, "rem_1", due_utc.to_i)
+    described_class.perform_now(atom.id, "rem_2", due_utc.to_i)
+    expect(NotificationService::Center).not_to have_received(:notify)
+  end
+
   it "skips reminders when user disabled alerts in preferences" do
     user.preferences.alerts_enabled = false
     user.save!
@@ -180,5 +217,36 @@ RSpec.describe Atoms::SendFollowUpPushJob do
 
     described_class.perform_now(atom.id, "rem_2", expired_due.to_i)
     expect(NotificationService::Center).to have_received(:notify).once
+  end
+
+  it "skips completed reminders in both schedule_for and perform_now" do
+    due_utc = 45.minutes.from_now.utc.change(usec: 0)
+    remind_utc = due_utc - 15.minutes
+    atom = Atom.create!(
+      user: user,
+      title: "Completed Task Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      metadata: {
+        "reminders" => [
+          {
+            "id" => "rem_done",
+            "title" => "Send deck",
+            "kind" => "task",
+            "completed" => true,
+            "due_at" => due_utc.iso8601,
+            "remind_at" => remind_utc.iso8601
+          }
+        ]
+      }
+    )
+
+    expect do
+      described_class.schedule_for(atom)
+    end.not_to have_enqueued_job(described_class)
+
+    allow(NotificationService::Center).to receive(:notify)
+    described_class.perform_now(atom.id, "rem_done", remind_utc.to_i)
+    expect(NotificationService::Center).not_to have_received(:notify)
   end
 end

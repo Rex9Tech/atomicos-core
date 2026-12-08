@@ -25,5 +25,12 @@ module MessageService
     SHARE_REQUIRED = "atom.share_required"
     SHARE_PARAMETER_MISSING = "atom.share_parameter_missing"
     DEFAULT_SHARE_TITLE = "atom.default_share_title"
+    RECAP_FETCHED = "atom.recap_fetched"
+    PREP_BRIEF_FETCHED = "atom.prep_brief_fetched"
+    REMINDER_NOT_FOUND = "atom.reminder_not_found"
+    COMPLETED_REQUIRED = "atom.completed_required"
+    FOLLOW_UP_DRAFT_READY = "atom.follow_up_draft_ready"
+    SHARE_ENABLED = "atom.share_enabled"
+    SHARE_REVOKED = "atom.share_revoked"
   end
 end

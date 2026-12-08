@@ -37,20 +37,27 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     raise "diarization produced no segments" if segments.blank?
 
     speaker_count = segments.map { |segment| segment[:speaker] }.uniq.length
-    atom.metadata.diarized = true
-    updates = {
-      transcript_segments: segments.map do |segment|
-        {
-          "speaker" => segment[:speaker],
-          "text" => segment[:text],
-          "start" => segment[:start_s],
-          "end" => segment[:end_s]
-        }
-      end,
-      metadata: atom.metadata
-    }
-    updates[:participants_count] = speaker_count if speaker_count > 1
-    atom.update!(updates)
+    formatted_segments = segments.map do |segment|
+      {
+        "speaker" => segment[:speaker],
+        "text" => segment[:text],
+        "start" => segment[:start_s],
+        "end" => segment[:end_s]
+      }
+    end
+
+    atom.with_lock do
+      atom.reload
+      return if atom.metadata.diarized
+
+      atom.metadata.diarized = true
+      updates = {
+        transcript_segments: formatted_segments,
+        metadata: atom.metadata
+      }
+      updates[:participants_count] = speaker_count if speaker_count > 1
+      atom.update!(updates)
+    end
 
     Rails.logger.info(
       "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"

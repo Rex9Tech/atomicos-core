@@ -342,7 +342,7 @@ Rails.application.routes.draw do
 
     # ===== PUBLIC APP SETTINGS & USER PREFERENCES =====
     get "settings/public", to: "settings#read_public"
-    get "settings/preferences", to: "settings#preferences"
+    get "settings/preferences", to: "settings#read_preferences"
     put "settings/preferences", to: "settings#update_preferences"
 
     # ===== FEEDBACK =====
@@ -449,8 +449,11 @@ Rails.application.routes.draw do
     post "speech/stt", to: "speech#create_stt"
 
     # ===== ATOMS =====
+    get "shared-atoms/:token", to: "shared_atoms#show"
     resources :atoms do
       collection do
+        get :read_recap, path: "recap"
+        post :create_prep_brief, path: "prep-brief"
         post :create_from_note, path: "from-note"
         post :create_from_url, path: "from-url"
         post :create_from_asset, path: "from-asset"
@@ -460,7 +463,12 @@ Rails.application.routes.draw do
         get :read_assets, path: "assets"
         post :create_asset, path: "assets"
         delete "assets/:asset_id", to: "atoms#destroy_asset"
-        get :speaker_suggestions, path: "speaker-suggestions"
+        get :read_speaker_suggestions, path: "speaker-suggestions"
+        put "reminders/confirm", to: "atoms#update_confirm_reminders"
+        put "reminders/:reminder_id", to: "atoms#update_reminder"
+        post :create_follow_up_draft, path: "follow-up-draft"
+        post :create_share, path: "share"
+        delete :destroy_share, path: "share"
       end
     end
 
@@ -472,7 +480,7 @@ Rails.application.routes.draw do
       member do
         post :create_transcript, path: "transcripts"
         post :create_finish, path: "finish"
-        post :reprocess
+        post :create_reprocess, path: "reprocess"
       end
     end
   end

@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+RSpec.describe Atoms::PrepBriefService do
+  let(:user) { create(:user) }
+
+  it "finds matching prior atoms and synthesizes a concise prep brief" do
+    atom = user.atoms.create!(
+      title: "Acme Q2 Launch Review",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [ { "type" => "summary", "text" => "Agreed with Sarah on pricing tiers for Acme." } ],
+      keywords: [ "acme", "pricing" ],
+      entities: { "people" => [ "Sarah" ], "organizations" => [ "Acme" ] },
+      metadata: {
+        "reminders" => [
+          { "id" => "rem_1", "title" => "Send revised quote to Sarah", "completed" => false }
+        ]
+      }
+    )
+
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(true)
+    allow(Ai::RunService).to receive(:execute_prompt).and_return(
+      {
+        "choices" => [
+          {
+            "message" => {
+              "content" => "```toon\nsummary: Picked up from Acme Q2 pricing discussion with Sarah.\nbullets[2]: \"Agreed on Q2 pricing tiers\",\"Pending: send revised quote to Sarah\"\n```"
+            }
+          }
+        ]
+      }
+    )
+
+    brief = described_class.generate(
+      user: user,
+      title: "Acme Launch Follow-up",
+      attendees: [ "Sarah" ],
+      locale: "en"
+    )
+
+    expect(brief[:has_history]).to be(true)
+    expect(brief[:summary]).to include("Acme Q2 pricing")
+    expect(brief[:bullets]).to eq([ "Agreed on Q2 pricing tiers", "Pending: send revised quote to Sarah" ])
+    expect(brief[:open_actions].first[:title]).to eq("Send revised quote to Sarah")
+    expect(brief[:related_atoms].first[:id]).to eq(atom.id)
+  end
+
+  it "matches Burmese meeting titles without splitting combining marks" do
+    atom = user.atoms.create!(
+      title: "စျေးကွက် စီမံကိန်း ဆွေးနွေးပွဲ",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [ { "type" => "summary", "text" => "လာမည့်လ စီမံကိန်းအတွက် ဘတ်ဂျက် သတ်မှတ်ပြီးပါပြီ။" } ]
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+
+    brief = described_class.generate(user: user, title: "စီမံကိန်း တိုးတက်မှု")
+
+    expect(brief[:has_history]).to be(true)
+    expect(brief[:related_atoms].map { |entry| entry[:id] }).to include(atom.id)
+  end
+
+  it "backfills deterministic rem_N reminder ids on legacy reminders without id" do
+    atom = user.atoms.create!(
+      title: "Acme Legacy Action Items",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      metadata: {
+        "reminders" => [
+          { "title" => "Done item", "completed" => true },
+          { "title" => "Send final proposal", "completed" => false }
+        ]
+      }
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+
+    brief = described_class.generate(user: user, title: "Acme Action Review")
+
+    expect(brief[:related_atoms].map { |entry| entry[:id] }).to include(atom.id)
+    expect(brief[:open_actions].first[:reminder_id]).to eq("rem_2")
+  end
+
+  it "returns empty history cleanly when no past atoms match" do
+    brief = described_class.generate(user: user, title: "Brand New Onboarding Intro")
+
+    expect(brief[:has_history]).to be(false)
+    expect(brief[:bullets]).to eq([])
+    expect(brief[:related_atoms]).to eq([])
+  end
+end

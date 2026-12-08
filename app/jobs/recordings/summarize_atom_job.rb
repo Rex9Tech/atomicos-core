@@ -47,7 +47,8 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       Rails.logger.info(
         "[RECORDING-SUMMARY] skipping atom #{atom.id}: insufficient credits"
       )
-      atom.update!(status: AtomConstants::Status::FAILED)
+      atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
+      atom.update!(status: AtomConstants::Status::FAILED, metadata: atom.metadata)
       broadcast_atom_updated(atom)
       return
     end
@@ -56,6 +57,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       user: atom.user,
       text: full_transcript,
       locale: locale,
+      user_notes: atom.note,
       metadata: { atom_id: atom.id, flow: "recording_finish" }
     )
     summary = Ai::Providers::Client.text_from(result)
@@ -65,6 +67,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     end
 
     parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
+    atom.metadata.failure_reason = nil
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
 
     updates = {
@@ -76,7 +79,6 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     }
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
-    Atoms::SendFollowUpPushJob.schedule_for(atom)
     notify_completed(atom)
   end
 

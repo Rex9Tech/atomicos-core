@@ -1,15 +1,23 @@
 # app/controllers/v1/atoms_controller.rb
 class V1::AtomsController < V1::ApplicationController
-  before_action :set_atom, only: [ :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset, :speaker_suggestions ]
+  before_action :set_atom, only: [
+    :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset,
+    :read_speaker_suggestions, :update_confirm_reminders, :update_reminder,
+    :create_follow_up_draft, :create_share, :destroy_share
+  ]
 
   # GET /v1/atoms
   def index
-    atoms = current_user.atoms.recent
-    atoms = atoms.where(status: params[:status]) if params[:status].present?
-    atoms = atoms.where(source: params[:source]) if params[:source].present?
-    atoms = atoms.in_category(params[:category_id]) if params[:category_id].present?
-    atoms = atoms.where("title ILIKE ?", "%#{params[:search]}%") if params[:search].present?
-    pagy, records = pagy(:offset, atoms, limit: params[:limit])
+    filters = index_params
+    atoms = current_user.atoms.includes(:recording, :assets).recent
+    atoms = atoms.where(status: filters[:status]) if filters[:status].present?
+    atoms = atoms.where(source: filters[:source]) if filters[:source].present?
+    atoms = atoms.in_category(filters[:category_id]) if filters[:category_id].present?
+    if filters[:search].present?
+      escaped = ActiveRecord::Base.sanitize_sql_like(filters[:search].to_s)
+      atoms = atoms.where("title ILIKE ?", "%#{escaped}%")
+    end
+    pagy, records = pagy(:offset, atoms, limit: filters[:limit])
 
     render_json_response(
       status_code: 200,
@@ -84,9 +92,187 @@ class V1::AtomsController < V1::ApplicationController
     )
   end
 
+  # GET /v1/atoms/recap
+  def read_recap
+    recap_args = recap_params
+    payload = Atoms::RecapService.build(
+      user: current_user,
+      period: recap_args[:period],
+      start_date: recap_args[:start_date],
+      end_date: recap_args[:end_date]
+    )
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::RECAP_FETCHED),
+      data: { recap: payload }
+    )
+  end
+
+  # POST /v1/atoms/prep-brief
+  def create_prep_brief
+    brief_args = prep_brief_params
+    title = brief_args[:title].to_s.strip
+    if title.blank?
+      render_json_response(
+        status_code: 422,
+        message: atom_message(MessageService::Atom::TITLE_REQUIRED),
+        error: atom_message(MessageService::Atom::TITLE_PARAMETER_MISSING)
+      )
+      return
+    end
+
+    brief = Atoms::PrepBriefService.generate(
+      user: current_user,
+      title: title,
+      attendees: Array(brief_args[:attendees]),
+      start_at: brief_args[:start_at],
+      locale: request_summary_locale
+    )
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::PREP_BRIEF_FETCHED),
+      data: { prep_brief: brief }
+    )
+  end
+
+  # PUT /v1/atoms/:id/reminders/confirm
+  def update_confirm_reminders
+    args = reminder_confirm_params
+    has_selective_lists = args.key?(:confirm_ids) || args.key?(:dismiss_ids)
+    confirm_set = Array(args[:confirm_ids]).map(&:to_s)
+    dismiss_set = Array(args[:dismiss_ids]).map(&:to_s)
+
+    @atom.with_lock do
+      @atom.reload
+      reminders = Array(@atom.metadata.reminders).map { |item| item.is_a?(Hash) ? item.dup : item }
+      reminders.each_with_index do |item, idx|
+        next unless item.is_a?(Hash)
+
+        item_id = Atom::Metadata.reminder_id_for(item, idx)
+        item[AtomConstants::ReminderKey::ID] = item_id
+
+        if has_selective_lists
+          if confirm_set.include?(item_id)
+            item[AtomConstants::ReminderKey::STATUS] = AtomConstants::ReminderStatus::CONFIRMED
+          elsif dismiss_set.include?(item_id)
+            item[AtomConstants::ReminderKey::STATUS] = AtomConstants::ReminderStatus::DISMISSED
+          end
+        elsif Atom::Metadata.reminder_status_for(item) == AtomConstants::ReminderStatus::PROPOSED
+          item[AtomConstants::ReminderKey::STATUS] = AtomConstants::ReminderStatus::CONFIRMED
+        end
+      end
+
+      @atom.metadata.reminders = reminders
+      @atom.update!(metadata: @atom.metadata)
+    end
+
+    Atoms::SendReminderPushJob.schedule_for(@atom)
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::ATOM_UPDATED),
+      data: { atom: atom_payload(@atom) }
+    )
+  end
+
+  # PUT /v1/atoms/:id/reminders/:reminder_id
+  def update_reminder
+    args = reminder_update_params
+    fields = %i[completed status title due_at remind_at]
+    unless fields.any? { |key| args.key?(key) }
+      return render_reminder_error(atom_message(MessageService::Atom::COMPLETED_REQUIRED))
+    end
+
+    validated = parse_reminder_updates(args)
+    return if performed?
+
+    reminder_id = args[:reminder_id].to_s
+    updated_item = nil
+
+    @atom.with_lock do
+      @atom.reload
+      reminders = Array(@atom.metadata.reminders).map { |item| item.is_a?(Hash) ? item.dup : item }
+      reminders.each_with_index do |item, idx|
+        next unless item.is_a?(Hash)
+
+        item_id = Atom::Metadata.reminder_id_for(item, idx)
+        next unless item_id == reminder_id
+
+        item[AtomConstants::ReminderKey::ID] = item_id
+        apply_reminder_updates!(item, validated)
+        updated_item = item
+        break
+      end
+
+      if updated_item
+        @atom.metadata.reminders = reminders
+        @atom.update!(metadata: @atom.metadata)
+      end
+    end
+
+    unless updated_item
+      return render_json_response(
+        status_code: 404,
+        message: atom_message(MessageService::Atom::REMINDER_NOT_FOUND),
+        error: atom_message(MessageService::Atom::REMINDER_NOT_FOUND)
+      )
+    end
+
+    if Atom::Metadata.reminder_status_for(updated_item) == AtomConstants::ReminderStatus::CONFIRMED &&
+       updated_item[AtomConstants::ReminderKey::COMPLETED] != true
+      Atoms::SendReminderPushJob.schedule_for(@atom)
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::ATOM_UPDATED),
+      data: { atom: atom_payload(@atom) }
+    )
+  end
+
+  # POST /v1/atoms/:id/follow-up-draft
+  def create_follow_up_draft
+    draft = Atoms::FollowUpDraftService.generate(
+      user: current_user,
+      atom: @atom,
+      locale: request_summary_locale
+    )
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::FOLLOW_UP_DRAFT_READY),
+      data: { draft: draft }
+    )
+  end
+
+  # POST /v1/atoms/:id/share
+  def create_share
+    @atom.enable_sharing!
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::SHARE_ENABLED),
+      data: { atom: atom_payload(@atom) }
+    )
+  end
+
+  # DELETE /v1/atoms/:id/share
+  def destroy_share
+    @atom.revoke_sharing!
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::SHARE_REVOKED),
+      data: { atom: atom_payload(@atom) }
+    )
+  end
+
   # POST /v1/atoms/from-note
   def create_from_note
-    note = params[:note]
+    permitted = from_note_params
+    note = permitted[:note]
 
     if note.blank?
       render_json_response(
@@ -98,7 +284,7 @@ class V1::AtomsController < V1::ApplicationController
     end
 
     atom = current_user.atoms.create!(
-      title: params[:title].presence || note.to_s.truncate(50),
+      title: permitted[:title].presence || note.to_s.truncate(50),
       source: AtomConstants::Source::NOTE,
       note: note,
       status: AtomConstants::Status::COMPLETED,
@@ -119,7 +305,8 @@ class V1::AtomsController < V1::ApplicationController
 
   # POST /v1/atoms/from-url
   def create_from_url
-    url = params[:url]
+    permitted = from_url_params
+    url = permitted[:url]
 
     if url.blank?
       render_json_response(
@@ -131,7 +318,7 @@ class V1::AtomsController < V1::ApplicationController
     end
 
     atom = current_user.atoms.create!(
-      title: params[:title].presence || atom_message(MessageService::Atom::DEFAULT_URL_TITLE),
+      title: permitted[:title].presence || atom_message(MessageService::Atom::DEFAULT_URL_TITLE),
       source: AtomConstants::Source::URL,
       status: AtomConstants::Status::DRAFT,
       metadata: Atom::Metadata.new(url: url),
@@ -154,7 +341,8 @@ class V1::AtomsController < V1::ApplicationController
 
   # POST /v1/atoms/from-asset
   def create_from_asset
-    asset = Asset.find_by(id: params[:asset_id])
+    permitted = from_asset_params
+    asset = Asset.find_by(id: permitted[:asset_id])
     asset = nil unless asset&.owned_by?(current_user)
 
     if asset.blank?
@@ -167,12 +355,12 @@ class V1::AtomsController < V1::ApplicationController
     end
 
     atom = current_user.atoms.create!(
-      title: params[:title].presence || asset_title_for(asset),
+      title: permitted[:title].presence || asset_title_for(asset),
       source: AtomConstants::Source::ASSET,
       status: AtomConstants::Status::DRAFT,
       duration_secs: asset.duration_secs,
       category_id: resolved_category_id,
-      metadata: Atom::Metadata.new(stt_language: params[:language].presence)
+      metadata: Atom::Metadata.new(stt_language: permitted[:language].presence)
     )
     asset.update!(assetable: atom)
 
@@ -182,6 +370,12 @@ class V1::AtomsController < V1::ApplicationController
     if asset.format == AssetConstants::AssetFormat::AUDIO
       # AI processing (transcript + summary) consumes credits upon completion.
       unless CreditsService.sufficient_credits?(current_user)
+        atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
+        atom.update!(status: AtomConstants::Status::FAILED, metadata: atom.metadata)
+        broadcast_atom_event(
+          NotificationConstants::NotificationType::ATOM_UPDATED,
+          atom
+        )
         render_json_response(
           status_code: 422,
           message: atom_message(MessageService::Atom::INSUFFICIENT_CREDITS),
@@ -209,8 +403,9 @@ class V1::AtomsController < V1::ApplicationController
 
   # POST /v1/atoms/from-share
   def create_from_share
-    text = params[:text]
-    url = params[:url]
+    permitted = from_share_params
+    text = permitted[:text]
+    url = permitted[:url]
 
     if text.blank? && url.blank?
       render_json_response(
@@ -222,7 +417,7 @@ class V1::AtomsController < V1::ApplicationController
     end
 
     atom = current_user.atoms.create!(
-      title: params[:title].presence ||
+      title: permitted[:title].presence ||
              text.to_s.truncate(50).presence ||
              atom_message(MessageService::Atom::DEFAULT_SHARE_TITLE),
       source: AtomConstants::Source::SHARE,
@@ -256,8 +451,8 @@ class V1::AtomsController < V1::ApplicationController
   # GET /v1/atoms/:id/speaker-suggestions
   # Uses AI to extract real speaker names or clear roles directly from the
   # atom's transcript (Burmese or English) and caches them on metadata.
-  def speaker_suggestions
-    suggestions = Ai::SpeakerSuggester.suggest_for(@atom, refresh: params[:refresh] == "true")
+  def read_speaker_suggestions
+    suggestions = Ai::SpeakerSuggester.suggest_for(@atom, refresh: params.permit(:refresh)[:refresh] == "true")
 
     render_json_response(
       status_code: 200,
@@ -268,7 +463,7 @@ class V1::AtomsController < V1::ApplicationController
 
   # POST /v1/atoms/:id/assets (attach an existing uploaded asset)
   def create_asset
-    asset = Asset.find_by(id: params[:asset_id])
+    asset = Asset.find_by(id: params.permit(:asset_id)[:asset_id])
     asset = nil unless asset&.owned_by?(current_user)
 
     if asset.blank?
@@ -310,7 +505,7 @@ class V1::AtomsController < V1::ApplicationController
 
   # DELETE /v1/atoms/:id/assets/:asset_id
   def destroy_asset
-    asset = @atom.assets.find(params[:asset_id])
+    asset = @atom.assets.find(params.permit(:asset_id)[:asset_id])
     asset.destroy!
 
     render_json_response(
@@ -327,7 +522,7 @@ class V1::AtomsController < V1::ApplicationController
   private
 
   def set_atom
-    @atom = current_user.atoms.find(params[:id])
+    @atom = current_user.atoms.includes(:assets, :recording).find(params.permit(:id)[:id])
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
@@ -374,6 +569,8 @@ class V1::AtomsController < V1::ApplicationController
 
       unless CreditsService.sufficient_credits?(@atom.user)
         Rails.logger.info("[CREDITS] skipping server STT for atom #{@atom.id}: insufficient credits")
+        @atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
+        @atom.update!(status: AtomConstants::Status::FAILED, metadata: @atom.metadata)
         return
       end
 
@@ -401,9 +598,7 @@ class V1::AtomsController < V1::ApplicationController
   end
 
   def atom_payload(atom)
-    AtomSerializer.new(atom).serializable_hash[:data][:attributes].merge(
-      assets: atom.assets.map { |a| AssetSerializer.new(a).serializable_hash[:data][:attributes] }
-    )
+    AtomSerializer.record_attributes(atom, params: { include_assets: true })
   end
 
   def broadcast_atom_event(type, atom)
@@ -439,7 +634,6 @@ class V1::AtomsController < V1::ApplicationController
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       metadata: atom.metadata
     )
-    Atoms::SendFollowUpPushJob.schedule_for(atom)
   rescue StandardError => e
     Rails.logger.error("[ATOM-URL] Failed to process URL for atom #{atom.id}: #{e.message}")
   end
@@ -510,13 +704,132 @@ class V1::AtomsController < V1::ApplicationController
   # categories (invalid or foreign ids simply leave the atom uncategorized
   # instead of 500-ing).
   def resolved_category_id
-    raw = params[:category_id].presence
+    raw = params.permit(:category_id)[:category_id].presence
     return nil if raw.blank?
 
     current_user.categories.find_by(id: raw)&.id
   end
 
+  def from_note_params
+    params.permit(:note, :title, :category_id)
+  end
+
+  def from_url_params
+    params.permit(:url, :title, :category_id)
+  end
+
+  def from_asset_params
+    params.permit(:asset_id, :title, :language, :category_id)
+  end
+
+  def from_share_params
+    params.permit(:text, :url, :title, :category_id)
+  end
+
   def atom_message(key, **options)
     MessageService::Atom.t(key, **options)
+  end
+
+  def index_params
+    params.permit(:status, :source, :category_id, :search, :limit)
+  end
+
+  def recap_params
+    params.permit(:period, :start_date, :end_date)
+  end
+
+  def prep_brief_params
+    params.permit(:title, :start_at, attendees: [])
+  end
+
+  def reminder_update_params
+    params.permit(:reminder_id, :completed, :status, :title, :due_at, :remind_at)
+  end
+
+  def reminder_confirm_params
+    params.permit(confirm_ids: [], dismiss_ids: [])
+  end
+
+  def render_reminder_error(message)
+    render_json_response(status_code: 422, message: message, error: message)
+  end
+
+  def parse_reminder_updates(args)
+    updates = {}
+    if args.key?(:completed)
+      updates[:completed] = ActiveModel::Type::Boolean.new.cast(args[:completed])
+    end
+
+    if args.key?(:status)
+      status = args[:status].to_s.strip.downcase
+      unless AtomConstants::ReminderStatus::ALL.include?(status)
+        render_reminder_error(atom_message(MessageService::Atom::UPDATE_FAILED))
+        return nil
+      end
+      updates[:status] = status
+    end
+
+    if args.key?(:title)
+      clean_title = args[:title].to_s.strip
+      if clean_title.blank?
+        render_reminder_error(atom_message(MessageService::Atom::TITLE_REQUIRED))
+        return nil
+      end
+      updates[:title] = clean_title.truncate(
+        AiConstants::Summary::MAX_REMINDER_TITLE_LENGTH,
+        separator: " ",
+        omission: "…"
+      )
+    end
+
+    if args.key?(:due_at)
+      updates[:due_at] = parse_utc_timestamp(args[:due_at])
+      return nil if performed?
+    end
+
+    if args.key?(:remind_at)
+      updates[:remind_at] = parse_utc_timestamp(args[:remind_at])
+      return nil if performed?
+    end
+
+    updates
+  end
+
+  def parse_utc_timestamp(value)
+    Time.iso8601(value.to_s).utc
+  rescue ArgumentError
+    render_reminder_error(atom_message(MessageService::Atom::UPDATE_FAILED))
+    nil
+  end
+
+  def apply_reminder_updates!(item, updates)
+    item[AtomConstants::ReminderKey::COMPLETED] = updates[:completed] if updates.key?(:completed)
+    item[AtomConstants::ReminderKey::STATUS] = updates[:status] if updates.key?(:status)
+    item[AtomConstants::ReminderKey::TITLE] = updates[:title] if updates.key?(:title)
+
+    if updates[:due_at]
+      due_utc = updates[:due_at]
+      item[AtomConstants::ReminderKey::DUE_AT] = due_utc.iso8601
+      item[AtomConstants::ReminderKey::WINDOW] = "exact"
+      unless updates[:remind_at]
+        lead = reminder_lead_minutes_for(item)
+        computed = due_utc - lead.minutes
+        computed = due_utc if computed > due_utc
+        item[AtomConstants::ReminderKey::REMIND_AT] = computed.iso8601
+      end
+    end
+
+    item[AtomConstants::ReminderKey::REMIND_AT] = updates[:remind_at].iso8601 if updates[:remind_at]
+  end
+
+  def reminder_lead_minutes_for(item)
+    if item[AtomConstants::ReminderKey::KIND].to_s == AtomConstants::ReminderKind::MEETING
+      pref_lead = current_user.preferences&.alert_lead_minutes
+      return pref_lead.to_i if pref_lead.to_i.positive?
+
+      AiConstants::Summary::DEFAULT_MEETING_LEAD_MINUTES
+    else
+      AiConstants::Summary::DEFAULT_TASK_LEAD_MINUTES
+    end
   end
 end

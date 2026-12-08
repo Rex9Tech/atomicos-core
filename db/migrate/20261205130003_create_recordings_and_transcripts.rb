@@ -77,8 +77,6 @@ class CreateRecordingsAndTranscripts < ActiveRecord::Migration[8.1]
     add_index :recording_transcripts, :discarded_at
     add_index :recording_transcripts,
               %i[recording_id sequence_index],
-              name: "index_recording_transcripts_on_recording_and_sequence",
-              unique: true,
-              where: "discarded_at IS NULL"
+              name: "index_recording_transcripts_on_recording_and_sequence"
   end
 end

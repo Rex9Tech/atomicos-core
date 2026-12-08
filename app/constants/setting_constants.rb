@@ -142,9 +142,9 @@ module SettingConstants
       key: Keys::AUTH_SESSION_TIMEOUT_SECONDS,
       category: Category::AUTH,
       label: "Session Timeout (seconds)",
-      description: "Sliding expiration window in seconds for active platform sessions in cache (default 7 days).",
+      description: "Sliding expiration window in seconds for active platform sessions in cache (default 30 days).",
       value_type: ValueType::INTEGER,
-      default_value: "604800",
+      default_value: "2592000",
       required: true,
       min: 60
     },

@@ -68,6 +68,20 @@ class Rack::Attack
     req.ip if req.path == "/v1/feedbacks" && req.post?
   end
 
+  # Rate-limit unauthenticated public shared-atom reads per IP.
+  throttle("shared_atoms/ip", limit: 60, period: 1.minute) do |req|
+    req.ip if req.get? && req.path.start_with?("/v1/shared-atoms/")
+  end
+
+  # Rate-limit synchronous AI drafting/prep endpoints per IP to curb credit-burn bursts.
+  throttle("atoms/prep_brief/ip", limit: 20, period: 1.minute) do |req|
+    req.ip if req.post? && req.path == "/v1/atoms/prep-brief"
+  end
+
+  throttle("atoms/follow_up_draft/ip", limit: 20, period: 1.minute) do |req|
+    req.ip if req.post? && req.path.start_with?("/v1/atoms/") && req.path.end_with?("/follow-up-draft")
+  end
+
   # ── Responses ─────────────────────────────────────────────────────────────
 
   self.throttled_responder = lambda do |req|

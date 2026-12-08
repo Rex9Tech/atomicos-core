@@ -30,4 +30,52 @@ module AtomConstants
 
     ALL = [ IDLE, RECORDING, PAUSED, PROCESSING, COMPLETED ].freeze
   end
+
+  module FailureReason
+    INSUFFICIENT_CREDITS = "insufficient_credits".freeze
+
+    ALL = [ INSUFFICIENT_CREDITS ].freeze
+  end
+
+  module ReminderStatus
+    PROPOSED  = "proposed".freeze
+    CONFIRMED = "confirmed".freeze
+    DISMISSED = "dismissed".freeze
+
+    ALL = [ PROPOSED, CONFIRMED, DISMISSED ].freeze
+  end
+
+  module MetadataKey
+    REMINDERS = "reminders".freeze
+  end
+
+  module ReminderKey
+    ID        = "id".freeze
+    TITLE     = "title".freeze
+    KIND      = "kind".freeze
+    STATUS    = "status".freeze
+    DATE      = "date".freeze
+    TIME      = "time".freeze
+    WINDOW    = "window".freeze
+    DUE_AT    = "due_at".freeze
+    REMIND_AT = "remind_at".freeze
+    COMPLETED = "completed".freeze
+
+    ALL = [ ID, TITLE, KIND, STATUS, DATE, TIME, WINDOW, DUE_AT, REMIND_AT, COMPLETED ].freeze
+  end
+
+  module ReminderKind
+    MEETING = "meeting".freeze
+    TASK    = "task".freeze
+
+    ALL = [ MEETING, TASK ].freeze
+  end
+
+  module Share
+    PATH_PREFIX = "/shared".freeze
+
+    def self.path_for(token)
+      "#{PATH_PREFIX}/#{token}"
+    end
+  end
 end

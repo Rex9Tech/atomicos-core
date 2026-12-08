@@ -85,7 +85,7 @@ module Ai
       text.sub!(TOON_REMINDERS_BLOCK, "")
 
       decoded = Ai::ToonService.decode(raw_toon)
-      rows = decoded.is_a?(Hash) ? Array(decoded["reminders"]) : []
+      rows = decoded.is_a?(Hash) ? Array(decoded[AtomConstants::MetadataKey::REMINDERS]) : []
       tz_label = normalized_timezone_label(timezone)
 
       rows.each_with_index.filter_map do |row, idx|
@@ -106,10 +106,10 @@ module Ai
     end
 
     def self.build_reminder(row, index:, timezone:, tz_label:, meeting_lead_minutes:, reference_date:, rng:)
-      title = row["title"].to_s.strip
-      raw_date = row["date"].to_s.strip
-      raw_time = row["time"].to_s.strip
-      raw_window = row["window"].to_s.strip
+      title = row[AtomConstants::ReminderKey::TITLE].to_s.strip
+      raw_date = row[AtomConstants::ReminderKey::DATE].to_s.strip
+      raw_time = row[AtomConstants::ReminderKey::TIME].to_s.strip
+      raw_window = row[AtomConstants::ReminderKey::WINDOW].to_s.strip
       return nil if title.blank?
 
       date, inferred_window, inferred_time = resolve_date_context(
@@ -119,7 +119,8 @@ module Ai
       )
       return nil unless date
 
-      kind = AiConstants::Summary::VALID_KINDS.include?(row["kind"].to_s.strip.downcase) ? row["kind"].to_s.strip.downcase : "task"
+      raw_kind = row[AtomConstants::ReminderKey::KIND].to_s.strip.downcase
+      kind = AtomConstants::ReminderKind::ALL.include?(raw_kind) ? raw_kind : AtomConstants::ReminderKind::TASK
 
       exact_hour, exact_min = parse_clock_time(raw_time.presence || inferred_time.to_s)
       if exact_hour
@@ -141,7 +142,7 @@ module Ai
       remind_utc =
         if window == "exact"
           lead =
-            if kind == "meeting"
+            if kind == AtomConstants::ReminderKind::MEETING
               meeting_lead_minutes.to_i.positive? ? meeting_lead_minutes.to_i : AiConstants::Summary::DEFAULT_MEETING_LEAD_MINUTES
             else
               AiConstants::Summary::DEFAULT_TASK_LEAD_MINUTES
@@ -153,15 +154,16 @@ module Ai
         end
 
       {
-        "id" => "rem_#{index}",
-        "title" => title.truncate(AiConstants::Summary::MAX_REMINDER_TITLE_LENGTH, separator: " ", omission: "…"),
-        "kind" => kind,
-        "date" => date.iso8601,
-        "time" => time_str,
-        "window" => window,
+        AtomConstants::ReminderKey::ID => "rem_#{index}",
+        AtomConstants::ReminderKey::TITLE => title.truncate(AiConstants::Summary::MAX_REMINDER_TITLE_LENGTH, separator: " ", omission: "…"),
+        AtomConstants::ReminderKey::KIND => kind,
+        AtomConstants::ReminderKey::STATUS => AtomConstants::ReminderStatus::PROPOSED,
+        AtomConstants::ReminderKey::DATE => date.iso8601,
+        AtomConstants::ReminderKey::TIME => time_str,
+        AtomConstants::ReminderKey::WINDOW => window,
         "timezone" => tz_label,
-        "due_at" => due_utc.iso8601,
-        "remind_at" => remind_utc.iso8601
+        AtomConstants::ReminderKey::DUE_AT => due_utc.iso8601,
+        AtomConstants::ReminderKey::REMIND_AT => remind_utc.iso8601
       }
     end
 

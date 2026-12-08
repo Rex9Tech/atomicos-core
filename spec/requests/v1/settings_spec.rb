@@ -55,8 +55,15 @@ RSpec.describe "V1 Public Settings API", type: :request do
     expect(CreditsService.initial_free_credits).to eq(100)
   end
 
-  it "reads and updates authenticated user notification preferences on users.preferences" do
+  it "defaults AUTH_SESSION_TIMEOUT_SECONDS and JWT_EXPIRATION to 30 days" do
+    timeout_spec = SettingConstants::REGISTRY_BY_KEY.fetch(SettingConstants::Keys::AUTH_SESSION_TIMEOUT_SECONDS)
+    expect(timeout_spec[:default_value]).to eq("2592000")
+    expect(AppConfig::JWT_EXPIRATION).to eq(30.days)
+  end
+
+  it "reads and updates authenticated user notification preferences on users.preferences with IAM governance" do
     user = create(:user)
+    grant_permissions(user, IamConstants::Resource::USERS, :read, :update)
     headers = authorization_headers(jwt_for(user))
     allow(CacheService).to receive(:read).and_return(headers["Authorization"].split.last)
 
@@ -72,6 +79,12 @@ RSpec.describe "V1 Public Settings API", type: :request do
     user.reload
     expect(user.preferences.alerts_enabled).to be(false)
     expect(user.preferences.alert_lead_minutes).to eq(15)
+
+    restricted = create(:user)
+    restricted_token = jwt_for(restricted)
+    allow(CacheService).to receive(:read).and_return(restricted_token)
+    get "/v1/settings/preferences", headers: authorization_headers(restricted_token)
+    expect(response).to have_http_status(:forbidden)
   end
 
   it "applies dynamic credits.credits_per_usd and credits.subscription_credits_rollover" do

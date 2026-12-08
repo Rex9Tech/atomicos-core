@@ -1,10 +1,10 @@
 # app/controllers/v1/recordings_controller.rb
 class V1::RecordingsController < V1::ApplicationController
-  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :reprocess ]
+  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :create_reprocess ]
 
   # POST /v1/recordings - start a recording session
   def create
-    title = params[:title]
+    title = create_recording_params[:title]
 
     if title.blank?
       render_json_response(
@@ -62,14 +62,15 @@ class V1::RecordingsController < V1::ApplicationController
 
   # POST /v1/recordings/:id/transcripts - append ordered transcript slices (always-array)
   def create_transcript
-    sequence_index = params[:sequence_index].presence || @recording.transcripts.count
+    permitted = transcript_params
+    sequence_index = permitted[:sequence_index].presence || @recording.transcripts.count
     transcripts = Recording::TranscriptService.append!(
       recording: @recording,
       sequence_index: sequence_index,
-      segments: params[:segments],
-      text: params[:text],
-      started_at_secs: params[:started_at_secs],
-      ended_at_secs: params[:ended_at_secs]
+      segments: permitted[:segments],
+      text: permitted[:text],
+      started_at_secs: permitted[:started_at_secs],
+      ended_at_secs: permitted[:ended_at_secs]
     )
 
     if transcripts.empty?
@@ -97,33 +98,26 @@ class V1::RecordingsController < V1::ApplicationController
 
   # POST /v1/recordings/:id/finish - end recording and turn it into an Atom
   def create_finish
-    # A client-side timeout can land here twice (the request kept running on
-    # the server, the app retried). Once finished, return the same payload
-    # instead of creating a second atom or charging the summary again.
-    if @recording.status == RecordingConstants::Status::COMPLETED &&
-        @recording.atom.present?
-      atom = @recording.atom
-      render_json_response(
-        status_code: 200,
-        message: recording_message(MessageService::Recording::RECORDING_FINISHED),
-        data: {
-          recording: recording_payload(@recording),
-          atom: AtomSerializer.new(atom).serializable_hash[:data][:attributes]
-        }
-      )
-      return
-    end
-
-    transcript = params[:transcript].to_s.strip
-    note = params[:note].to_s.strip
+    permitted = finish_params
+    transcript = permitted[:transcript].to_s.strip
+    note = permitted[:note].to_s.strip
     atom = nil
+    already_finished = false
 
     @recording.with_lock do
+      @recording.reload
+      if @recording.status == RecordingConstants::Status::COMPLETED &&
+          @recording.atom.present?
+        atom = @recording.atom
+        already_finished = true
+        next
+      end
+
       ended_at = Time.current
       @recording.update!(
         status: RecordingConstants::Status::PROCESSING,
         ended_at: ended_at,
-        duration_secs: params[:duration_secs].presence || @recording.duration_secs
+        duration_secs: permitted[:duration_secs].presence || @recording.duration_secs
       )
 
       atom = @recording.user.atoms.create!(
@@ -139,7 +133,19 @@ class V1::RecordingsController < V1::ApplicationController
       @recording.update!(atom: atom, status: RecordingConstants::Status::COMPLETED)
     end
 
-    apply_recording_content(atom, transcript: transcript, note: note, segments: params[:segments])
+    if already_finished
+      render_json_response(
+        status_code: 200,
+        message: recording_message(MessageService::Recording::RECORDING_FINISHED),
+        data: {
+          recording: recording_payload(@recording),
+          atom: AtomSerializer.record_attributes(atom)
+        }
+      )
+      return
+    end
+
+    apply_recording_content(atom, transcript: transcript, note: note, segments: permitted[:segments])
 
     broadcast_recording_event(
       NotificationConstants::NotificationType::RECORDING_COMPLETED,
@@ -152,7 +158,7 @@ class V1::RecordingsController < V1::ApplicationController
       message: recording_message(MessageService::Recording::RECORDING_FINISHED),
       data: {
         recording: recording_payload(@recording),
-        atom: AtomSerializer.new(atom).serializable_hash[:data][:attributes]
+        atom: AtomSerializer.record_attributes(atom)
       }
     )
   end
@@ -162,8 +168,17 @@ class V1::RecordingsController < V1::ApplicationController
   # where the enqueue was lost. Only meaningful for a finished recording with
   # a transcript and no summary yet (retry is idempotent-safe: the job skips
   # work when a summary already exists).
-  def reprocess
+  def create_reprocess
     atom = @recording.atom
+    if atom.nil?
+      render_json_response(
+        status_code: 422,
+        message: recording_message(MessageService::Recording::REPROCESS_NOT_AVAILABLE),
+        error: I18n.t(MessageService::Recording::REPROCESS_NOT_AVAILABLE)
+      )
+      return
+    end
+
     transcript = transcript_text_for(atom)
 
     if transcript.blank? || atom.summary_blocks.present?
@@ -175,7 +190,8 @@ class V1::RecordingsController < V1::ApplicationController
       return
     end
 
-    atom.update!(status: AtomConstants::Status::PROCESSING)
+    atom.metadata.failure_reason = nil
+    atom.update!(status: AtomConstants::Status::PROCESSING, metadata: atom.metadata)
     Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
 
     render_json_response(
@@ -303,7 +319,7 @@ class V1::RecordingsController < V1::ApplicationController
   end
 
   def set_recording
-    @recording = current_user.recordings.find(params[:id])
+    @recording = current_user.recordings.find(params.permit(:id)[:id])
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
@@ -313,6 +329,18 @@ class V1::RecordingsController < V1::ApplicationController
 
   def recording_payload(recording)
     RecordingSerializer.new(recording).serializable_hash[:data][:attributes]
+  end
+
+  def create_recording_params
+    params.permit(:title)
+  end
+
+  def transcript_params
+    params.permit(:sequence_index, :text, :started_at_secs, :ended_at_secs, segments: [ :speaker, :text, :start, :end ])
+  end
+
+  def finish_params
+    params.permit(:transcript, :note, :duration_secs, segments: [ :speaker, :text, :start, :end ])
   end
 
   def recording_params

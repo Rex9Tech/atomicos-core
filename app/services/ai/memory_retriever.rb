@@ -39,14 +39,14 @@ module Ai
         max_results = AiConstants::Memory::MAX_RESULTS
 
         if atom_id.present?
-          pinned = user.atoms.kept.find_by(id: atom_id)
+          pinned = user.atoms.kept.includes(:transcripts).find_by(id: atom_id)
           if pinned
             results << pinned
             seen_ids[pinned.id] = true
           end
         end
 
-        scope = user.atoms.kept
+        scope = user.atoms.kept.includes(:transcripts)
         scope = scope.in_category(room.category_id) if room&.category_id.present?
 
         if query.present?
@@ -74,7 +74,7 @@ module Ai
 
       def search_atoms(scope, query)
         max_results = AiConstants::Memory::MAX_RESULTS
-        raw_terms = query.downcase.scan(/[[:alnum:]]{2,}/).uniq
+        raw_terms = query.downcase.scan(/[\p{L}\p{N}\p{M}]{2,}/).uniq
         sanitized_terms = (raw_terms - AiConstants::Memory::STOPWORDS).presence || raw_terms
         sanitized_terms = sanitized_terms.first(AiConstants::Memory::MAX_SEARCH_TERMS)
         return scope.recent.limit(max_results) if sanitized_terms.empty?
@@ -142,9 +142,9 @@ module Ai
 
       def transcript_excerpt(atom, query)
         max_chars = AiConstants::Memory::MAX_TRANSCRIPT_EXCERPT_CHARS
-        term = query.downcase.scan(/[[:alnum:]]{3,}/).first
-        if term.present? && atom.transcripts.exists?
-          row = atom.transcripts.ordered.find { |slice| slice.text.to_s.downcase.include?(term) }
+        term = query.downcase.scan(/[\p{L}\p{N}\p{M}]{3,}/).first
+        if term.present? && atom.transcripts.any?
+          row = atom.transcripts.sort_by(&:sequence_index).find { |slice| slice.text.to_s.downcase.include?(term) }
           return row.text.to_s.strip.truncate(max_chars) if row
         end
 

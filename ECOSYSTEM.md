@@ -1,6 +1,6 @@
-# 🏛️ The RexOne Ecosystem
+# 🏛️ The AtomicOS Ecosystem (Built on RexOne)
 
-A unified architectural specification and cross-platform contract spanning **RexOne Core** (Rails), **RexOne Web** (React), and **RexOne Mobile** (Flutter).
+A unified architectural specification and cross-platform contract spanning **AtomicOS Core** (`atomicos-core`, Rails 8.1), **AtomicOS Web** (`atomicos-web`, React 19), and **AtomicOS Mobile** (`atomicos_mobile`, Flutter 3), built on top of the **RexOne (`rex-9`)** foundation. For AtomicOS product deep dives (Atoms, Neurons, Long Meetings, Decimal Credits, and Design Tokens), see [docs/ATOMICOS.md](docs/ATOMICOS.md).
 
 ---
 
@@ -119,7 +119,7 @@ flowchart TB
 
 ---
 
-# 1. `rexone-core` (The Backend Engine)
+# 1. `atomicos-core` (The Backend Engine)
 
 ### 🛠️ Tech Stack & Infrastructure
 
@@ -142,7 +142,9 @@ All tables use **UUID** primary keys (`gen_random_uuid()`), soft deletes via **D
 | **IAM (RBAC)**       | `Iam::Role`, `Iam::Permission`, `Iam::UserRole`, `Iam::RolePermission`                                                              | Granular action-resource permissions (`user.can?(action, resource)`). System roles (`super_admin`, `admin`, default `user`). Dynamic auto-assignment on signup.                                                                |
 | **Commerce**         | `Payment::Product`, `Payment::Subscription`, `Payment::Purchase`, `Payment::Coupon`, `Payment::UserCoupon`, `Payment::WebhookEvent` | Stripe product/price catalog, subscription items snapshot, percentage/fixed coupons with referral generation, targeting restrictions, immutable redemption ledger, purchase receipts, durable webhooks.                        |
 | **Entitlements**     | `Access`                                                                                                                            | Granted, revoked, and expired product access records tied to users and products.                                                                                                                                               |
-| **AI / Chat**        | `Chat::Room`, `Chat::Message`, `Ai::Profile`, `Ai::Run`, `Ai::Price`                                                                 | Flexible chat rooms (`ai`, `direct`, `group`, hybrid), message processing jobs, 2,000-char message chunking (`split_id`, `chunk_index`, `total_chunks`), provider abstraction, execution telemetry, open pricing registry sync. |
+| **AI / Chat**        | `Chat::Room`, `Chat::Message`, `Ai::Profile`, `Ai::Run`, `Ai::Price`                                                                 | Flexible chat rooms (`ai`, `direct`, `group`, hybrid + `category_id` Neuron rooms), message processing jobs, 2,000-char message chunking (`split_id`, `chunk_index`, `total_chunks`), provider abstraction, execution telemetry, open pricing registry sync. |
+| **Knowledge & Atoms** | `Atom` (`Atom::Metadata`), `Category`, `Recording`, `Recording::Transcript`                                                         | Personal knowledge captures (`note`, `url`, `asset`, `share`, `meeting`), Neuron folders, long-meeting audio & chunked transcript ingest, PostgreSQL FTS (`search_vector`), checkable UTC reminders, prep briefs, recaps, follow-up drafts, and read-only shared links (`share_token`). |
+| **Billing Credits**  | `CreditTransaction` (`CreditTransaction::Metadata`)                                                                                  | Decimal credit ledger (`decimal(14,4)`) tracking signup grants, purchases, AI chat token spend, and meeting summary + transcription charges (`users.credits`, `payment_products.credits`). |
 | **Media**            | `Asset`                                                                                                                             | Unified media records, Garage S3 storage keys (`user/{user_id}/...`, `admin/...`), compression telemetry, status (`pending`, `processing`, `ready`, `optimal`), child assets (`parent_asset_id` for thumbnails and subtitles). |
 | **Telemetry**        | `Client::Log`                                                                                                                       | Client error ingest (stack traces, device, OS, browser, URL, severity, cookies, storage keys), linked to optional `version_id`.                                                                                                |
 | **Feedback**         | `Feedback`                                                                                                                          | User rating (1–10), auto-inferred category (`bug`, `feature_request`, `improvement`, `general`), urgency (`low`, `normal`, `high`, `urgent`), device/route telemetry.                                                          |
@@ -207,12 +209,16 @@ Permissions follow a clean, four-level administrative model:
 
 ### 🛠️ Core Client-Admin API Endpoints
 
-- **User Management**: `GET/POST /v1/admin/users`, `PATCH /v1/admin/users/:id`, `DELETE /v1/admin/users/:id` (CRUD, soft-delete discard/undiscard, role assignment, confirmation status auditing).
-- **IAM Management**: `GET/PATCH/DELETE /v1/admin/iam/roles`, `GET/POST/PATCH/DELETE /v1/admin/iam/permissions`, bidirectional user role assignments via `GET/POST /v1/admin/iam/users/:user_id/roles`, `DELETE /v1/admin/iam/users/:user_id/roles/:role_id`, and `GET/POST /v1/admin/iam/roles/:role_id/users`, `DELETE /v1/admin/iam/roles/:role_id/users/:user_id`.
-- **Chat Endpoints**: User API: `GET/POST /v1/chat/rooms`, `GET/PUT/DELETE /v1/chat/rooms/:id`, `GET/POST /v1/chat/messages`, `DELETE /v1/chat/messages/destroy_all`. Admin moderation: `GET/PATCH/DELETE /v1/admin/chat/rooms` and `GET/PATCH/DELETE /v1/admin/chat/messages`.
+- **User Management**: `GET/POST /v1/admin/users`, `PUT /v1/admin/users/:id`, `DELETE /v1/admin/users/:id` (CRUD, soft-delete discard/undiscard, role assignment, confirmation status auditing).
+- **IAM Management**: `GET/PUT/DELETE /v1/admin/iam/roles`, `GET/POST/PUT/DELETE /v1/admin/iam/permissions`, bidirectional user role assignments via `GET/POST /v1/admin/iam/users/:user_id/roles`, `DELETE /v1/admin/iam/users/:user_id/roles/:role_id`, and `GET/POST /v1/admin/iam/roles/:role_id/users`, `DELETE /v1/admin/iam/roles/:role_id/users/:user_id`.
+- **Chat Endpoints**: User API: `GET/POST /v1/chat/rooms`, `GET/PUT/DELETE /v1/chat/rooms/:id`, `GET/POST /v1/chat/messages`, `DELETE /v1/chat/messages/destroy_all`. Admin moderation: `GET/PUT/DELETE /v1/admin/chat/rooms` and `GET/PUT/DELETE /v1/admin/chat/messages`.
 - **AI Control Plane & Universal TOON Pipeline**: `GET/POST/PUT/DELETE /v1/admin/ai/profiles`, `GET /v1/admin/ai/profiles/config`, `POST /v1/admin/ai/profiles/sync_prices` (dynamic providers, models, live per-1M token pricing, API-key health, prompt templates, token limits, multi-attribute sorting and filters), `GET /v1/admin/ai/runs` (execution telemetry, latency, prompt/cached/completion token consumption, and database-driven USD cost). RexOne enforces a universal **Zero-JSON LLM Pipeline**: Large Language Models never receive or output raw JSON. All inbound JSON (in user messages, assistant history, system prompts, or template values) is automatically converted to compact Token-Oriented Object Notation (TOON via `Ai::ToonService`), compressing context by 30–60% over JSON. Models are instructed to output structured data strictly in TOON format (` ```toon `). On receiving completions, the server transparently converts TOON structures back into standard, formatted JSON before database persistence and client WebSocket broadcasting, maintaining 100% standard JSON compatibility across web, mobile, and REST clients without requiring frontend TOON parsers.
 - **Standardized Permissions Protocol**: Strictly 4 canonical CRUD actions (`read`, `create`, `update`, `delete`). Soft deletes map to `:delete`, restores map to `:delete`. Resources are explicitly prefixed (e.g. `ai_profiles`, `chat_rooms`, `payment_products`).
-- **Product Management**: `GET/POST/PATCH/DELETE /v1/admin/payment/products` (supporting ILIKE multi-attribute search across product name, code, and description, sorting, and lifecycle recycle bin pagination), Stripe catalog sync, active user access inspection (`GET /v1/admin/accesses?product_id=:id`).
+- **Product Management**: `GET/POST/PUT/DELETE /v1/admin/payment/products` (supporting ILIKE multi-attribute search across product name, code, and description, sorting, and lifecycle recycle bin pagination), Stripe catalog sync, active user access inspection (`GET /v1/admin/accesses?product_id=:id`), and credit ledger summaries (`GET /v1/admin/payment/credits`, `GET /v1/admin/payment/credits/summary`).
+- **AtomicOS Knowledge, Meeting & Granola APIs**:
+  - **Atoms**: `GET/POST /v1/atoms`, `GET/PUT/DELETE /v1/atoms/:id`, `POST /v1/atoms/from-note`, `POST /v1/atoms/from-url`, `POST /v1/atoms/from-asset`, `POST /v1/atoms/from-share`, `GET/POST /v1/atoms/:id/assets`, `DELETE /v1/atoms/:id/assets/:asset_id`, `GET /v1/atoms/:id/speaker-suggestions`, `GET /v1/atoms/recap`, `POST /v1/atoms/prep-brief`, `PUT /v1/atoms/:id/reminders/confirm`, `PUT /v1/atoms/:id/reminders/:reminder_id`, `POST /v1/atoms/:id/follow-up-draft`, `POST/DELETE /v1/atoms/:id/share`, and public `GET /v1/shared-atoms/:token`.
+  - **Neurons & Preferences**: `GET/POST /v1/categories`, `PUT/DELETE /v1/categories/:id`, and `GET/PUT /v1/settings/preferences`.
+  - **Recordings**: `POST /v1/recordings`, `GET/PUT /v1/recordings/:id`, `POST /v1/recordings/:id/transcripts`, `POST /v1/recordings/:id/finish`, `POST /v1/recordings/:id/reprocess`.
 - **App Versions**: Super-admin only. `GET/POST /v1/admin/client/versions`, discard/undiscard, and `GET /v1/admin/client/versions/:id/user_versions`.
 - **User Versions**: Super-admin only. `GET /v1/admin/client/versions/user_versions` lists device snapshots with optional platform filtering.
 - **Asset Management**: `GET /v1/assets` (list assets by type), `POST /v1/assets/upload` (direct upload), `GET /v1/assets/:id/playback` (S3 SigV4 signed playback URL), `GET /v1/assets/:id/subtitles/:subtitle_id` (CORS-enabled raw VTT/SRT text). Admin API: `GET/PUT/DELETE /v1/admin/assets`, `GET /v1/admin/assets/storage_stats` (bucket, object, and host disk capacity), manual secondary compression triggers.
@@ -221,7 +227,7 @@ Permissions follow a clean, four-level administrative model:
 
 ---
 
-# 2. `rexone-web` (The React Client)
+# 2. `atomicos-web` (The React Client)
 
 ### 🛠️ Tech Stack
 
@@ -248,10 +254,12 @@ Permissions follow a clean, four-level administrative model:
 - **Admin AI Control Panel (`/admin/ai`)**: Profiles management (`AdminAiProfileCreatePage`, `AdminAiProfileEditPage`) with provider/model selectors, per-1M token pricing columns (`Input / Cached / Output`), temperature/token boundaries, and prompt editors; AI execution audit log (`AdminAiRunsPage`, `AdminAiRunDetailPage`) with latency, explicit sortable `Input` (`HIT` / `MISS` badge and Cache Hit vs. Cache Miss token breakdown), `Output`, and `Total` token columns, and dynamic cost calculation display ($USD).
 - **AI Discovery & SEO/GEO**: SaaS Boilerplate Master Comparison page (`/vs`), standardized `/llms.txt`, `/llms-full.txt` (llmstxt.org standard), comprehensive crawler rules in `robots.txt`, and Schema.org `SoftwareApplication` rich results in `index.html`.
 - **Admin Portal Governance & Settings (`/admin/settings`)**: Route guard (`AdminRootRoute`), client-side permission checks (`usePermissions`), confirmation status badges (`confirmed` / `unconfirmed`), operational KPI navigation, and dedicated Control Center Settings (`AdminSettingsPage`) with Appearance preferences and dynamic Runtime Settings (`RuntimeSettingsPanel`, managing `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media` configuration backed by `GET/PUT /v1/admin/settings/:id` & `POST /v1/admin/settings/:id/reset`, plus public runtime values on `GET /v1/settings/public`).
+- **Public Shared Atom View (`/shared/:token`)**: Read-only dark-neumorphic viewer backed by unauthenticated `GET /v1/shared-atoms/:token` (`SharedAtomSerializer`), rendering an atom's sanitized title, duration, Markdown summary blocks, keywords, and action items without exposing account, note, or transcript data.
+- **Granola-Inspired Capture & Post-Meeting Workflows (`atomicos-core` + `atomicos_mobile`)**: Live scratchpad notes (`atoms.note`) prioritized during summarization, zero-AI UTC activity recaps (`GET /v1/atoms/recap`), pre-meeting prep briefs (`POST /v1/atoms/prep-brief`), checkable action items (`PUT /v1/atoms/:id/reminders/:reminder_id`), follow-up drafts (`POST /v1/atoms/:id/follow-up-draft`), and share-link lifecycle management (`POST/DELETE /v1/atoms/:id/share`).
 
 ---
 
-# 3. `rexone_mobile` (The Flutter Mobile Client)
+# 3. `atomicos_mobile` (The Flutter Mobile Client)
 
 ### 🛠️ Tech Stack & Architecture
 
@@ -328,6 +336,13 @@ Permissions follow a clean, four-level administrative model:
 | **Hardware-Accelerated Media Streaming (Vidstack / BetterPlayer)**    |      ✅       |          ✅          |            ✅            |
 | **AES-256-GCM Encrypted Media Downloads (Drift SQLite)**              |      N/A      |         N/A          |            ✅            |
 | **Universal Deep Linking (`rexone://`) & Continue URLs**              |      N/A      |          ✅          |            ✅            |
+| **AtomicOS Atoms & Neuron Taxonomy (`/v1/atoms`, `/v1/categories`)**  |      ✅       |          ✅          |            ✅            |
+| **Long-Meeting Recording & Unified Array Transcripts**                |      ✅       |          ✅          |            ✅            |
+| **Keyword/Entity TOON Memory Recall & Scratchpad-Guided AI**          |      ✅       |          ✅          |            ✅            |
+| **Pre-Meeting Prep Briefs (`POST /v1/atoms/prep-brief`)**             |      ✅       |          ✅          |            ✅            |
+| **Activity Recap (`GET /v1/atoms/recap`) & Follow-Up Drafts**         |      ✅       |          ✅          |            ✅            |
+| **Checkable Reminders (`PUT /v1/atoms/:id/reminders/:reminder_id`)**  |      ✅       |          ✅          |            ✅            |
+| **Public Read-Only Shared Atom Links (`/v1/shared-atoms/:token`)**    |      ✅       |          ✅          |            ✅            |
 
 ---
 
@@ -446,6 +461,11 @@ Broadcasts async processing events, payment confirmations, and in-app inbox item
 | `iam_updated`               | `roles`                                                                                          | Roles/permissions updated; JWT invalidated, client signs out.                |
 | `access_updated`            | `product_id`                                                                                     | Manual admin entitlement grant/extension; JWT invalidated, client signs out. |
 | `access_revoked`            | `product_id`                                                                                     | Manual admin entitlement revocation; JWT invalidated, client signs out.      |
+| `atom_updated`              | `id`, `status`, `recording_status`, `atom_id`                                                    | Atom processing, summary, or credit-failure state updated asynchronously.  |
+| `recording_processing`      | `recording_id`, `atom_id`                                                                        | Long-meeting recording finished and queued for AI summarization.             |
+| `recording_completed`       | `recording_id`, `atom_id`                                                                        | Recording transcription and summarization completed.                         |
+| `asset_processed`           | `atom_id`, `asset_id`                                                                            | Attached atom asset finished server transcription and summarization.         |
+| `meeting_reminder`          | `atom_id`, `reminder_id`, `title`                                                                | Scheduled follow-up reminder push/socket event fired.                        |
 | `session_expired`           | `{}`                                                                                             | Server session expired; client signs out.                                    |
 | `session_invalidated`       | `{}`                                                                                             | Server session invalidated; client signs out.                                |
 | `welcome`                   | `{}`                                                                                             | Emitted upon successful Action Cable subscription.                           |
@@ -740,16 +760,16 @@ All semi-structured metadata attributes across the ecosystem adhere to determini
    - **Strict Whitelisting & Rogue Key Rejection**: `ApplicationMetadata.from_h` dynamically validates all incoming keys against declared model attributes, rejecting unrecognized rogue keys with validation errors on save.
    - **ActiveJob & Hash Interoperability**: `ApplicationMetadata` provides custom `ActiveJob::Serializers::ObjectSerializer` for seamless background job delivery, along with full hash delegation (`[]`, `[]=`, `key?`, `dig`, `to_h`, `merge`, `symbolize_keys`).
    - **Format-Discriminated Media Contracts**: Polymorphic media metadata contracts dispatch automatically by format and type (`Asset::VideoMetadata`, `Asset::AudioMetadata`, `Asset::ImageMetadata`, `Asset::SubtitleMetadata`, and general fallback [`Asset::Metadata`](app/models/asset/metadata.rb)).
-   - Domain sub-models govern all JSONB columns: `Client::Log::Metadata`, `Client::Version::Metadata`, `Feedback::Metadata`, `UserNotification::Metadata`, `Notification::Metadata`, `Payment::Coupon::Metadata`, `Payment::Purchase::Metadata`, `Payment::Subscription::Metadata`, `Payment::PaymentMethodDetails`, `Ai::Run::Metadata`, `Ai::Profile::Settings`, `Chat::Message::Metadata`, `Chat::Room::Metadata`, `Asset::Metadata`.
+   - Domain sub-models govern all JSONB columns: `Atom::Metadata`, `CreditTransaction::Metadata`, `Client::Log::Metadata`, `Client::Version::Metadata`, `Feedback::Metadata`, `UserNotification::Metadata`, `Notification::Metadata`, `Payment::Coupon::Metadata`, `Payment::Purchase::Metadata`, `Payment::Subscription::Metadata`, `Payment::PaymentMethodDetails`, `Ai::Run::Metadata`, `Ai::Profile::Settings`, `Chat::Message::Metadata`, `Chat::Room::Metadata`, and `Asset::Metadata`.
    - **Single Source of Truth (SSOT)**: Sub-models declare all typed attributes and introspection (`attribute_names`), completely eliminating redundant duplicate constant dictionaries (`module Metadata`), dual maintenance, and key drift.
    - Structural validations enforce that metadata payloads are valid key-value objects and numerical dimensions (width, height, bitrate, duration) are non-negative integers.
 
-2. **Frontend Type Contracts (`rexone-web`)**:
-   - Generic `Record<string, unknown>` and `any` types for domain metadata have been replaced with concrete, strongly typed TypeScript interfaces: `IAssetMetadata`, `IAdminAiProfileSettings`, `IAdminAiRunMetadata`, `ICouponMetadata`, `IPaymentMethodDetails`, `IPaymentMetadata`, `INotificationTemplateMetadata`, `INotificationMetadata`, `IFeedbackMetadata`, `IClientVersionMetadata`, `IChatRoomMetadata`, `IChatMessageMetadata`, and `ILogMetadata`.
+2. **Frontend Type Contracts (`atomicos-web`)**:
+   - Generic `Record<string, unknown>` and `any` types for domain metadata have been replaced with concrete, strongly typed TypeScript interfaces: `ISharedAtom`, `ISharedAtomSummaryBlock`, `ISharedAtomReminder`, `IAssetMetadata`, `IAdminAiProfileSettings`, `IAdminAiRunMetadata`, `ICouponMetadata`, `IPaymentMethodDetails`, `IPaymentMetadata`, `INotificationTemplateMetadata`, `INotificationMetadata`, `IFeedbackMetadata`, `IClientVersionMetadata`, `IChatRoomMetadata`, `IChatMessageMetadata`, and `ILogMetadata`.
    - Form payloads and API client methods strictly consume these typed structures.
 
-3. **Mobile Type Contracts (`rexone_mobile`)**:
-   - Strongly typed Dart metadata models (`AssetMetadata`, `CouponMetadata`, `NotificationMetadata`, `FeedbackMetadata`, `AiRoomMetadata`, `AiMessageMetadata`, `LogMetadata`) and centralized constant keys (`AssetKeys`, `PaymentKeys`, `AiKeys`, `NotificationKeys`, `FeedbackKeys`, `LogKeys`) govern all serialization and deserialization, matching backend namespaces with 100% key fidelity.
+3. **Mobile Type Contracts (`atomicos_mobile`)**:
+   - Strongly typed Dart metadata models (`AssetMetadata`, `CouponMetadata`, `NotificationMetadata`, `FeedbackMetadata`, `AiRoomMetadata`, `AiMessageMetadata`, `LogMetadata`) and centralized constant keys (`AtomKeys`, `AtomFailureReasons`, `CategoryKeys`, `RecordingKeys`, `AssetKeys`, `PaymentKeys`, `AiKeys`, `NotificationKeys`, `FeedbackKeys`, `LogKeys`) govern all serialization and deserialization, matching backend namespaces with 100% key fidelity.
 
 ---
 

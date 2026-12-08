@@ -21,6 +21,8 @@ class CreateAtoms < ActiveRecord::Migration[8.1]
       t.string :keywords, default: [], null: false, array: true # Extracted topics for fast recall
       t.jsonb :entities, default: {}, null: false         # Extracted people, organizations & projects
       t.tsvector :search_vector                           # Weighted full-text index updated by trigger
+      t.string :share_token                               # Public read-only share token
+      t.datetime :shared_at                               # When public sharing was enabled
 
       # ===== AUDIT =====
       t.references :created_by,
@@ -52,6 +54,7 @@ class CreateAtoms < ActiveRecord::Migration[8.1]
     add_index :atoms, :keywords, using: :gin
     add_index :atoms, :entities, using: :gin
     add_index :atoms, :search_vector, using: :gin
+    add_index :atoms, :share_token, unique: true
 
     execute <<~SQL.squish
       CREATE OR REPLACE FUNCTION atoms_search_vector_update() RETURNS trigger AS $$

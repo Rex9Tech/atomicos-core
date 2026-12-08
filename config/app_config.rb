@@ -79,7 +79,7 @@ module AppConfig
   # ----------------------------------------------------------------------------
   # ⏱️ Session Lifecycles & Security Timeouts (Runtime session timeout in settings)
   # ----------------------------------------------------------------------------
-  JWT_EXPIRATION              = env_or.call("JWT_EXPIRATION", (7 * 24 * 60 * 60).to_s).to_i.then { |s| s.respond_to?(:seconds) ? s.seconds : s }
+  JWT_EXPIRATION              = env_or.call("JWT_EXPIRATION", (30 * 24 * 60 * 60).to_s).to_i.then { |s| s.respond_to?(:seconds) ? s.seconds : s }
   PASSWORD_RESET_WITHIN       = env_or.call("PASSWORD_RESET_WITHIN", (60 * 60).to_s).to_i.then { |s| s.respond_to?(:seconds) ? s.seconds : s }
   ALLOW_UNCONFIRMED_ACCESS_FOR = env_or.call("ALLOW_UNCONFIRMED_ACCESS_FOR", (24 * 60 * 60).to_s).to_i.then { |s| s.respond_to?(:seconds) ? s.seconds : s }
 
