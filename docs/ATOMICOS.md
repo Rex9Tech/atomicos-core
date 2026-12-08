@@ -29,16 +29,16 @@ Brand configuration lives in `atomicos-core/brand.config.json` and is applied ac
 - **Session Lifecycle**: `POST /v1/recordings` creates a `Recording`, `PATCH /v1/recordings/:id` updates duration/status, `POST /v1/recordings/:id/finish` finalizes into an `Atom` and queues `Recordings::SummarizeAtomJob` on the `ai` (Waka) queue, and `POST /v1/recordings/:id/reprocess` retries summary generation if needed.
 - **Unified Always-Array Ingest (`recording_transcripts` / `Recording::Transcript`)**:
   - `POST /v1/recordings/:id/transcripts` accepts ordered transcript slices (`sequence_index`, `segments`, `text`, `started_at_secs`, `ended_at_secs`) and always returns an array (`[row]` for short meetings, `[row0, row1, ...]` when split).
-  - `Recording::TranscriptService.append!` is idempotent per `(recording_id, sequence_index)` and automatically splits oversized batches by `MEETING_TRANSCRIPT_MAX_CHARS` (default `8000`) and `MEETING_TRANSCRIPT_MAX_SEGMENTS` (default `100`).
+  - `Recording::TranscriptService.append!` is idempotent per `(recording_id, sequence_index)` and automatically splits oversized batches by `ai.meeting_transcript_max_chars` (default `8000`) and `ai.meeting_transcript_max_segments` (default `100`).
   - Non-streaming `finish` payloads are also split via `store_full!` into `Recording::Transcript` rows, eliminating truncation caps and Solid Queue payload bloat.
 - **Live STT Rotation & Waka Isolation**:
-  - `SpeechService::GeminiSession` rotates upstream live WebSockets seamlessly at `SPEECH_LIVE_MAX_SESSION_SECONDS` (default `480`) and recovers on unexpected socket closes (buffering incoming PCM frames while reconnecting). Devs can set small `SPEECH_LIVE_*` / `MEETING_TRANSCRIPT_MAX_*` ENV values to test multi-hour rotation & map-reduce behavior in a 30s–1m meeting.
+  - `SpeechService::GeminiSession` rotates upstream live WebSockets seamlessly at `speech.live_max_session_seconds` (default `480`) and recovers on unexpected socket closes (buffering incoming PCM frames while reconnecting). Devs and QA can set small `speech.live_*` / `ai.meeting_transcript_max_*` / `ai.summary_chunk_max_chars` values live in `Admin > Settings` to test multi-hour rotation & map-reduce behavior in a 30s-1m meeting without editing `.env` or restarting.
   - `Recordings::SummarizeAtomJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::DiarizeTranscriptJob` run on the `ai` (Waka) queue and emit operation-tracked notifications (`operation_id` / `OperationTracker`) so retries never send duplicate alerts.
 
 ### C. AI System, Cost Tracking & Map-Reduce Summarization
 - **RexOne AI Engine**: Uses `Ai::Profile` (`Ai::Profile::Settings`), `Ai::Run` (`Ai::Run::Metadata`), `Ai::Price` (`ai_prices`), `Ai::CostCalculator`, `Ai::PriceSyncService`, `Ai::SyncModelPricesJob`, and `Ai::Providers::{Client,Base,DeepSeek,Gemini,OpenAi,Anthropic,OpenRouter}`.
 - **Zero-Truncation Hierarchical Map-Reduce (`Ai::RunService.execute_summarize`)**:
-  - Transcripts under `AI_SUMMARY_CHUNK_MAX_CHARS` (default `12000`) run in a single pass.
+  - Transcripts under `ai.summary_chunk_max_chars` (default `12000`) run in a single pass.
   - Longer transcripts (`1h–8h+`) split cleanly on paragraph/sentence/whitespace boundaries, summarize each section with `AiConstants::AiPrompt::SUMMARIZE_CHUNK` (logging every `Ai::Run` with `chunk_index` & `total_chunks` in `metadata` for complete analytics and token cost tracking), and synthesize into one cohesive final summary (`AiConstants::AiPrompt::SUMMARIZE_MARKDOWN`).
 - **Intelligent Device-Locale Summarization & Speaker Naming**:
   - Client `X-Locale` / `Accept-Language` drives `summary_language_for(locale)` (`en` and `my`) so headings, explanations, and bullet points are written in the user's preferred language (e.g., Burmese for `my` even for English meetings; English for `en` even for Chinese/Burmese meetings) while preserving key technical terms, proper nouns, numbers, and original-language phrases for record accuracy.
@@ -58,20 +58,20 @@ Brand configuration lives in `atomicos-core/brand.config.json` and is applied ac
 
 All size and chunking limits live in `atomicos-core/config/app_config.rb` and `.env.example`:
 
-| ENV Key | Default | Purpose |
+| Runtime Setting Key (`Admin > Settings`) | Default | Purpose |
 | :--- | :--- | :--- |
-| `MEDIA_MAX_VIDEO_SIZE_MB` | `300` (`10` w/o media container) | Max video upload size |
-| `MEDIA_MAX_AUDIO_SIZE_MB` | `100` (`10` w/o media container) | Max audio upload size |
-| `MEDIA_MAX_IMAGE_SIZE_MB` | `10` (`5` w/o media container) | Max image upload size |
-| `MEDIA_MAX_OTHER_SIZE_MB` | `30` | Max document/other upload size |
-| `MEETING_TRANSCRIPT_MAX_CHARS` | `8000` | Max chars per stored `Recording::Transcript` slice |
-| `MEETING_TRANSCRIPT_MAX_SEGMENTS` | `100` | Max segments per stored `Recording::Transcript` slice |
-| `AI_SUMMARY_CHUNK_MAX_CHARS` | `12000` | Threshold/chunk size for map-reduce summarization |
-| `SPEECH_LIVE_IDLE_TIMEOUT_SECONDS` | `30` | Idle close timeout for live STT WebSockets |
-| `SPEECH_LIVE_MAX_SESSION_SECONDS` | `480` | Max session duration before seamless upstream STT socket rotation |
-| `SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS` | `300` | Audio buffer horizon retained for live diarization |
-| `SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS` | `60` | Diarization sliding window length |
-| `SPEECH_LIVE_DIARIZATION_MIN_SECONDS` | `8` | Minimum new speech duration before diarization pass |
+| `media.max_video_size_mb` | `300` | Max video upload size |
+| `media.max_audio_size_mb` | `100` | Max audio upload size |
+| `media.max_image_size_mb` | `10` | Max image upload size |
+| `media.max_other_size_mb` | `30` | Max document/other upload size |
+| `ai.meeting_transcript_max_chars` | `8000` | Max chars per stored `Recording::Transcript` slice |
+| `ai.meeting_transcript_max_segments` | `100` | Max segments per stored `Recording::Transcript` slice |
+| `ai.summary_chunk_max_chars` | `12000` | Threshold/chunk size for map-reduce summarization |
+| `speech.live_idle_timeout_seconds` | `30` | Idle close timeout for live STT WebSockets |
+| `speech.live_max_session_seconds` | `480` | Max session duration before seamless upstream STT socket rotation |
+| `speech.live_diarization_buffer_seconds` | `300` | Audio buffer horizon retained for live diarization |
+| `speech.live_diarization_window_seconds` | `60` | Diarization sliding window length |
+| `speech.live_diarization_min_seconds` | `8` | Minimum new speech duration before diarization pass |
 
 ---
 

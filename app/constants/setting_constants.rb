@@ -77,16 +77,24 @@ module SettingConstants
     AI_GEMINI_MODEL         = "ai.gemini_model".freeze
     AI_OPENAI_BASE_URL      = "ai.openai_base_url".freeze
     AI_OPENAI_MODEL         = "ai.openai_model".freeze
-    AI_ANTHROPIC_BASE_URL   = "ai.anthropic_base_url".freeze
-    AI_ANTHROPIC_MODEL      = "ai.anthropic_model".freeze
+    AI_ANTHROPIC_BASE_URL             = "ai.anthropic_base_url".freeze
+    AI_ANTHROPIC_MODEL                = "ai.anthropic_model".freeze
+    AI_MEETING_TRANSCRIPT_MAX_CHARS   = "ai.meeting_transcript_max_chars".freeze
+    AI_MEETING_TRANSCRIPT_MAX_SEGMENTS = "ai.meeting_transcript_max_segments".freeze
+    AI_SUMMARY_CHUNK_MAX_CHARS        = "ai.summary_chunk_max_chars".freeze
 
     # Speech
-    SPEECH_SERVICE_BASE_URL  = "speech.service_base_url".freeze
-    SPEECH_TTS_ENDPOINT_PATH = "speech.tts_endpoint_path".freeze
-    SPEECH_STT_ENDPOINT_PATH = "speech.stt_endpoint_path".freeze
-    SPEECH_AZURE_REGION      = "speech.azure_region".freeze
-    SPEECH_AZURE_LANGUAGE    = "speech.azure_language".freeze
-    SPEECH_AZURE_VOICE       = "speech.azure_voice".freeze
+    SPEECH_SERVICE_BASE_URL                = "speech.service_base_url".freeze
+    SPEECH_TTS_ENDPOINT_PATH               = "speech.tts_endpoint_path".freeze
+    SPEECH_STT_ENDPOINT_PATH               = "speech.stt_endpoint_path".freeze
+    SPEECH_AZURE_REGION                    = "speech.azure_region".freeze
+    SPEECH_AZURE_LANGUAGE                  = "speech.azure_language".freeze
+    SPEECH_AZURE_VOICE                     = "speech.azure_voice".freeze
+    SPEECH_LIVE_IDLE_TIMEOUT_SECONDS       = "speech.live_idle_timeout_seconds".freeze
+    SPEECH_LIVE_MAX_SESSION_SECONDS        = "speech.live_max_session_seconds".freeze
+    SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS = "speech.live_diarization_buffer_seconds".freeze
+    SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS = "speech.live_diarization_window_seconds".freeze
+    SPEECH_LIVE_DIARIZATION_MIN_SECONDS    = "speech.live_diarization_min_seconds".freeze
 
     # Media
     MEDIA_MAX_VIDEO_SIZE_MB        = "media.max_video_size_mb".freeze
@@ -401,8 +409,38 @@ module SettingConstants
       default_value: "claude-3-5-sonnet-latest",
       required: true
     },
+    {
+      key: Keys::AI_MEETING_TRANSCRIPT_MAX_CHARS,
+      category: Category::AI,
+      label: "Meeting Transcript Max Chars per Slice",
+      description: "Maximum character count per stored Recording::Transcript slice before splitting into consecutive chunks.",
+      value_type: ValueType::INTEGER,
+      default_value: "8000",
+      required: true,
+      min: 100
+    },
+    {
+      key: Keys::AI_MEETING_TRANSCRIPT_MAX_SEGMENTS,
+      category: Category::AI,
+      label: "Meeting Transcript Max Segments per Slice",
+      description: "Maximum segment count per stored Recording::Transcript slice before splitting into consecutive chunks.",
+      value_type: ValueType::INTEGER,
+      default_value: "100",
+      required: true,
+      min: 1
+    },
+    {
+      key: Keys::AI_SUMMARY_CHUNK_MAX_CHARS,
+      category: Category::AI,
+      label: "Summary Map-Reduce Chunk Size (Chars)",
+      description: "Character threshold above which meeting summarization switches to hierarchical map-reduce chunking.",
+      value_type: ValueType::INTEGER,
+      default_value: "12000",
+      required: true,
+      min: 1_000
+    },
 
-    # Speech (6)
+    # Speech (11)
     {
       key: Keys::SPEECH_SERVICE_BASE_URL,
       category: Category::SPEECH,
@@ -455,6 +493,56 @@ module SettingConstants
       value_type: ValueType::STRING,
       default_value: "en-US-AvaNeural",
       required: true
+    },
+    {
+      key: Keys::SPEECH_LIVE_IDLE_TIMEOUT_SECONDS,
+      category: Category::SPEECH,
+      label: "Live STT Idle Timeout (Seconds)",
+      description: "Idle inactivity window in seconds before closing a live STT upstream WebSocket.",
+      value_type: ValueType::INTEGER,
+      default_value: "30",
+      required: true,
+      min: 1
+    },
+    {
+      key: Keys::SPEECH_LIVE_MAX_SESSION_SECONDS,
+      category: Category::SPEECH,
+      label: "Live STT Max Session Rotation (Seconds)",
+      description: "Maximum duration in seconds before seamlessly rotating an active upstream live STT socket.",
+      value_type: ValueType::INTEGER,
+      default_value: "480",
+      required: true,
+      min: 1
+    },
+    {
+      key: Keys::SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS,
+      category: Category::SPEECH,
+      label: "Live Diarization Buffer (Seconds)",
+      description: "Rolling audio buffer horizon in seconds retained for live speaker diarization.",
+      value_type: ValueType::INTEGER,
+      default_value: "300",
+      required: true,
+      min: 1
+    },
+    {
+      key: Keys::SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS,
+      category: Category::SPEECH,
+      label: "Live Diarization Window (Seconds)",
+      description: "Sliding audio window length in seconds analyzed per live diarization pass.",
+      value_type: ValueType::INTEGER,
+      default_value: "60",
+      required: true,
+      min: 1
+    },
+    {
+      key: Keys::SPEECH_LIVE_DIARIZATION_MIN_SECONDS,
+      category: Category::SPEECH,
+      label: "Live Diarization Minimum Speech (Seconds)",
+      description: "Minimum newly captured speech duration in seconds before running a diarization pass.",
+      value_type: ValueType::INTEGER,
+      default_value: "8",
+      required: true,
+      min: 1
     },
 
     # Media (23)

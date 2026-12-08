@@ -13,7 +13,7 @@ RSpec.describe SpeechService::GeminiSession do
 
   describe "seamless upstream WebSocket rotation" do
     it "rotates to a fresh upstream socket when MAX_SESSION_SECONDS is reached without dropping audio" do
-      stub_const("SpeechConstants::Live::MAX_SESSION_SECONDS", 10)
+      allow(SpeechConstants::Live).to receive(:max_session_seconds).and_return(10)
       first_socket = build_mock_socket
       second_socket = build_mock_socket
       sockets = [ first_socket, second_socket ]

@@ -89,7 +89,7 @@ module SpeechService
     end
 
     def idle?
-      monotonic_now - @last_audio_at >= SpeechConstants::Live::IDLE_TIMEOUT_SECONDS
+      monotonic_now - @last_audio_at >= SpeechConstants::Live.idle_timeout_seconds
     end
 
     def stop
@@ -179,7 +179,7 @@ module SpeechService
     end
 
     def session_expired?
-      max_seconds = SpeechConstants::Live::MAX_SESSION_SECONDS.to_i
+      max_seconds = SpeechConstants::Live.max_session_seconds
       return false if max_seconds <= 0
 
       (monotonic_now - @session_started_at) >= max_seconds

@@ -33,8 +33,6 @@ module SpeechConstants
     RECOGNITION_PATH = "/speech/recognition/conversation/cognitiveservices/v1".freeze
     AZURE_HOST_TEMPLATE = "wss://%<region>s.stt.speech.microsoft.com".freeze
     FORMAT = "simple".freeze
-    IDLE_TIMEOUT_SECONDS = AppConfig::SPEECH_LIVE_IDLE_TIMEOUT_SECONDS
-    MAX_SESSION_SECONDS = AppConfig::SPEECH_LIVE_MAX_SESSION_SECONDS
     STREAM_PREFIX = "speech_live_user".freeze
     SYSTEM_NAME = "#{AppConfig::APP_SLUG}-core".freeze
     SYSTEM_VERSION = (AppConfig::APP_VERSION.presence || "1.0.0").freeze
@@ -51,12 +49,29 @@ module SpeechConstants
     # segments are pushed to the client as "diarized" events. Every window
     # carries short voice samples of the speakers known so far so the model
     # keeps their numbers stable across windows.
-    DIARIZATION_BUFFER_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS
-    DIARIZATION_WINDOW_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS
-    DIARIZATION_MIN_SECONDS = AppConfig::SPEECH_LIVE_DIARIZATION_MIN_SECONDS
     DIARIZATION_MIN_GAP_SECONDS = 8
     DIARIZATION_MAX_SPEAKERS = 6
     DIARIZATION_SAMPLE_SECONDS = 3
+
+    def self.idle_timeout_seconds
+      SettingService.get(SettingConstants::Keys::SPEECH_LIVE_IDLE_TIMEOUT_SECONDS).to_i
+    end
+
+    def self.max_session_seconds
+      SettingService.get(SettingConstants::Keys::SPEECH_LIVE_MAX_SESSION_SECONDS).to_i
+    end
+
+    def self.diarization_buffer_seconds
+      SettingService.get(SettingConstants::Keys::SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS).to_i
+    end
+
+    def self.diarization_window_seconds
+      SettingService.get(SettingConstants::Keys::SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS).to_i
+    end
+
+    def self.diarization_min_seconds
+      SettingService.get(SettingConstants::Keys::SPEECH_LIVE_DIARIZATION_MIN_SECONDS).to_i
+    end
   end
 
   module Stt

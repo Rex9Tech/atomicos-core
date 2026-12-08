@@ -59,7 +59,7 @@ module SpeechService
 
       def idle?
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - @last_audio_at
-        elapsed >= SpeechConstants::Live::IDLE_TIMEOUT_SECONDS
+        elapsed >= SpeechConstants::Live.idle_timeout_seconds
       end
 
       def stop

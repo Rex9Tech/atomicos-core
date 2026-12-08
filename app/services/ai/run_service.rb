@@ -74,7 +74,7 @@ module Ai
         language = summary_language_for(locale)
         clean_text = text.to_s.strip
         clean_notes = user_notes.to_s.strip.presence
-        max_chars = [ AppConfig::AI_SUMMARY_CHUNK_MAX_CHARS, 1_000 ].max
+        max_chars = [ SettingService.get(SettingConstants::Keys::AI_SUMMARY_CHUNK_MAX_CHARS).to_i, 1_000 ].max
 
         if clean_text.length <= max_chars
           return summarize_single_pass(

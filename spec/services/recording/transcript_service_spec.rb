@@ -37,8 +37,9 @@ RSpec.describe Recording::TranscriptService do
     end
 
     it "splits oversized batches into consecutive sequence_index rows using configurable limits" do
-      stub_const("AppConfig::MEETING_TRANSCRIPT_MAX_SEGMENTS", 2)
-      stub_const("AppConfig::MEETING_TRANSCRIPT_MAX_CHARS", 150)
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_SEGMENTS).and_return(2)
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_CHARS).and_return(150)
 
       segments = 5.times.map do |index|
         { speaker: "Speaker #{(index % 2) + 1}", text: "Turn #{index + 1} content", start: index * 2.0, end: (index + 1) * 2.0 }
@@ -54,7 +55,8 @@ RSpec.describe Recording::TranscriptService do
 
   describe ".store_full!" do
     it "stores plain text across consecutive Recording::Transcript rows and attaches to Atom" do
-      stub_const("AppConfig::MEETING_TRANSCRIPT_MAX_CHARS", 120)
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_CHARS).and_return(120)
       atom = user.atoms.create!(
         title: recording.title,
         source: AtomConstants::Source::MEETING,

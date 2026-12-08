@@ -122,16 +122,6 @@ module AppConfig
   MEDIA_CONTAINER_ENABLED     = env_or.call("MEDIA_CONTAINER_ENABLED", "true") == "true"
   GARAGE_CONTAINER_ENABLED    = env_or.call("GARAGE_CONTAINER_ENABLED", "true") == "true"
 
-  # Meeting Transcript Chunking, Live Speech Limits & Map-Reduce Summarization
-  MEETING_TRANSCRIPT_MAX_CHARS            = env_or.call("MEETING_TRANSCRIPT_MAX_CHARS", "8000").to_i
-  MEETING_TRANSCRIPT_MAX_SEGMENTS         = env_or.call("MEETING_TRANSCRIPT_MAX_SEGMENTS", "100").to_i
-  AI_SUMMARY_CHUNK_MAX_CHARS              = env_or.call("AI_SUMMARY_CHUNK_MAX_CHARS", "12000").to_i
-  SPEECH_LIVE_IDLE_TIMEOUT_SECONDS        = env_or.call("SPEECH_LIVE_IDLE_TIMEOUT_SECONDS", "30").to_i
-  SPEECH_LIVE_MAX_SESSION_SECONDS         = env_or.call("SPEECH_LIVE_MAX_SESSION_SECONDS", "480").to_i
-  SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS  = env_or.call("SPEECH_LIVE_DIARIZATION_BUFFER_SECONDS", "300").to_i
-  SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS  = env_or.call("SPEECH_LIVE_DIARIZATION_WINDOW_SECONDS", "60").to_i
-  SPEECH_LIVE_DIARIZATION_MIN_SECONDS     = env_or.call("SPEECH_LIVE_DIARIZATION_MIN_SECONDS", "8").to_i
-
   # ----------------------------------------------------------------------------
   # 💳 Payments & Stripe (Checkout paths & batch limits live in settings)
   # ----------------------------------------------------------------------------

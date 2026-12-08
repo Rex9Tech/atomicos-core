@@ -55,7 +55,8 @@ RSpec.describe Ai::RunService do
     let!(:summarize_profile) { Ai::ProfileService.resolve!(AiConstants::ProfileKey::SUMMARIZE) }
 
     it "runs map-reduce summarization for long transcripts without truncation and uses device locale" do
-      stub_const("AppConfig::AI_SUMMARY_CHUNK_MAX_CHARS", 1_000)
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_SUMMARY_CHUNK_MAX_CHARS).and_return(1_000)
       long_transcript = Array.new(3) { |i| "Section #{i} discussion: #{'detail ' * 100}." }.join("\n\n")
       captured_prompts = []
 

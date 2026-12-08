@@ -142,8 +142,8 @@ class Recording::TranscriptService
     end
 
     def slice_segments(segments)
-      max_chars = [ AppConfig::MEETING_TRANSCRIPT_MAX_CHARS, 100 ].max
-      max_segments = [ AppConfig::MEETING_TRANSCRIPT_MAX_SEGMENTS, 1 ].max
+      max_chars = [ SettingService.get(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_CHARS).to_i, 100 ].max
+      max_segments = [ SettingService.get(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_SEGMENTS).to_i, 1 ].max
 
       slices = []
       current_segments = []
@@ -178,7 +178,7 @@ class Recording::TranscriptService
     end
 
     def slice_text(text)
-      max_chars = [ AppConfig::MEETING_TRANSCRIPT_MAX_CHARS, 100 ].max
+      max_chars = [ SettingService.get(SettingConstants::Keys::AI_MEETING_TRANSCRIPT_MAX_CHARS).to_i, 100 ].max
       return [ text ] if text.length <= max_chars
 
       parts = []
