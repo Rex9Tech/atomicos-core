@@ -25,7 +25,7 @@ RSpec.describe SettingService do
     it "falls back to REGISTRY_BY_KEY when the database row does not exist" do
       expect(
         described_class.get(SettingConstants::Keys::AI_DEFAULT_PROVIDER)
-      ).to eq("deepseek")
+      ).to eq("gemini")
       expect(
         described_class.get(SettingConstants::Keys::CREDITS_FREE_CREDITS_AMOUNT)
       ).to eq(10.0)
@@ -77,6 +77,29 @@ RSpec.describe SettingService do
 
       expect(setting.reload.value).to eq("false")
       expect(setting.customized?).to be(false)
+    end
+
+    it "syncs system default AI profiles when ai.default_provider changes" do
+      setting = create(
+        :setting,
+        key: SettingConstants::Keys::AI_DEFAULT_PROVIDER,
+        category: SettingConstants::Category::AI,
+        value: "deepseek",
+        default_value: "gemini",
+        allowed_values: %w[deepseek gemini openai anthropic]
+      )
+      profile = Ai::Profile.create!(
+        key: AiConstants::ProfileKey::CHAT,
+        name: "Default Chat",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        enabled: true
+      )
+
+      described_class.update!(setting, value: "gemini")
+
+      expect(profile.reload.provider).to eq("gemini")
+      expect(profile.model).to eq("gemini-2.5-flash")
     end
   end
 

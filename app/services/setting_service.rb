@@ -59,13 +59,17 @@ class SettingService
     end
 
     def update!(setting, value:)
+      previous_value = setting.value
       normalized = normalize_value(setting, value)
       setting.update!(value: normalized)
+      sync_default_ai_profiles!(previous_provider: previous_value, new_provider: setting.value) if setting.key == SettingConstants::Keys::AI_DEFAULT_PROVIDER
       setting
     end
 
     def reset!(setting)
+      previous_value = setting.value
       setting.update!(value: setting.default_value)
+      sync_default_ai_profiles!(previous_provider: previous_value, new_provider: setting.value) if setting.key == SettingConstants::Keys::AI_DEFAULT_PROVIDER
       setting
     end
 
@@ -132,6 +136,27 @@ class SettingService
       else
         value.to_s
       end
+    end
+
+    def sync_default_ai_profiles!(previous_provider:, new_provider:)
+      target = new_provider.to_s.downcase.strip
+      prev = previous_provider.to_s.downcase.strip
+      return if target.blank? || prev == target
+      return unless defined?(Ai::Profile) && Ai::Profile.table_exists?
+
+      target_model = AiConstants::Provider.config_for(target)&.dig(:model)
+      Ai::Profile.where(key: AiConstants::ProfileKey::ALL).find_each do |profile|
+        current = profile.provider.to_s.downcase
+        current_key = AiConstants::Provider.config_for(current)&.dig(:api_key).to_s.strip
+        current_unconfigured = current_key.empty? || current_key.downcase.include?("changeme")
+        next unless current == prev || current_unconfigured
+
+        attrs = { provider: target }
+        attrs[:model] = target_model if target_model.present?
+        profile.update!(attrs)
+      end
+    rescue ActiveRecord::NoDatabaseError, ActiveRecord::StatementInvalid => e
+      Rails.logger.warn("[SettingService] Skipped AI profile sync: #{e.message}")
     end
   end
 end

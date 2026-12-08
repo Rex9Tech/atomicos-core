@@ -68,4 +68,56 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       )
     )
   end
+
+  it "downloads and summarizes uploaded DOC assets, updates title, and sends completion push" do
+    atom = user.atoms.create!(
+      title: "Nova Transfer Pack",
+      source: AtomConstants::Source::ASSET,
+      status: AtomConstants::Status::PROCESSING
+    )
+    asset = atom.assets.create!(
+      name: "prod/user/1234/general_nova_transfer_pack_1796750211.pdf",
+      title: "Nova Transfer Pack",
+      format: AssetConstants::AssetFormat::DOC,
+      type: AssetConstants::AssetType::GENERAL,
+      extension: "pdf",
+      storage_key: "prod/user/1234/general_nova_transfer_pack_1796750211.pdf",
+      url: "https://storage.example.com/nova.pdf"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "%PDF-1.4")
+      path
+    end
+    allow(DocumentExtractionService).to receive(:extract).and_return(
+      "Q4 onboarding transfer checklist and account migration timeline."
+    )
+    summary_text = <<~SUMMARY
+      **Nova Onboarding Checklist**
+      - Complete account migration timeline.
+
+      Keywords: Nova, Onboarding
+      Entities: people: | organizations: Nova
+    SUMMARY
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: summary_text })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return(summary_text)
+    allow(SocketService::Client).to receive(:broadcast)
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    atom.reload
+    asset.reload
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(atom.title).to eq("Nova Onboarding Checklist")
+    expect(asset.extracted_text).to include("Nova" ).or include("migration")
+    expect(asset.title).to eq("Nova Onboarding Checklist")
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        send_socket: true,
+        send_push: true
+      )
+    )
+  end
 end

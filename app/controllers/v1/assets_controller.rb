@@ -134,7 +134,12 @@ class V1::AssetsController < V1::ApplicationController
     assetable_type = upload[:assetable_type].presence
     assetable_id = upload[:assetable_id].presence
     duration_secs = upload[:duration_secs]
-    title = upload[:title].presence || (file.respond_to?(:original_filename) ? file.original_filename : nil)
+    asset_format = determine_asset_format(file)
+    title = upload[:title].presence || Asset.clean_display_title(
+      filename_for(file),
+      type: asset_type,
+      format: asset_format
+    )
     description = upload[:description].presence
 
     begin
@@ -157,7 +162,7 @@ class V1::AssetsController < V1::ApplicationController
         description: description,
         url: result[:url],
         type: asset_type,
-        format: determine_asset_format(file),
+        format: asset_format,
         size_bytes: result[:bytes],
         duration_secs: duration_secs,
         source: AssetConstants::AssetSource::UPLOAD,

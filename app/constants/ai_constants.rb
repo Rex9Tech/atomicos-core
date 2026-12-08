@@ -158,7 +158,7 @@ module AiConstants
 
     def self.default_provider
       configured = SettingService.get(SettingConstants::Keys::AI_DEFAULT_PROVIDER).to_s.downcase
-      ALL.include?(configured) ? configured : Gemini
+      ALL.include?(configured) ? configured : GEMINI
     end
   end
 

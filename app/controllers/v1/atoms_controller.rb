@@ -339,6 +339,11 @@ class V1::AtomsController < V1::ApplicationController
     )
   end
 
+  PROCESSABLE_ASSET_FORMATS = [
+    AssetConstants::AssetFormat::AUDIO,
+    AssetConstants::AssetFormat::DOC
+  ].freeze
+
   # POST /v1/atoms/from-asset
   def create_from_asset
     permitted = from_asset_params
@@ -364,11 +369,9 @@ class V1::AtomsController < V1::ApplicationController
     )
     asset.update!(assetable: atom)
 
-    # Audio processing runs in a job (with retries + a completion broadcast):
-    # the provider can 503/429 transiently, and doing it inline made uploads
-    # hang ~12s and skip silently when the call failed.
-    if asset.format == AssetConstants::AssetFormat::AUDIO
-      # AI processing (transcript + summary) consumes credits upon completion.
+    # Audio & document processing run asynchronously on the Waka :ai queue with
+    # retries and a completion push notification so clients never block.
+    if PROCESSABLE_ASSET_FORMATS.include?(asset.format)
       unless CreditsService.sufficient_credits?(current_user)
         atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
         atom.update!(status: AtomConstants::Status::FAILED, metadata: atom.metadata)
@@ -387,6 +390,8 @@ class V1::AtomsController < V1::ApplicationController
 
       atom.update!(status: AtomConstants::Status::PROCESSING)
       Atoms::ProcessAssetContentJob.perform_later(atom.id, request_summary_locale)
+    else
+      atom.update!(status: AtomConstants::Status::COMPLETED)
     end
 
     broadcast_atom_event(

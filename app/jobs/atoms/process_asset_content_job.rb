@@ -1,30 +1,62 @@
 # app/jobs/atoms/process_asset_content_job.rb
 #
-# Transcribes + summarizes an atom's uploaded audio, then marks it completed
-# and broadcasts, so every client refreshes. Runs OFF the upload request:
-# the provider can 503/429 transiently, and the old inline path skipped
-# processing silently when that happened (testers saw atoms with no summary
-# or transcript at all).
+# Processes an atom's uploaded audio (STT + AI summary + diarization) or
+# document (PDF/DOCX/plain-text extraction + AI summary) asynchronously on the
+# Waka :ai queue, then marks it completed and broadcasts + sends a push
+# notification so users never have to wait on the screen.
+require "tmpdir"
+
 class Atoms::ProcessAssetContentJob < ApplicationJob
   LOG_PREFIX = "[ATOM-ASSET]".freeze
+  PROCESSABLE_FORMATS = [
+    AssetConstants::AssetFormat::AUDIO,
+    AssetConstants::AssetFormat::DOC
+  ].freeze
 
   queue_as :ai
 
   # Transcription + summarization are provider calls that usually recover on
   # their own (503/429 windows roll within a minute): retry on a short fixed
-  # cadence, then surface the failure on the atom.
+  # cadence, then surface the failure on the atom and alert the client.
   retry_on StandardError, wait: 20.seconds, attempts: 5 do |job, error|
     atom = Atom.find_by(id: job.arguments.first)
-    atom&.update(status: AtomConstants::Status::FAILED)
+    if atom
+      atom.update(status: AtomConstants::Status::FAILED)
+      broadcast_failed(atom)
+    end
     Rails.logger.error(
       "#{LOG_PREFIX} Gave up on atom #{job.arguments.first}: #{error.message}"
     )
   end
 
+  def self.broadcast_failed(atom)
+    title = atom.title.presence || "Your atom"
+    NotificationService::Center.notify(
+      user_id: atom.user_id,
+      title: "Processing failed",
+      message: "Could not process \"#{title}\". Open it to retry.",
+      push_title: "Processing failed",
+      push_body: "Could not process \"#{title}\". Tap to retry.",
+      link: "/atoms/#{atom.id}",
+      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      operation_id: "atom_asset_failed:#{atom.id}",
+      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+      operation_status: NotificationConstants::OperationStatus::FAILED,
+      data: {
+        type: NotificationConstants::NotificationType::ATOM_UPDATED,
+        atom_id: atom.id
+      },
+      send_socket: true,
+      send_push: true
+    )
+  rescue StandardError => e
+    Rails.logger.warn("#{LOG_PREFIX} failure notify failed for atom #{atom.id}: #{e.message}")
+  end
+
   def perform(atom_id, locale = nil)
     atom = Atom.find(atom_id)
     asset = atom.assets
-                .where(format: AssetConstants::AssetFormat::AUDIO)
+                .where(format: PROCESSABLE_FORMATS)
                 .order(created_at: :desc)
                 .first
     return if asset.blank?
@@ -35,6 +67,18 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       return
     end
 
+    if asset.format == AssetConstants::AssetFormat::DOC
+      process_document(atom, asset, locale: locale)
+    else
+      process_audio(atom, asset, locale: locale)
+    end
+  rescue ActiveRecord::RecordNotFound
+    # Atom deleted while queued - nothing to do.
+  end
+
+  private
+
+  def process_audio(atom, asset, locale: nil)
     transcript = transcribe(asset, atom)
     raise "empty transcript" if transcript.blank?
 
@@ -60,17 +104,76 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       completion[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
     end
     atom.update!(completion)
+    update_asset_title_if_present(asset, parsed.title)
 
     notify_completed(atom)
 
     # The transcript above is unlabelled; upgrade it with speaker turns from
     # the same audio now that it is stored server-side.
     Atoms::DiarizeTranscriptJob.perform_later(atom.id)
-  rescue ActiveRecord::RecordNotFound
-    # Atom deleted while queued - nothing to do.
   end
 
-  private
+  def process_document(atom, asset, locale: nil)
+    text = extract_document_text(asset)
+    if text.blank?
+      atom.metadata.failure_reason = nil
+      atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      notify_completed(atom)
+      return
+    end
+
+    asset.update!(extracted_text: text) if asset.respond_to?(:extracted_text=)
+
+    summary = summarize(atom, text, locale: locale)
+    raise "empty summary" if summary.blank?
+
+    parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
+    atom.metadata.failure_reason = nil
+    atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+
+    completion = {
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
+      metadata: atom.metadata,
+      keywords: parsed.keywords,
+      entities: parsed.entities
+    }
+    completion[:title] = parsed.title if parsed.title.present?
+    atom.update!(completion)
+    update_asset_title_if_present(asset, parsed.title)
+
+    notify_completed(atom)
+  end
+
+  def extract_document_text(asset)
+    return asset.extracted_text if asset.respond_to?(:extracted_text) && asset.extracted_text.present?
+    return nil unless asset.storage_key.present?
+
+    ext = asset.extension.presence || File.extname(asset.name.to_s).delete(".")
+    Dir.mktmpdir("atom-doc-") do |dir|
+      local_path = File.join(dir, "source.#{ext.presence || 'bin'}")
+      StorageService::Client.download(asset.storage_key, local_path)
+      File.open(local_path, "rb") do |file|
+        DocumentExtractionService.extract(
+          file: file,
+          extension: ext,
+          content_type: nil
+        )
+      end
+    end
+  rescue StorageService::Error => e
+    Rails.logger.warn("#{LOG_PREFIX} Document download failed for asset #{asset.id}: #{e.message}")
+    nil
+  end
+
+  def update_asset_title_if_present(asset, parsed_title)
+    clean_title = parsed_title.to_s.strip
+    return if clean_title.blank?
+
+    asset.update!(title: clean_title)
+  rescue StandardError => e
+    Rails.logger.warn("#{LOG_PREFIX} Asset title update skipped for #{asset.id}: #{e.message}")
+  end
 
   def transcribe(asset, atom)
     route = SpeechService::Client.live_transcribe_route

@@ -82,8 +82,56 @@ class Asset < ApplicationRecord
     storage_key.present?
   end
 
+  def self.clean_display_title(raw, type: nil, format: nil, storage_key: nil)
+    raw_str = raw.to_s.strip
+    uuid_pattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
+    looks_like_storage_key = raw_str.include?("/") ||
+      (storage_key.present? && raw_str == storage_key.to_s) ||
+      raw_str.match?(uuid_pattern) ||
+      raw_str.match?(/\A(prod|uat|dev|user|admin)\b/i)
+
+    if raw_str.present? && !looks_like_storage_key
+      base = File.basename(raw_str).sub(/\.[A-Za-z0-9]{1,8}\z/, "")
+      unless base.match?(/\A(general|attachment|audio|video|image|document|avatar|thumbnail|subtitle)_.*_\d{6,}\z/i)
+        return raw_str
+      end
+    end
+
+    base = File.basename(raw_str).sub(/\.[A-Za-z0-9]{1,8}\z/, "")
+    type_prefixes = (AssetConstants::AssetType::ALL + [ type.to_s, "document" ]).compact.uniq.reject(&:blank?)
+    type_prefixes.each do |prefix|
+      base = base.sub(/\A#{Regexp.escape(prefix)}_/i, "")
+    end
+    base = base.gsub(uuid_pattern, "").sub(/_\d{6,}\z/, "")
+    human = base.tr("_-", " ").squish
+
+    if human.present?
+      human.split.map { |word| word.match?(/\A[A-Z0-9]{2,}\z/) ? word : word.capitalize }.join(" ")
+    else
+      fallback_display_title(format: format, type: type)
+    end
+  end
+
+  def self.fallback_display_title(format: nil, type: nil)
+    case format.to_s.downcase
+    when AssetConstants::AssetFormat::AUDIO then "Audio Recording"
+    when AssetConstants::AssetFormat::DOC then "Document"
+    when AssetConstants::AssetFormat::VIDEO then "Video"
+    when AssetConstants::AssetFormat::IMAGE then "Image"
+    when AssetConstants::AssetFormat::ZIP then "Archive"
+    else
+      type_label = type.to_s.tr("_-", " ").squish
+      type_label.present? ? type_label.titleize : "Attachment"
+    end
+  end
+
   def display_name
-    title.presence || name
+    Asset.clean_display_title(
+      title.presence || name,
+      type: type,
+      format: format,
+      storage_key: storage_key
+    )
   end
 
   def storage_url(options = {})
@@ -94,9 +142,18 @@ class Asset < ApplicationRecord
       mime = Rack::Mime.mime_type(".#{extension}", nil)
       opts[:response_content_type] = mime if mime
     end
-    opts[:response_content_disposition] ||= "inline"
+    opts[:response_content_disposition] ||= default_content_disposition
 
     StorageService::Client.url(storage_key, opts)
+  end
+
+  def default_content_disposition
+    base = display_name.to_s.gsub(/["\\\r\n\/]/, " ").squish
+    return "inline" if base.blank?
+
+    ext = extension.to_s.delete(".").strip
+    filename = ext.present? && !base.downcase.end_with?(".#{ext.downcase}") ? "#{base}.#{ext}" : base
+    "inline; filename=\"#{filename}\""
   end
 
   def refresh_url
@@ -290,6 +347,12 @@ class Asset < ApplicationRecord
   end
 
   def set_default_title
-    self.title = name if title.blank? && name.present?
+    return unless title.blank? && name.present?
+
+    self.title = if name.include?("/") || name == storage_key
+      Asset.clean_display_title(name, type: type, format: format, storage_key: storage_key)
+    else
+      name
+    end
   end
 end

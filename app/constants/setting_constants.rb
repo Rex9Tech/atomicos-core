@@ -325,7 +325,7 @@ module SettingConstants
       label: "Default AI Provider",
       description: "Default AI provider selected when creating profiles or resolving fallback inference.",
       value_type: ValueType::STRING,
-      default_value: "deepseek",
+      default_value: "gemini",
       allowed_values: %w[deepseek gemini openai anthropic]
     },
     {

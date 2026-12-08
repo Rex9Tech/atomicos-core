@@ -20,7 +20,9 @@ RUN apt-get update -qq && \
       libjemalloc2 \
       libvips \
       librsvg2-bin \
-      postgresql-client && \
+      poppler-utils \
+      postgresql-client \
+      unzip && \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives
 
 # Set production environment
