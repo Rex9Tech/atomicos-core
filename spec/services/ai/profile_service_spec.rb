@@ -8,7 +8,7 @@ RSpec.describe Ai::ProfileService do
       profile = described_class.resolve!(AiConstants::ProfileKey::CHAT)
       expect(profile).to be_persisted
       expect(profile.key).to eq(AiConstants::ProfileKey::CHAT)
-      expect(profile.provider).to eq(AiConstants::Provider::DEEPSEEK)
+      expect(profile.provider).to eq(AiConstants::Provider::GEMINI)
       expect(profile.enabled?).to be(true)
     end
 
