@@ -82,7 +82,7 @@ class Asset < ApplicationRecord
     storage_key.present?
   end
 
-  def self.clean_display_title(raw, type: nil, format: nil, storage_key: nil)
+  def self.clean_title(raw, type: nil, format: nil, storage_key: nil)
     raw_str = raw.to_s.strip
     uuid_pattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
     looks_like_storage_key = raw_str.include?("/") ||
@@ -108,11 +108,11 @@ class Asset < ApplicationRecord
     if human.present?
       human.split.map { |word| word.match?(/\A[A-Z0-9]{2,}\z/) ? word : word.capitalize }.join(" ")
     else
-      fallback_display_title(format: format, type: type)
+      fallback_title(format: format, type: type)
     end
   end
 
-  def self.fallback_display_title(format: nil, type: nil)
+  def self.fallback_title(format: nil, type: nil)
     case format.to_s.downcase
     when AssetConstants::AssetFormat::AUDIO then "Audio Recording"
     when AssetConstants::AssetFormat::DOC then "Document"
@@ -123,15 +123,6 @@ class Asset < ApplicationRecord
       type_label = type.to_s.tr("_-", " ").squish
       type_label.present? ? type_label.titleize : "Attachment"
     end
-  end
-
-  def display_name
-    Asset.clean_display_title(
-      title.presence || name,
-      type: type,
-      format: format,
-      storage_key: storage_key
-    )
   end
 
   def storage_url(options = {})
@@ -148,7 +139,13 @@ class Asset < ApplicationRecord
   end
 
   def default_content_disposition
-    base = display_name.to_s.gsub(/["\\\r\n\/]/, " ").squish
+    resolved = Asset.clean_title(
+      title.presence || name,
+      type: type,
+      format: format,
+      storage_key: storage_key
+    )
+    base = resolved.to_s.gsub(/["\\\r\n\/]/, " ").squish
     return "inline" if base.blank?
 
     ext = extension.to_s.delete(".").strip
@@ -350,7 +347,7 @@ class Asset < ApplicationRecord
     return unless title.blank? && name.present?
 
     self.title = if name.include?("/") || name == storage_key
-      Asset.clean_display_title(name, type: type, format: format, storage_key: storage_key)
+      Asset.clean_title(name, type: type, format: format, storage_key: storage_key)
     else
       name
     end

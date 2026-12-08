@@ -1,14 +1,19 @@
 # app/serializers/asset_serializer.rb
 
 class AssetSerializer < ApplicationSerializer
-  attributes :id, :name, :title, :description, :metadata, :type, :format, :extension, :size_bytes, :duration_secs, :source, :status, :assetable_type, :assetable_id, :parent_asset_id, :created_at, :updated_at
+  attributes :id, :name, :description, :metadata, :type, :format, :extension, :size_bytes, :duration_secs, :source, :status, :assetable_type, :assetable_id, :parent_asset_id, :created_at, :updated_at
+
+  attribute :title do |asset|
+    Asset.clean_title(
+      asset.title.presence || asset.name,
+      type: asset.type,
+      format: asset.format,
+      storage_key: asset.storage_key
+    )
+  end
 
   attribute :url do |asset|
     asset.storage_url
-  end
-
-  attribute :display_name do |asset|
-    asset.display_name
   end
 
   attribute :children do |asset|

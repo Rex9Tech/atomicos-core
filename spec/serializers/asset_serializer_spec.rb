@@ -47,7 +47,8 @@ RSpec.describe AssetSerializer do
   it "serializes core asset attributes and nested children through canonical serializers" do
     serialized = described_class.record_attributes(parent_asset)
 
-    expect(serialized).to include(:id, :name, :title, :type, :children, :url, :display_name)
+    expect(serialized).to include(:id, :name, :title, :type, :children, :url)
+    expect(serialized).not_to have_key(:display_name)
     expect(serialized[:children]).to be_a(Hash)
     expect(serialized[:children][:thumbnail]).to be_a(Hash)
     expect(serialized[:children][:thumbnail][:id]).to eq(thumbnail.id)
@@ -56,6 +57,23 @@ RSpec.describe AssetSerializer do
     expect(serialized[:children][:subtitles]).to be_an(Array)
     expect(serialized[:children][:subtitles].first[:id]).to eq(subtitle.id)
     expect(serialized[:children][:subtitles].first[:title]).to eq("English Subtitle")
+  end
+
+  it "cleans raw storage-key titles when serializing :title" do
+    key = "prod/user/dc19156e-8c86-4a50-acee-51ba9ff5e28d/general_nova_transfer_pack_1796750211.pdf"
+    raw_asset = create(
+      :asset,
+      name: key,
+      title: key,
+      type: AssetConstants::AssetType::GENERAL,
+      format: AssetConstants::AssetFormat::DOC,
+      storage_key: key,
+      creator: user
+    )
+
+    serialized = described_class.record_attributes(raw_asset)
+    expect(serialized[:title]).to eq("Nova Transfer Pack")
+    expect(serialized).not_to have_key(:display_name)
   end
 
   it "handles empty collection and nil record gracefully" do

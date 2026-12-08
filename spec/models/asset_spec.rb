@@ -297,16 +297,16 @@ RSpec.describe Asset, type: :model do
       expect(described_class.failed).not_to include(ready_asset, proc_asset, opt_asset)
     end
 
-    it "derives clean human-readable display titles from storage keys and raw upload paths" do
+    it "derives clean human-readable titles from storage keys and raw upload paths" do
       key = "prod/user/dc19156e-8c86-4a50-acee-51ba9ff5e28d/general_nova_transfer_pack_1796750211.pdf"
       expect(
-        described_class.clean_display_title(key, type: "general", format: "doc")
+        described_class.clean_title(key, type: "general", format: "doc")
       ).to eq("Nova Transfer Pack")
 
       asset = build(:asset, name: key, title: nil, storage_key: key, type: "general", format: "doc")
       asset.validate
       expect(asset.title).to eq("Nova Transfer Pack")
-      expect(asset.display_name).to eq("Nova Transfer Pack")
+      expect(asset).not_to respond_to(:display_name)
     end
   end
 end

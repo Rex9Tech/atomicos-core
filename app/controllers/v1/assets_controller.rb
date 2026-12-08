@@ -135,7 +135,7 @@ class V1::AssetsController < V1::ApplicationController
     assetable_id = upload[:assetable_id].presence
     duration_secs = upload[:duration_secs]
     asset_format = determine_asset_format(file)
-    title = upload[:title].presence || Asset.clean_display_title(
+    title = upload[:title].presence || Asset.clean_title(
       filename_for(file),
       type: asset_type,
       format: asset_format
