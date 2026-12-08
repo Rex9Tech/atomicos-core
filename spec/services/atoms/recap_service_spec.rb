@@ -53,6 +53,21 @@ RSpec.describe Atoms::RecapService do
     expect(recap[:top_neuron]).to include(id: work.id, name: "Work", atoms_count: 2)
   end
 
+  it "omits busiest_weekday when user has only one atom" do
+    user.atoms.create!(
+      title: "Solo Upload",
+      source: AtomConstants::Source::ASSET,
+      status: AtomConstants::Status::COMPLETED,
+      created_at: Time.current.utc
+    )
+
+    recap = described_class.build(user: user, period: "week")
+
+    expect(recap[:atoms_count]).to eq(1)
+    expect(recap[:meetings_count]).to eq(0)
+    expect(recap[:busiest_weekday]).to be_nil
+  end
+
   it "returns zeroed metrics and fresh_start persona when user has no atoms" do
     recap = described_class.build(user: user, period: "month")
 

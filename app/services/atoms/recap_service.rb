@@ -104,7 +104,7 @@ module Atoms
       end
 
       def busiest_weekday_for(atoms)
-        return nil if atoms.empty?
+        return nil if atoms.size < 2
 
         counts = Hash.new(0)
         atoms.each do |atom|
