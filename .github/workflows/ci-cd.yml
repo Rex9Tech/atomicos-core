@@ -56,6 +56,7 @@ jobs:
       - name: Set up Ruby and cache gems
         uses: ruby/setup-ruby@v1
         with:
+          ruby-version: '4.0'
           bundler-cache: true
 
       - name: Run Core CI
