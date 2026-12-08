@@ -18,12 +18,15 @@ class CouponService
       end
 
       result = coupon.validate_applicability(user: user, product: product)
-      if !result[:valid] && [
+      masked_errors = [
         MessageService::Payment::COUPON_NOT_FOUND,
         MessageService::Payment::COUPON_EXPIRED,
         MessageService::Payment::COUPON_USAGE_LIMIT_REACHED,
-        MessageService::Payment::COUPON_USER_LIMIT_REACHED
-      ].include?(result[:error])
+        MessageService::Payment::COUPON_USER_LIMIT_REACHED,
+        MessageService::Payment::COUPON_NOT_APPLICABLE_ROLE
+      ]
+
+      if !result[:valid] && masked_errors.include?(result[:error])
         result[:error] = MessageService::Payment::COUPON_INVALID
       end
 
