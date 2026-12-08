@@ -44,7 +44,7 @@ services:
     stop_grace_period: 30s
     logging: *default-logging
     networks:
-      - rexone-network
+      - atomicos-network
 
   # Solid Queue Default Worker
   waka:
@@ -81,7 +81,7 @@ services:
       - traefik.enable=false
     logging: *default-logging
     networks:
-      - rexone-network
+      - atomicos-network
 
   # Media Worker (FFmpeg video/image transcoding queue)
   media:
@@ -119,61 +119,9 @@ services:
       - traefik.enable=false
     logging: *default-logging
     networks:
-      - rexone-network
-
-  # ── OPTIONAL / STANDALONE DB (Profile: with-db) ───────────────────────
-  # Can be deployed independently or as part of compose with COMPOSE_PROFILES=with-db
-  db:
-    container_name: ${DB_CONTAINER_NAME:-prod-atomicos-db}
-    image: postgres:18-alpine
-    profiles: ["with-db", "full"]
-    restart: unless-stopped
-    volumes:
-      - rexone-postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-postgres} -h 127.0.0.1"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    environment:
-      POSTGRES_DB: ${PG_DATABASE:-atomicos_production}
-      POSTGRES_USER: ${PG_USER:-postgres}
-      POSTGRES_PASSWORD: ${PG_PASSWORD}
-    logging: *default-logging
-    networks:
-      - rexone-network
-
-  # ── OPTIONAL / STANDALONE GARAGE (Profile: with-garage) ───────────────
-  # Can be deployed independently or as part of compose with COMPOSE_PROFILES=with-garage
-  # Exactly one Garage container per project, partitioned by folders (e.g. prod/, uat/)
-  garage:
-    image: dxflrs/garage:v1.0.1
-    container_name: ${GARAGE_CONTAINER_NAME:-atomicos-garage}
-    profiles: ["with-garage", "full"]
-    restart: unless-stopped
-    volumes:
-      - ./config/garage.toml:/etc/garage.toml:ro
-      - rexone-garage-meta:/var/lib/garage/meta
-      - rexone-garage-data:/var/lib/garage/data
-    expose:
-      - "3100"
-      - "3101"
-    labels:
-      - traefik.enable=true
-      - traefik.http.services.garage.loadbalancer.server.port=3100
-    logging: *default-logging
-    networks:
-      - rexone-network
+      - atomicos-network
 
 networks:
-  rexone-network:
+  atomicos-network:
     name: ${DOCKER_NETWORK:-prod-atomicos-net}
     external: ${EXTERNAL_NETWORK:-false}
-
-volumes:
-  rexone-postgres-data:
-    name: ${POSTGRES_VOLUME:-prod-atomicos-postgres-data}
-  rexone-garage-meta:
-    name: ${GARAGE_META_VOLUME:-atomicos-garage-meta}
-  rexone-garage-data:
-    name: ${GARAGE_DATA_VOLUME:-atomicos-garage-data}
