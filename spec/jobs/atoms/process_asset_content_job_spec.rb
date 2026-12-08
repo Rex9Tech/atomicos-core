@@ -110,7 +110,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     asset.reload
     expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
     expect(atom.title).to eq("Nova Onboarding Checklist")
-    expect(asset.extracted_text).to include("Nova" ).or include("migration")
+    expect(asset.extracted_text).to include("Nova").or include("migration")
     expect(asset.title).to eq("Nova Onboarding Checklist")
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
