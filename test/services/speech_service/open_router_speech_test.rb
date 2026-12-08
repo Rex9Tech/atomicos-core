@@ -224,7 +224,7 @@ module SpeechService
       fake_gemini = FakeGemini.new
 
       result = stub_method(provider, :gemini_provider, fake_gemini) do
-        provider.start_live_stt(language: "en-US", on_event: ->(_e) {}, socket: nil)
+        provider.start_live_stt(language: "en-US", on_event: ->(_e) { }, socket: nil)
       end
 
       assert_equal :delegated, result
