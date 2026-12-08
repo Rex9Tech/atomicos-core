@@ -96,11 +96,8 @@ RailsErrorDashboard.configure do |config|
   # ============================================================================
 
   # Async Error Logging - ENABLED
-  # Errors are logged in background jobs — zero impact on request response time.
-  # Default adapter is :async (Rails built-in, no extra infrastructure needed).
-  # Swap to :sidekiq or :solid_queue when you have a background worker running.
+  # Errors are logged in background jobs via Active Job - zero impact on request response time.
   config.async_logging = true
-  config.async_adapter = :async  # Options: :async (built-in), :sidekiq, :solid_queue
   # To disable: Set config.async_logging = false
   # Escape hatch for migrations / db:prepare: async enqueueing fails while the
   # SolidQueue tables don't exist yet (or no worker is running), which aborts
