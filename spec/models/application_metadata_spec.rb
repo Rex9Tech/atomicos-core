@@ -40,6 +40,16 @@ RSpec.describe ApplicationMetadata do
       instance.title = "Two"
       expect(type.changed_in_place?(dumped, instance)).to be(true)
     end
+
+    it "ignores PostgreSQL jsonb whitespace and key ordering in changed_in_place?" do
+      pg_jsonb = '{"enabled": true, "retries": 3, "title": "One"}'
+      deserialized = type.deserialize(pg_jsonb)
+
+      expect(type.changed_in_place?(pg_jsonb, deserialized)).to be(false)
+
+      deserialized.title = "Two"
+      expect(type.changed_in_place?(pg_jsonb, deserialized)).to be(true)
+    end
   end
 
   describe "strict key enforcement (Law U15)" do
