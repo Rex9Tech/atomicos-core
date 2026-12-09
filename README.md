@@ -570,7 +570,7 @@ To maintain high architectural discipline without cluttering the primary showcas
 The production image is multi-stage, runs as an unprivileged non-root user, precompiles Bootsnap, and includes health-check probes.
 
 - **Zero-Trust Boot Guard**: Refuses to boot if production keys (`RAILS_SECRET_KEY_BASE`, `PG_PASSWORD`, `S3_ADMIN_TOKEN`) match placeholders.
-- **Automated VPS & AI Pricing Maintenance**: Includes [`./scripts/vps_cleanup.sh`](scripts/vps_cleanup.sh) for recurring Coolify image pruning and builder cache recycling, and [`./scripts/sync_ai_prices.sh`](scripts/sync_ai_prices.sh) for transparent upstream AI pricing syncs with per-provider breakdown and active-profile rate auditing.
+- **Automated VPS, IAM & AI Pricing Maintenance**: Includes [`./scripts/vps_cleanup.sh`](scripts/vps_cleanup.sh) for recurring Coolify image pruning and builder cache recycling, [`./scripts/sync_iam_permissions.sh`](scripts/sync_iam_permissions.sh) for non-destructive IAM permission catalog and system role synchronization whenever new models/resources are introduced, and [`./scripts/sync_ai_prices.sh`](scripts/sync_ai_prices.sh) for transparent upstream AI pricing syncs with per-provider breakdown and active-profile rate auditing.
 
 For the complete production deployment playbook, see **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
 
