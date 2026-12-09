@@ -59,8 +59,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       }
     end
 
-    atom.with_lock do
-      atom.reload
+    atom.reload.with_lock do
       return if atom.metadata.diarized
 
       atom.metadata.diarized = true

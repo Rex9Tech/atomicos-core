@@ -33,8 +33,7 @@ module Ai
         return [] if result[:error].present?
 
         suggestions = parse_suggestions(Ai::Providers::Client.text_from(result))
-        atom.with_lock do
-          atom.reload
+        atom.reload.with_lock do
           atom.metadata.suggested_speakers = suggestions
           atom.update!(metadata: atom.metadata)
         end

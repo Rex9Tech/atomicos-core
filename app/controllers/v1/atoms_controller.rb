@@ -144,8 +144,7 @@ class V1::AtomsController < V1::ApplicationController
     confirm_set = Array(args[:confirm_ids]).map(&:to_s)
     dismiss_set = Array(args[:dismiss_ids]).map(&:to_s)
 
-    @atom.with_lock do
-      @atom.reload
+    @atom.reload.with_lock do
       reminders = Array(@atom.metadata.reminders).map { |item| item.is_a?(Hash) ? item.dup : item }
       reminders.each_with_index do |item, idx|
         next unless item.is_a?(Hash)
@@ -191,8 +190,7 @@ class V1::AtomsController < V1::ApplicationController
     reminder_id = args[:reminder_id].to_s
     updated_item = nil
 
-    @atom.with_lock do
-      @atom.reload
+    @atom.reload.with_lock do
       reminders = Array(@atom.metadata.reminders).map { |item| item.is_a?(Hash) ? item.dup : item }
       reminders.each_with_index do |item, idx|
         next unless item.is_a?(Hash)

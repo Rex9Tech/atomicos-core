@@ -122,7 +122,8 @@ module Ai
         entry = parsed.is_a?(Array) ? parsed.first : parsed
         return nil unless entry.is_a?(Hash)
 
-        entry.dig("error", "message") || entry["message"]
+        error = entry["error"]
+        (error.is_a?(Hash) ? error["message"] : error.to_s.presence) || entry["message"]
       rescue JSON::ParserError
         nil
       end
