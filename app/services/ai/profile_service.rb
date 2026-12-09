@@ -122,6 +122,7 @@ module Ai
 
           ordered_model_names = []
           ordered_model_names << default_model if default_model.present?
+          Array(AiConstants::Provider::SPECS.dig(provider_key, :models)).each { |m| ordered_model_names << m }
           (profile_models_by_provider[provider_key] || []).each { |(_, m)| ordered_model_names << m if m.present? }
           db_prices.each { |p| ordered_model_names << p.model }
           (run_models_by_provider[provider_key] || []).each { |(_, m)| ordered_model_names << m if m.present? }
@@ -209,7 +210,7 @@ module Ai
         existing_profile_model = Ai::Profile.where(provider: provider_key).pick(:model)
         return existing_profile_model if existing_profile_model.present?
 
-        AiConstants::Provider.config_for(provider_key)&.dig(:model) || SettingService.get(SettingConstants::Keys::AI_DEEPSEEK_MODEL)
+        AiConstants::Provider.config_for(provider_key)&.dig(:model) || SettingService.get(SettingConstants::Keys::AI_GEMINI_MODEL)
       end
 
       def upsert_model_price!(provider, model, pricing_attrs = {})

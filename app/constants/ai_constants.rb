@@ -102,20 +102,41 @@ module AiConstants
     # Speech-only provider (live/batch STT sessions); never used by LLM profiles.
     AZURE      = "azure".freeze
 
+    GEMINI_MODELS = %w[
+      gemini-3.8-flash
+      gemini-3.6-flash
+      gemini-3.5-flash
+      gemini-3.5-flash-lite
+      gemini-3.1-pro-preview
+      gemini-3.1-flash-lite
+      gemini-3-flash-preview
+      gemini-2.5-flash
+      gemini-2.5-flash-lite
+      gemini-2.5-pro
+    ].freeze
+
+    DEEPSEEK_MODELS = %w[
+      deepseek-chat
+      deepseek-reasoner
+      deepseek-v4-flash
+    ].freeze
+
     SPECS = {
-      DEEPSEEK => {
-        label:        "DeepSeek",
-        client:       Ai::Providers::DeepSeek,
-        api_key:      -> { AppConfig::DEEPSEEK_API_KEY },
-        base_url_key: SettingConstants::Keys::AI_DEEPSEEK_BASE_URL,
-        model_key:    SettingConstants::Keys::AI_DEEPSEEK_MODEL
-      }.freeze,
       GEMINI => {
         label:        "Google Gemini",
         client:       Ai::Providers::Gemini,
         api_key:      -> { AppConfig::GEMINI_API_KEY },
         base_url_key: SettingConstants::Keys::AI_GEMINI_BASE_URL,
-        model_key:    SettingConstants::Keys::AI_GEMINI_MODEL
+        model_key:    SettingConstants::Keys::AI_GEMINI_MODEL,
+        models:       GEMINI_MODELS
+      }.freeze,
+      DEEPSEEK => {
+        label:        "DeepSeek",
+        client:       Ai::Providers::DeepSeek,
+        api_key:      -> { AppConfig::DEEPSEEK_API_KEY },
+        base_url_key: SettingConstants::Keys::AI_DEEPSEEK_BASE_URL,
+        model_key:    SettingConstants::Keys::AI_DEEPSEEK_MODEL,
+        models:       DEEPSEEK_MODELS
       }.freeze,
       OPENAI => {
         label:        "OpenAI",

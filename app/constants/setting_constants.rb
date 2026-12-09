@@ -370,7 +370,7 @@ module SettingConstants
       label: "Google Gemini Default Model",
       description: "Default Gemini model identifier used when no profile override is specified.",
       value_type: ValueType::STRING,
-      default_value: "gemini-2.5-flash",
+      default_value: "gemini-3.5-flash",
       required: true
     },
     {
