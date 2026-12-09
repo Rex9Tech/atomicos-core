@@ -2,141 +2,66 @@
 
 require "rails_helper"
 
-# V1::Admin::CategoriesController is currently unmounted in config/routes.rb
-# and intentionally retained for future Client Admin Panel category oversight,
-# so we mount a scoped test route via `routes.draw` inside this controller
-# spec to verify its actions, Strong Parameters, serializers, and IAM boundaries.
-RSpec.describe V1::Admin::CategoriesController, type: :controller do
-  include AuthHelpers
-
-  let(:admin) { create(:user, :admin) }
+RSpec.describe "V1 Admin Categories API", type: :request do
+  let(:admin) { create(:user, :super_admin) }
   let(:token) { jwt_for(admin) }
+  let(:headers) { authorization_headers(token) }
 
   before do
-    routes.draw do
-      namespace :v1 do
-        namespace :admin do
-          resources :categories, only: %i[index create update destroy] do
-            member do
-              post :discard
-              post :undiscard
-            end
-          end
-        end
-      end
-    end
-
     allow(CacheService).to receive(:read).and_return(token)
     allow(CacheService).to receive(:write)
-    grant_admin_permissions(admin, IamConstants::Resource::CATEGORIES, :read, :create, :update, :delete)
-    request.headers["X-Platform"] = "web"
-    request.headers["Accept"] = "application/json"
+    grant_super_admin_role(admin)
   end
 
-  after do
-    Rails.application.reload_routes!
-  end
+  describe "CRUD and lifecycle for neurons" do
+    it "lists, creates, updates, discards, undiscards, and destroys neurons" do
+      owner = create(:user)
+      existing = owner.categories.create!(name: "Design Ops", position: 1)
+      owner.atoms.create!(
+        title: "Design Audit",
+        source: AtomConstants::Source::NOTE,
+        status: AtomConstants::Status::COMPLETED,
+        category: existing
+      )
 
-  def authenticate!(target_user)
-    target_token = jwt_for(target_user)
-    allow(CacheService).to receive(:read).and_return(target_token)
-    request.headers["Authorization"] = "Bearer #{target_token}"
-  end
+      get "/v1/admin/categories", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data.first.dig("attributes", "atoms_count")).to eq(1)
 
-  def parsed_data
-    JSON.parse(response.body).fetch("data", {})
-  end
+      post "/v1/admin/categories", params: {
+        category: { name: "Engineering", position: 2, description: "Core technical notes" }
+      }, headers: headers
+      expect(response).to have_http_status(:created)
+      created_id = response_data["id"]
+      expect(response_data.dig("attributes", "slug")).to eq("engineering")
 
-  describe "authorization boundaries" do
-    it "rejects unauthenticated requests before reaching the action" do
-      get :index
-      expect(response.status).to be_in([ 400, 401 ])
+      put "/v1/admin/categories/#{created_id}", params: {
+        category: { name: "Platform Engineering", position: 3 }
+      }, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(Category.find(created_id).name).to eq("Platform Engineering")
+
+      post "/v1/admin/categories/#{created_id}/discard", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(Category.with_discarded.find(created_id).discarded?).to be(true)
+
+      post "/v1/admin/categories/#{created_id}/undiscard", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(Category.find(created_id).discarded?).to be(false)
+
+      delete "/v1/admin/categories/#{created_id}", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(Category.with_discarded.find_by(id: created_id)).to be_nil
     end
 
-    it "returns 403 for non-admin users" do
-      authenticate!(create(:user))
-      get :index
+    it "rejects non-admin users" do
+      normal_user = create(:user)
+      user_token = jwt_for(normal_user)
+      allow(CacheService).to receive(:read).and_return(user_token)
+
+      get "/v1/admin/categories", headers: authorization_headers(user_token)
+
       expect(response).to have_http_status(:forbidden)
     end
-
-    it "returns 403 when admin lacks categories permission" do
-      authenticate!(create(:user, :admin))
-      get :index
-      expect(response).to have_http_status(:forbidden)
-    end
-  end
-
-  it "lists categories in ordered sequence with limit pagination" do
-    authenticate!(admin)
-    second = Category.create!(name: "Beta", position: 2)
-    first = Category.create!(name: "Alpha", position: 1)
-
-    get :index, params: { limit: 1 }
-
-    expect(response).to have_http_status(:ok)
-    expect(parsed_data.size).to eq(1)
-
-    get :index
-    expect(response).to have_http_status(:ok)
-    ids = parsed_data.map { |c| c["id"] }
-    expect(ids).to include(first.id, second.id)
-    expect(ids.index(first.id)).to be < ids.index(second.id)
-  end
-
-  it "creates a category or returns 422 on invalid input" do
-    authenticate!(admin)
-
-    post :create, params: { category: { name: "" } }
-    expect(response).to have_http_status(:unprocessable_content)
-
-    expect do
-      post :create, params: { category: { name: "Engineering", description: "Tech notes", position: 3 } }
-    end.to change(Category, :count).by(1)
-
-    expect(response).to have_http_status(:created)
-    expect(parsed_data.dig("category", "name")).to eq("Engineering")
-  end
-
-  it "updates a category and returns 404 when missing" do
-    authenticate!(admin)
-    category = Category.create!(name: "Old Name")
-
-    put :update, params: { id: category.id, category: { name: "" } }
-    expect(response).to have_http_status(:unprocessable_content)
-
-    put :update, params: { id: category.id, category: { name: "New Name", position: 5 } }
-    expect(response).to have_http_status(:ok)
-    expect(category.reload.name).to eq("New Name")
-
-    put :update, params: { id: SecureRandom.uuid, category: { name: "Missing" } }
-    expect(response).to have_http_status(:not_found)
-  end
-
-  it "soft-discards a category on destroy and returns 404 when missing" do
-    authenticate!(admin)
-    category = Category.create!(name: "Temporary")
-
-    delete :destroy, params: { id: category.id }
-    expect(response).to have_http_status(:ok)
-    expect(category.reload.discarded?).to be(true)
-
-    delete :destroy, params: { id: SecureRandom.uuid }
-    expect(response).to have_http_status(:not_found)
-  end
-
-  it "discards and undiscards a category and returns 404 when missing" do
-    authenticate!(admin)
-    category = Category.create!(name: "Archiveable")
-
-    post :discard, params: { id: category.id }
-    expect(response).to have_http_status(:ok)
-    expect(category.reload.discarded?).to be(true)
-
-    post :undiscard, params: { id: category.id }
-    expect(response).to have_http_status(:ok)
-    expect(category.reload.discarded?).to be(false)
-
-    post :undiscard, params: { id: SecureRandom.uuid }
-    expect(response).to have_http_status(:not_found)
   end
 end

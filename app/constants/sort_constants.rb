@@ -29,5 +29,8 @@ module SortConstants
     COUPON       = %w[created_at code title amount max_usage used_count expires_at discarded_at].freeze
     USER_COUPON  = %w[created_at discount_amount original_amount final_amount payment_type user_email product_name coupon_code].freeze
     SETTING      = %w[key category label value_type updated_at created_at].freeze
+    ATOM         = %w[created_at updated_at title source status duration_secs shared_at discarded_at].freeze
+    RECORDING    = %w[created_at updated_at title status duration_secs started_at ended_at discarded_at].freeze
+    CATEGORY     = %w[created_at updated_at name slug position discarded_at].freeze
   end
 end

@@ -219,6 +219,7 @@ Permissions follow a clean, four-level administrative model:
   - **Atoms**: `GET/POST /v1/atoms`, `GET/PUT/DELETE /v1/atoms/:id`, `POST /v1/atoms/from-note`, `POST /v1/atoms/from-url`, `POST /v1/atoms/from-asset`, `POST /v1/atoms/from-share`, `GET/POST /v1/atoms/:id/assets`, `DELETE /v1/atoms/:id/assets/:asset_id`, `GET /v1/atoms/:id/speaker-suggestions`, `GET /v1/atoms/recap`, `POST /v1/atoms/prep-brief`, `PUT /v1/atoms/:id/reminders/confirm`, `PUT /v1/atoms/:id/reminders/:reminder_id`, `POST /v1/atoms/:id/follow-up-draft`, `POST/DELETE /v1/atoms/:id/share`, and public `GET /v1/shared-atoms/:token`.
   - **Neurons & Preferences**: `GET/POST /v1/categories`, `PUT/DELETE /v1/categories/:id`, and `GET/PUT /v1/settings/preferences`.
   - **Recordings**: `POST /v1/recordings`, `GET/PUT /v1/recordings/:id`, `POST /v1/recordings/:id/transcripts`, `POST /v1/recordings/:id/finish`, `POST /v1/recordings/:id/reprocess`.
+  - **Admin AtomicOS Operations & Analytics**: `GET/POST/PUT/DELETE /v1/admin/atoms` (`discard`/`undiscard`), `GET/PUT/DELETE /v1/admin/recordings` (`reprocess`/`discard`/`undiscard`), `GET/POST/PUT/DELETE /v1/admin/categories` (`discard`/`undiscard`), and `GET /v1/admin/analytics/overview` AtomicOS KPIs/time-series/breakdowns (`total_atoms`, `total_recordings`, `total_transcript_chunks`, `total_categories`, `period_ai_runs`, `period_ai_cost`, `period_credits_spent`).
 - **App Versions**: Super-admin only. `GET/POST /v1/admin/client/versions`, discard/undiscard, and `GET /v1/admin/client/versions/:id/user_versions`.
 - **User Versions**: Super-admin only. `GET /v1/admin/client/versions/user_versions` lists device snapshots with optional platform filtering.
 - **Asset Management**: `GET /v1/assets` (list assets by type), `POST /v1/assets/upload` (direct upload), `GET /v1/assets/:id/playback` (S3 SigV4 signed playback URL), `GET /v1/assets/:id/subtitles/:subtitle_id` (CORS-enabled raw VTT/SRT text). Admin API: `GET/PUT/DELETE /v1/admin/assets`, `GET /v1/admin/assets/storage_stats` (bucket, object, and host disk capacity), manual secondary compression triggers.
@@ -537,7 +538,7 @@ _Version resolution_: Core maps `app_version` to a matching `Client::Version` re
   - **Rails Administrate**: Low-level database table inspection. Super-admin access only for sensitive tables.
 - **Client Admin Panel (React)**:
   - Focused strictly on **business operations and end-user governance**:
-    - Revenue analytics, subscription metrics, user growth KPIs.
+    - Revenue analytics, subscription metrics, user growth KPIs, plus AtomicOS operational KPIs (Atoms, Recordings, Transcripts, Neurons, AI pipeline runs & cost, Credit flows) and Client Admin pages (`/admin/atoms`, `/admin/recordings`, `/admin/categories`).
     - RBAC management (users, roles, permissions).
     - Commerce catalog, coupons, and redemptions audit.
     - Feedback triage (ratings, categories, urgency levels).

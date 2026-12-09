@@ -327,6 +327,28 @@ Rails.application.routes.draw do
       end
 
       get "analytics/overview", to: "analytics#read_overview"
+
+      resources :atoms, only: %i[index show create update destroy] do
+        member do
+          post :discard
+          post :undiscard
+        end
+      end
+
+      resources :recordings, only: %i[index show update destroy] do
+        member do
+          post :discard
+          post :undiscard
+          post :reprocess, action: :update_reprocess
+        end
+      end
+
+      resources :categories, only: %i[index show create update destroy] do
+        member do
+          post :discard
+          post :undiscard
+        end
+      end
     end
 
     # ===== NOTIFICATIONS (User In-App) =====

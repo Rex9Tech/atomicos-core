@@ -1,23 +1,46 @@
 # frozen_string_literal: true
 
 # app/controllers/v1/admin/categories_controller.rb
-#
-# NOTE: Currently unmounted in config/routes.rb (user-owned categories live at
-# /v1/categories, and super_admin inspection runs via Administrate /admin/categories).
-# Retained intentionally for future Client Admin Panel category oversight.
 class V1::Admin::CategoriesController < V1::ApplicationController
-  before_action :set_category, only: %i[update destroy discard]
-  before_action :set_category_including_discarded, only: :undiscard
+  before_action :set_category, only: %i[show update discard]
+  before_action :set_category_including_discarded, only: %i[undiscard destroy]
 
   # GET /v1/admin/categories
   def index
-    categories = Category.ordered
-    pagy, records = pagy(:offset, categories, limit: index_params[:limit])
+    filters = index_params
+    discarded = filters[:discarded].to_s == "true"
+    scope = discarded ? Category.with_discarded.discarded : Category.kept
+    scope = scope.includes(:user)
+
+    scope = filter_by_search(scope, filters[:search])
+    scope = scope.where(user_id: filters[:user_id]) if filters[:user_id].present?
+
+    scope = if discarded
+      sort(scope, columns: SortConstants::Columns::CATEGORY, default_column: :discarded_at)
+    else
+      sort(scope, columns: SortConstants::Columns::CATEGORY)
+    end
+
+    pagy, records = pagy(:offset, scope, limit: filters[:limit])
+    atom_counts = Atom.kept.where(category_id: records.map(&:id)).group(:category_id).count
 
     render_json_response(
       status_code: 200,
       message: category_message(MessageService::Category::CATEGORIES_FETCHED),
-      **CategorySerializer.collection_pagy(records, pagy)
+      **CategoryAdminSerializer.collection_pagy(
+        records,
+        pagy,
+        params: { atom_counts: atom_counts }
+      )
+    )
+  end
+
+  # GET /v1/admin/categories/:id
+  def show
+    render_json_response(
+      status_code: 200,
+      message: category_message(MessageService::Category::CATEGORY_FETCHED),
+      data: CategoryAdminSerializer.record(@category)
     )
   end
 
@@ -29,7 +52,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
       render_json_response(
         status_code: 201,
         message: category_message(MessageService::Category::CATEGORY_CREATED),
-        data: { category: category_payload(category) }
+        data: CategoryAdminSerializer.record(category)
       )
     else
       render_json_response(
@@ -46,7 +69,7 @@ class V1::Admin::CategoriesController < V1::ApplicationController
       render_json_response(
         status_code: 200,
         message: category_message(MessageService::Category::CATEGORY_UPDATED),
-        data: { category: category_payload(@category) }
+        data: CategoryAdminSerializer.record(@category)
       )
     else
       render_json_response(
@@ -57,9 +80,9 @@ class V1::Admin::CategoriesController < V1::ApplicationController
     end
   end
 
-  # DELETE /v1/admin/categories/:id (soft discard - atoms keep their history)
+  # DELETE /v1/admin/categories/:id
   def destroy
-    @category.discard!
+    @category.destroy!
 
     render_json_response(
       status_code: 200,
@@ -73,7 +96,8 @@ class V1::Admin::CategoriesController < V1::ApplicationController
 
     render_json_response(
       status_code: 200,
-      message: category_message(MessageService::Category::CATEGORY_DELETED)
+      message: category_message(MessageService::Category::CATEGORY_DELETED),
+      data: CategoryAdminSerializer.record(@category)
     )
   end
 
@@ -84,18 +108,19 @@ class V1::Admin::CategoriesController < V1::ApplicationController
     render_json_response(
       status_code: 200,
       message: category_message(MessageService::Category::CATEGORY_UPDATED),
-      data: { category: category_payload(@category) }
+      data: CategoryAdminSerializer.record(@category)
     )
   end
 
   private
 
   def set_category
-    @category = Category.find(category_identifier_param)
+    @category = Category.with_discarded.includes(:user).find(category_identifier_param)
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
-      message: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
+      message: category_message(MessageService::Category::CATEGORY_NOT_FOUND),
+      error: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
     )
   end
 
@@ -104,12 +129,13 @@ class V1::Admin::CategoriesController < V1::ApplicationController
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
-      message: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
+      message: category_message(MessageService::Category::CATEGORY_NOT_FOUND),
+      error: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
     )
   end
 
   def index_params
-    params.permit(:limit)
+    params.permit(:discarded, :search, :user_id, :sort_by, :sort_order, :limit, :page)
   end
 
   def category_identifier_param
@@ -120,8 +146,14 @@ class V1::Admin::CategoriesController < V1::ApplicationController
     params.require(:category).permit(:name, :slug, :description, :position)
   end
 
-  def category_payload(category)
-    CategorySerializer.new(category).serializable_hash[:data][:attributes]
+  def filter_by_search(scope, query)
+    return scope if query.blank?
+
+    pattern = "%#{ActiveRecord::Base.sanitize_sql_like(query.to_s.strip)}%"
+    scope.left_joins(:user).where(
+      "categories.name ILIKE :search OR categories.slug ILIKE :search OR users.email ILIKE :search",
+      search: pattern
+    )
   end
 
   def category_message(key, **options)

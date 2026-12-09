@@ -143,6 +143,39 @@ module AnalyticsService
       discounts_cents      = Payment::UserCoupon.where(created_at: time_range).sum(:discount_amount)
       prev_discounts_cents = Payment::UserCoupon.where(created_at: prev_time_range).sum(:discount_amount)
 
+      # AtomicOS Operations (Atoms, Recordings, Transcripts, Neurons, AI Runs, Credits)
+      total_atoms      = Atom.kept.count
+      period_atoms     = Atom.kept.where(created_at: time_range).count
+      prev_atoms       = Atom.kept.where(created_at: prev_time_range).count
+      completed_atoms  = Atom.kept.where(status: AtomConstants::Status::COMPLETED).count
+      failed_atoms     = Atom.kept.where(status: AtomConstants::Status::FAILED).count
+      processing_atoms = Atom.kept.where(status: AtomConstants::Status::PROCESSING).count
+      shared_atoms     = Atom.kept.where.not(share_token: nil).count
+
+      total_recordings       = Recording.kept.count
+      period_recordings      = Recording.kept.where(created_at: time_range).count
+      prev_recordings        = Recording.kept.where(created_at: prev_time_range).count
+      total_recording_secs   = Recording.kept.sum(:duration_secs).to_i
+      total_transcript_chunks = Recording::Transcript.kept.count
+      total_categories       = Category.kept.count
+
+      period_ai_runs_scope = Ai::Run.kept.where(created_at: time_range)
+      period_ai_runs       = period_ai_runs_scope.count
+      prev_ai_runs         = Ai::Run.kept.where(created_at: prev_time_range).count
+      period_ai_cost       = period_ai_runs_scope.sum(:cost).to_f.round(4)
+      failed_ai_runs       = period_ai_runs_scope.where(status: AiConstants::RunStatus::FAILED).count
+
+      period_credits_spent = CreditTransaction.kept
+        .where(kind: CreditConstants::Kind::SPEND, created_at: time_range)
+        .sum("ABS(amount)")
+        .to_f
+        .round(2)
+      period_credits_granted = CreditTransaction.kept
+        .where(kind: CreditConstants::Kind::GRANT, created_at: time_range)
+        .sum(:amount)
+        .to_f
+        .round(2)
+
       {
         total_users: total_users,
         new_users: new_users_current,
@@ -169,7 +202,29 @@ module AnalyticsService
         coupons_used: period_coupons_count,
         coupons_delta_pct: calculate_delta_pct(period_coupons_count, prev_coupons_count),
         period_discounts: (discounts_cents / 100.0).round(2),
-        discounts_delta_pct: calculate_delta_pct(discounts_cents, prev_discounts_cents)
+        discounts_delta_pct: calculate_delta_pct(discounts_cents, prev_discounts_cents),
+
+        total_atoms: total_atoms,
+        period_atoms: period_atoms,
+        atoms_delta_pct: calculate_delta_pct(period_atoms, prev_atoms),
+        completed_atoms: completed_atoms,
+        failed_atoms: failed_atoms,
+        processing_atoms: processing_atoms,
+        shared_atoms: shared_atoms,
+
+        total_recordings: total_recordings,
+        period_recordings: period_recordings,
+        recordings_delta_pct: calculate_delta_pct(period_recordings, prev_recordings),
+        total_recording_minutes: (total_recording_secs / 60.0).round(1),
+        total_transcript_chunks: total_transcript_chunks,
+        total_categories: total_categories,
+
+        period_ai_runs: period_ai_runs,
+        ai_runs_delta_pct: calculate_delta_pct(period_ai_runs, prev_ai_runs),
+        period_ai_cost: period_ai_cost,
+        failed_ai_runs: failed_ai_runs,
+        period_credits_spent: period_credits_spent,
+        period_credits_granted: period_credits_granted
       }
     end
 
@@ -182,12 +237,15 @@ module AnalyticsService
       purchase_revenue_by_bucket = group_sum(Payment::Purchase.kept.where(status: SUCCEEDED_PURCHASE_STATUS, created_at: time_range), :unit_amount)
       sub_revenue_by_bucket      = group_sum(
         Payment::Subscription.kept.where(status: ACTIVE_SUB_STATUSES, created_at: time_range),
-        "unit_amount * quantity",
-        "payment_subscriptions.created_at"
+        Payment::Subscription.arel_table[:unit_amount] * Payment::Subscription.arel_table[:quantity]
       )
       discounts_by_bucket     = group_sum(Payment::UserCoupon.where(created_at: time_range), :discount_amount)
       user_messages_by_bucket = group_count(Chat::Message.kept.where(role: AiConstants::ChatRole::USER, created_at: time_range))
       ai_messages_by_bucket   = group_count(Chat::Message.kept.where(role: AiConstants::ChatRole::ASSISTANT, created_at: time_range))
+      atoms_by_bucket         = group_count(Atom.kept.where(created_at: time_range))
+      recordings_by_bucket    = group_count(Recording.kept.where(created_at: time_range))
+      ai_runs_by_bucket       = group_count(Ai::Run.kept.where(created_at: time_range))
+      ai_cost_by_bucket       = group_sum(Ai::Run.kept.where(created_at: time_range), :cost)
 
       buckets.map do |key, label|
         rev_cents = (purchase_revenue_by_bucket[key] || 0) + (sub_revenue_by_bucket[key] || 0)
@@ -199,7 +257,11 @@ module AnalyticsService
           purchases: purchases_by_bucket[key] || 0,
           new_users: users_by_bucket[key] || 0,
           user_messages: user_messages_by_bucket[key] || 0,
-          ai_messages: ai_messages_by_bucket[key] || 0
+          ai_messages: ai_messages_by_bucket[key] || 0,
+          atoms: atoms_by_bucket[key] || 0,
+          recordings: recordings_by_bucket[key] || 0,
+          ai_runs: ai_runs_by_bucket[key] || 0,
+          ai_cost: (ai_cost_by_bucket[key] || 0).to_f.round(4)
         }
       end
     end
@@ -235,32 +297,33 @@ module AnalyticsService
       buckets
     end
 
-    def group_count(scope, time_col = nil)
-      col = time_col || "#{scope.table_name}.created_at"
-      case grain.to_s
-      when AnalyticsConstants::Grain::HOURLY
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM-DD HH24:00')").count
-      when AnalyticsConstants::Grain::MONTHLY
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM')").count
-      else
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM-DD')").count
-      end
+    def group_count(scope)
+      scope.group(bucket_expression(scope)).count
     end
 
-    def group_sum(scope, column, time_col = nil)
-      col = time_col || "#{scope.table_name}.created_at"
-      case grain.to_s
+    def group_sum(scope, column)
+      scope.group(bucket_expression(scope)).sum(column)
+    end
+
+    def bucket_expression(scope)
+      format = case grain.to_s
       when AnalyticsConstants::Grain::HOURLY
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM-DD HH24:00')").sum(column)
+        "YYYY-MM-DD HH24:00"
       when AnalyticsConstants::Grain::MONTHLY
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM')").sum(column)
+        "YYYY-MM"
       else
-        scope.group("TO_CHAR(#{col}, 'YYYY-MM-DD')").sum(column)
+        "YYYY-MM-DD"
       end
+
+      Arel::Nodes::NamedFunction.new(
+        "TO_CHAR",
+        [ scope.arel_table[:created_at], Arel::Nodes.build_quoted(format) ]
+      )
     end
 
     def subscription_revenue(scope)
-      scope.sum("unit_amount * quantity")
+      table = Payment::Subscription.arel_table
+      scope.sum(table[:unit_amount] * table[:quantity])
     end
 
     def build_breakdowns
@@ -286,11 +349,40 @@ module AnalyticsService
         .group("coupons.coupon_type")
         .count
 
+      atoms_by_source = Atom.kept
+        .where(created_at: time_range)
+        .group(:source)
+        .count
+
+      atoms_by_status = Atom.kept
+        .group(:status)
+        .count
+
+      recordings_by_status = Recording.kept
+        .group(:status)
+        .count
+
+      ai_runs_by_feature = Ai::Run.kept
+        .where(created_at: time_range)
+        .group(:feature)
+        .count
+
+      credits_by_kind = CreditTransaction.kept
+        .where(created_at: time_range)
+        .group(:kind)
+        .sum("ABS(amount)")
+        .transform_values { |v| v.to_f.round(2) }
+
       {
         subscriptions_by_interval: subscription_intervals,
         feedback_ratings: feedback_ratings,
         errors_by_platform: errors_by_platform,
-        coupons_by_type: coupons_by_type
+        coupons_by_type: coupons_by_type,
+        atoms_by_source: atoms_by_source,
+        atoms_by_status: atoms_by_status,
+        recordings_by_status: recordings_by_status,
+        ai_runs_by_feature: ai_runs_by_feature,
+        credits_by_kind: credits_by_kind
       }
     end
 

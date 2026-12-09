@@ -2129,6 +2129,104 @@ module Openapi
                        ], errors: [ 401, 403 ])
       }
 
+      # ===== ADMIN ATOMICOS OPERATIONS =====
+      paths["/v1/admin/atoms"] = {
+        get: operation(tags: "Admin / Atoms", summary: "List atoms across all users",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:sort_by, type: :string),
+                         query_parameter(:sort_order, enum: SortConstants::Order::ALL),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:source, enum: AtomConstants::Source::ALL),
+                         query_parameter(:status, enum: AtomConstants::Status::ALL),
+                         query_parameter(:user_id, type: :string),
+                         query_parameter(:category_id, type: :string),
+                         query_parameter(:discarded, type: :boolean)
+                       ], errors: [ 401, 403 ]),
+        post: operation(tags: "Admin / Atoms", summary: "Create an admin-managed atom", success: 201,
+                        body: ref(:atom_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/admin/atoms/{id}"] = {
+        get: operation(tags: "Admin / Atoms", summary: "Get admin atom detail",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        put: operation(tags: "Admin / Atoms", summary: "Update an admin-managed atom",
+                       parameters: [ path_parameter(:id) ], body: ref(:atom_request),
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / Atoms", summary: "Permanently destroy an atom",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[discard undiscard].each do |action|
+        paths["/v1/admin/atoms/{id}/#{action}"] = {
+          post: operation(tags: "Admin / Atoms", summary: "#{action.capitalize} an atom",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+        }
+      end
+
+      paths["/v1/admin/recordings"] = {
+        get: operation(tags: "Admin / Recordings", summary: "List recordings across all users",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:sort_by, type: :string),
+                         query_parameter(:sort_order, enum: SortConstants::Order::ALL),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:status, enum: RecordingConstants::Status::ALL),
+                         query_parameter(:user_id, type: :string),
+                         query_parameter(:atom_id, type: :string),
+                         query_parameter(:discarded, type: :boolean)
+                       ], errors: [ 401, 403 ])
+      }
+      paths["/v1/admin/recordings/{id}"] = {
+        get: operation(tags: "Admin / Recordings", summary: "Get admin recording detail with transcript chunks",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        put: operation(tags: "Admin / Recordings", summary: "Update an admin-managed recording",
+                       parameters: [ path_parameter(:id) ], body: ref(:recording_update_request),
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / Recordings", summary: "Permanently destroy a recording",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[discard undiscard].each do |action|
+        paths["/v1/admin/recordings/{id}/#{action}"] = {
+          post: operation(tags: "Admin / Recordings", summary: "#{action.capitalize} a recording",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+        }
+      end
+      paths["/v1/admin/recordings/{id}/reprocess"] = {
+        post: operation(tags: "Admin / Recordings", summary: "Re-run summary job for an admin recording",
+                        parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+      }
+
+      paths["/v1/admin/categories"] = {
+        get: operation(tags: "Admin / Categories", summary: "List categories (neurons) across all users",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:sort_by, type: :string),
+                         query_parameter(:sort_order, enum: SortConstants::Order::ALL),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:user_id, type: :string),
+                         query_parameter(:discarded, type: :boolean)
+                       ], errors: [ 401, 403 ]),
+        post: operation(tags: "Admin / Categories", summary: "Create an admin-managed category (neuron)", success: 201,
+                        body: ref(:category_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/admin/categories/{id}"] = {
+        get: operation(tags: "Admin / Categories", summary: "Get admin category (neuron) detail",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        put: operation(tags: "Admin / Categories", summary: "Update an admin-managed category (neuron)",
+                       parameters: [ path_parameter(:id) ], body: ref(:category_request),
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / Categories", summary: "Permanently destroy a category (neuron)",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[discard undiscard].each do |action|
+        paths["/v1/admin/categories/{id}/#{action}"] = {
+          post: operation(tags: "Admin / Categories", summary: "#{action.capitalize} a category (neuron)",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+        }
+      end
+
       paths["/v1/payment/products"] = {
         get: operation(
           tags: "Payments",
