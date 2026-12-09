@@ -234,13 +234,13 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def notify_completed(atom)
-    title = atom.title.presence || "Your atom"
+    title = atom.title.presence || "your note"
     NotificationService::Center.notify(
       user_id: atom.user_id,
-      title: "Atom ready",
-      message: "\"#{title}\" has finished processing.",
-      push_title: "Atom ready",
-      push_body: "\"#{title}\" has finished processing.",
+      title: "Notes ready",
+      message: "\"#{title}\" has been processed and summarized.",
+      push_title: "Notes ready",
+      push_body: "\"#{title}\" has been processed and summarized.",
       link: "/atoms/#{atom.id}",
       clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
       operation_id: "atom_asset:#{atom.id}",

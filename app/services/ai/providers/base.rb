@@ -119,7 +119,10 @@ module Ai
         return nil if body.blank?
 
         parsed = JSON.parse(body)
-        parsed.dig("error", "message") || parsed["message"]
+        entry = parsed.is_a?(Array) ? parsed.first : parsed
+        return nil unless entry.is_a?(Hash)
+
+        entry.dig("error", "message") || entry["message"]
       rescue JSON::ParserError
         nil
       end

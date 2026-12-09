@@ -60,5 +60,77 @@ RSpec.describe SpeechService::GeminiSession do
       expect(second_socket).to have_received(:send).with(include("setup")).once
       expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
     end
+
+    it "activates setup even if open callback fires before @socket assignment during rotation" do
+      allow(SpeechConstants::Live).to receive(:max_session_seconds).and_return(10)
+      first_socket = build_mock_socket
+      second_socket = build_mock_socket
+      sockets = [ first_socket, second_socket ]
+
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event })
+      allow(session).to receive(:open_socket) do
+        sock = sockets.shift || build_mock_socket
+        session.send(:handle_socket_open_for, sock) if sock == second_socket
+        sock
+      end
+
+      clock = 0.0
+      allow(session).to receive(:monotonic_now) { clock }
+
+      session.start
+      session.mark_open
+      session.write_audio("pcm-chunk-1")
+
+      clock = 11.0
+      session.write_audio("pcm-chunk-2")
+
+      expect(second_socket).to have_received(:send).with(include("setup")).once
+      expect(second_socket).to have_received(:send).with(include("mediaChunks")).once
+      expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
+    end
+
+    it "ignores stale socket errors and closes from previous rotated sockets" do
+      allow(SpeechConstants::Live).to receive(:max_session_seconds).and_return(10)
+      first_socket = build_mock_socket
+      second_socket = build_mock_socket
+      sockets = [ first_socket, second_socket ]
+
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event })
+      allow(session).to receive(:open_socket) { sockets.shift || build_mock_socket }
+
+      clock = 0.0
+      allow(session).to receive(:monotonic_now) { clock }
+
+      session.start
+      session.mark_open
+      clock = 11.0
+      session.write_audio("pcm-chunk-2")
+      session.mark_open
+
+      # Delayed error/close on first_socket must not stop or emit error.
+      session.send(:handle_socket_error_for, first_socket, "stale EOF")
+      session.send(:handle_socket_close_for, first_socket, double(code: 1000, reason: "old"))
+      expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
+    end
+
+    it "recovers transparently when write_audio encounters a broken socket" do
+      first_socket = build_mock_socket
+      second_socket = build_mock_socket
+      sockets = [ first_socket, second_socket ]
+
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event })
+      allow(session).to receive(:open_socket) { sockets.shift || build_mock_socket }
+
+      session.start
+      session.mark_open
+
+      allow(first_socket).to receive(:send).with(include("mediaChunks")).and_raise(IOError, "broken pipe")
+      session.write_audio("pcm-chunk-lost-pipe")
+      session.mark_open
+
+      expect(second_socket).to have_received(:send).with(include("setup")).once
+      expect(second_socket).to have_received(:send).with(include("mediaChunks")).once
+      expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
+    end
   end
 end

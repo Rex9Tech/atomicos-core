@@ -609,8 +609,8 @@ class V1::AtomsController < V1::ApplicationController
   def broadcast_atom_event(type, atom)
     SocketService::Client.broadcast(
       user_id: current_user.id,
-      message: atom_message(MessageService::Atom::ATOM_UPDATED),
-      data: { type: type, atom_id: atom.id }
+      message: "",
+      data: { type: type, atom_id: atom.id, silent: true }
     )
   end
 

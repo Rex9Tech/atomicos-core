@@ -27,6 +27,7 @@ module SpeechService
     FINAL_FLUSH_SECONDS = 6.0
     POLL_SECONDS = 0.2
     MAX_CONSECUTIVE_RECONNECTS = 5
+    MAX_PENDING_FRAMES = 120
 
     def initialize(language:, on_event:, socket: nil)
       @language = language
@@ -34,8 +35,11 @@ module SpeechService
       @socket = socket
       @mutex = Mutex.new
       @stopped = false
+      @starting = false
       @rotating = false
       @open = !socket.nil?
+      @setup_sent = false
+      @preopened_socket = nil
       @pending_frames = []
       @pending_final = nil
       @audio_sent = false
@@ -51,15 +55,32 @@ module SpeechService
         return self
       end
 
-      @socket ||= open_socket
-      # The setup frame is sent from mark_open once the socket is live.
+      if @socket.nil?
+        @mutex.synchronize { @starting = true }
+        new_socket = open_socket
+        @mutex.synchronize do
+          @starting = false
+          if @stopped
+            new_socket&.close
+          else
+            @socket = new_socket
+            if @preopened_socket == new_socket || socket_already_open?(new_socket)
+              @preopened_socket = nil
+              activate_current_socket!(force_open: true)
+            end
+          end
+        end
+      end
+      # The setup frame is sent once the socket is live.
       self
     rescue LoadError => e
+      @mutex.synchronize { @starting = false }
       Rails.logger.error("#{LOG_PREFIX} Start Error: #{e.message}")
       emit_error(MessageService::Speech.t(MessageService::Speech::LIVE_NOT_CONFIGURED))
       @stopped = true
       self
     rescue => e
+      @mutex.synchronize { @starting = false }
       Rails.logger.error("#{LOG_PREFIX} Start Error: #{e.message}")
       emit_error(provider_error_message)
       @stopped = true
@@ -75,17 +96,37 @@ module SpeechService
       @audio_sent = true
       frame = audio_message(bytes.to_s.b)
 
+      should_rotate = false
+      fatal_error = false
+
       @mutex.synchronize do
+        return if @stopped
+
         if @open && @socket
-          @socket.send(frame)
+          begin
+            @socket.send(frame)
+          rescue => e
+            Rails.logger.error("#{LOG_PREFIX} Write Error: #{e.message}")
+            if @reconnect_attempts < MAX_CONSECUTIVE_RECONNECTS
+              @reconnect_attempts += 1
+              @open = false
+              enqueue_pending_frame(frame)
+              should_rotate = true
+            else
+              fatal_error = true
+            end
+          end
         else
-          @pending_frames << frame
+          enqueue_pending_frame(frame)
         end
       end
-    rescue => e
-      Rails.logger.error("#{LOG_PREFIX} Write Error: #{e.message}")
-      emit_error(provider_error_message)
-      stop
+
+      if should_rotate
+        rotate_socket!(reason: "write_error")
+      elsif fatal_error
+        emit_error(provider_error_message)
+        stop
+      end
     end
 
     def idle?
@@ -108,14 +149,9 @@ module SpeechService
     # flushes anything queued meanwhile.
     def mark_open
       @mutex.synchronize do
-        @open = true
-        @session_started_at = monotonic_now
-        @reconnect_attempts = 0
         return if @stopped || @socket.nil?
 
-        @socket.send(setup_message)
-        @pending_frames.each { |frame| @socket.send(frame) }
-        @pending_frames.clear
+        activate_current_socket!(force_open: true)
       end
     end
 
@@ -123,9 +159,19 @@ module SpeechService
       data = JSON.parse(payload.to_s)
       return unless data.is_a?(Hash)
 
+      if data["goAway"].present?
+        Rails.logger.info("#{LOG_PREFIX} Received goAway; scheduling seamless socket rotation")
+        Thread.new { rotate_socket!(reason: "go_away") } unless @stopped || @rotating
+      end
+
       if data["error"].present?
         Rails.logger.error("#{LOG_PREFIX} Socket Error Payload: #{data['error'].to_json[0, 500]}")
-        emit_error(provider_error_message)
+        if !@stopped && !@rotating && @reconnect_attempts < MAX_CONSECUTIVE_RECONNECTS
+          @reconnect_attempts += 1
+          Thread.new { rotate_socket!(reason: "provider_error") }
+        else
+          emit_error(provider_error_message)
+        end
         return
       end
 
@@ -159,23 +205,89 @@ module SpeechService
     def open_socket
       require "websocket-client-simple"
 
-      on_open = method(:mark_open)
-      on_message = method(:handle_raw_message)
-      on_socket_error = lambda do |error|
-        Rails.logger.error("#{LOG_PREFIX} Socket Error: #{error}")
-        emit_error(provider_error_message) unless @stopped
-      end
-      on_socket_close = lambda do |event|
-        handle_socket_close(event)
-      end
+      on_open = method(:handle_socket_open_for)
+      on_message = method(:handle_socket_message_for)
+      on_socket_error = method(:handle_socket_error_for)
+      on_socket_close = method(:handle_socket_close_for)
 
       socket = WebSocket::Client::Simple.connect(websocket_uri.to_s)
-      # websocket-client-simple instance_execs these blocks on the client.
-      socket.on(:open) { on_open.call }
-      socket.on(:message) { |message| on_message.call(message.data.to_s) }
-      socket.on(:error) { |error| on_socket_error.call(error) }
-      socket.on(:close) { |event| on_socket_close.call(event) }
+      # websocket-client-simple instance_execs these blocks on the client;
+      # bind `socket` per connection so stale sockets never affect a rotated session.
+      socket.on(:open) { on_open.call(socket) }
+      socket.on(:message) { |message| on_message.call(socket, message.data.to_s) }
+      socket.on(:error) { |error| on_socket_error.call(socket, error) }
+      socket.on(:close) { |event| on_socket_close.call(socket, event) }
       socket
+    end
+
+    def handle_socket_open_for(socket)
+      @mutex.synchronize do
+        return if @stopped
+
+        if @socket.nil? && (@rotating || @starting)
+          @preopened_socket = socket
+          return
+        end
+        return unless socket == @socket
+
+        activate_current_socket!(force_open: true)
+      end
+    end
+
+    def handle_socket_message_for(socket, payload)
+      return unless active_socket?(socket)
+
+      handle_raw_message(payload)
+    end
+
+    def handle_socket_error_for(socket, error)
+      Rails.logger.error("#{LOG_PREFIX} Socket Error: #{error}")
+      return if @stopped || @rotating || !active_socket?(socket)
+
+      if @reconnect_attempts >= MAX_CONSECUTIVE_RECONNECTS
+        Rails.logger.error("#{LOG_PREFIX} Exceeded max reconnect attempts after error (#{MAX_CONSECUTIVE_RECONNECTS})")
+        emit_error(provider_error_message)
+        @stopped = true
+        return
+      end
+
+      @reconnect_attempts += 1
+      Thread.new { rotate_socket!(reason: "socket_error") }
+    end
+
+    def handle_socket_close_for(socket, event)
+      return unless active_socket?(socket)
+
+      handle_socket_close(event)
+    end
+
+    def active_socket?(socket)
+      @mutex.synchronize { !@stopped && socket == @socket }
+    end
+
+    def activate_current_socket!(force_open: false)
+      return if @stopped || @socket.nil? || @setup_sent
+
+      is_open = force_open || @open || socket_already_open?(@socket)
+      return unless is_open
+
+      @open = true
+      @setup_sent = true
+      @session_started_at = monotonic_now
+      @reconnect_attempts = 0
+
+      @socket.send(setup_message)
+      @pending_frames.each { |frame| @socket.send(frame) }
+      @pending_frames.clear
+    end
+
+    def socket_already_open?(socket)
+      socket.respond_to?(:open?) && socket.open?
+    end
+
+    def enqueue_pending_frame(frame)
+      @pending_frames.shift if @pending_frames.length >= MAX_PENDING_FRAMES
+      @pending_frames << frame
     end
 
     def session_expired?
@@ -213,6 +325,8 @@ module SpeechService
         old_socket = @socket
         should_send_end = @open && !old_socket.nil? && @audio_sent
         @open = false
+        @setup_sent = false
+        @preopened_socket = nil
         @socket = nil
         @session_started_at = monotonic_now
 
@@ -231,6 +345,10 @@ module SpeechService
           new_socket&.close
         else
           @socket = new_socket
+          if @preopened_socket == new_socket || socket_already_open?(new_socket)
+            @preopened_socket = nil
+            activate_current_socket!(force_open: true)
+          end
         end
         @rotating = false
       end

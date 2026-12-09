@@ -86,10 +86,11 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
   def broadcast(atom)
     SocketService::Client.broadcast(
       user_id: atom.user_id,
-      message: MessageService::Atom.t(MessageService::Atom::ATOM_UPDATED),
+      message: "",
       data: {
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
-        atom_id: atom.id
+        atom_id: atom.id,
+        silent: true
       }
     )
   end
