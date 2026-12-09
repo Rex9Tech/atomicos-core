@@ -39,6 +39,7 @@ module AppConfig
   RAILS_LOG_LEVEL             = env_or.call("RAILS_LOG_LEVEL", "info")
   PORT                        = env_or.call("PORT", "3000").to_i
   APP_SLUG                    = env_or.call("APP_SLUG", "atomicos").freeze
+  APP_NAME                    = env_or.call("APP_NAME", nil)
   APP_DEEP_LINK_SCHEME        = env_or.call("APP_DEEP_LINK_SCHEME", "atomicos").freeze
   CLIENT_URL_SCHEMES          = [ "http://", "https://", "mailto:", "tel:", "#{APP_DEEP_LINK_SCHEME}://" ].freeze
   SERVER_URL_SCHEMES          = [ "http://", "https://", "mailto:", "tel:" ].freeze

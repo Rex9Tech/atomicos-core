@@ -44,6 +44,7 @@ module IamConstants
 
     # Module-namespaced resources
     AI_PROFILES           = "ai_profiles".freeze
+    AI_PRICES             = "ai_prices".freeze
     AI_RUNS               = "ai_runs".freeze
     CHAT_ROOMS            = "chat_rooms".freeze
     CHAT_MESSAGES         = "chat_messages".freeze
@@ -68,7 +69,7 @@ module IamConstants
       RECORDINGS,
       ATOMS,
       CATEGORIES,
-      AI_PROFILES, AI_RUNS, CHAT_ROOMS, CHAT_MESSAGES,
+      AI_PROFILES, AI_PRICES, AI_RUNS, CHAT_ROOMS, CHAT_MESSAGES,
       CLIENT_LOGS, CLIENT_VERSIONS, CLIENT_USER_VERSIONS,
       IAM_ROLES, IAM_PERMISSIONS, IAM_USER_ROLES,
       PAYMENT_PRODUCTS, PAYMENT_PAYMENTS, PAYMENT_SUBSCRIPTIONS, PAYMENT_PURCHASES,

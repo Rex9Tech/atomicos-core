@@ -476,7 +476,7 @@ The API, worker (`waka`), and media processor run as separate services in Docker
 
 - **Core Domain Models (`app/models/`)**: `Atom` (`atoms` with `Atom::Metadata`), `Category` (`categories` / Neurons), `Recording` (`recordings`), `Recording::Transcript` (`recording_transcripts`), `CreditTransaction` (`credit_transactions` with `CreditTransaction::Metadata`), and per-user preferences on `User` (`User::Preferences`: `alerts_enabled`, `alert_lead_minutes`).
 - **Primary API Routes (`config/routes.rb`)**:
-  - **Atoms (`/v1/atoms`)**: Standard CRUD (`index`, `show`, `create`, `update`, `destroy`), captures (`POST /v1/atoms/from-note`, `/from-url`, `/from-asset`, `/from-share`), attachments (`GET/POST /v1/atoms/:id/assets`, `DELETE /v1/atoms/:id/assets/:asset_id`), speaker suggestions (`GET /v1/atoms/:id/speaker-suggestions`), Granola-inspired workflows (`GET /v1/atoms/recap`, `POST /v1/atoms/prep-brief`, `PUT /v1/atoms/:id/reminders/confirm`, `PUT /v1/atoms/:id/reminders/:reminder_id`, `POST /v1/atoms/:id/follow-up-draft`, `POST/DELETE /v1/atoms/:id/share`), and public shared viewer (`GET /v1/shared-atoms/:token`).
+  - **Atoms (`/v1/atoms`)**: Standard CRUD (`index`, `show`, `create`, `update`, `destroy`), captures (`POST /v1/atoms/from-note`, `/from-url`, `/from-asset`, `/from-share`), attachments (`GET/POST /v1/atoms/:id/assets`, `DELETE /v1/atoms/:id/assets/:asset_id`), speaker suggestions (`GET /v1/atoms/:id/speaker-suggestions`), Granola-inspired workflows (`GET /v1/atoms/recap`, `POST /v1/atoms/prep-brief`, `PUT /v1/atoms/:id/reminders/confirm`, `PUT /v1/atoms/:id/reminders/:reminder_id`, `POST /v1/atoms/:id/follow-up-draft`, `POST/DELETE /v1/atoms/:id/share`), and public shared viewer + dynamic crawler Open Graph preview (`GET /v1/shared-atoms/:token`, `GET /v1/shared-atoms/:token/preview`, `GET /v1/shared-atoms/:token/og-image.png`).
   - **Neurons (`/v1/categories`)**: Personal category taxonomy (`index`, `create`, `update`, `destroy`).
   - **Recordings (`/v1/recordings`)**: Session lifecycle (`POST /v1/recordings`, `GET /v1/recordings/:id`, `PUT /v1/recordings/:id`), transcript streaming (`POST /v1/recordings/:id/transcripts`), finalize (`POST /v1/recordings/:id/finish`), and summary retry (`POST /v1/recordings/:id/reprocess`).
   - **Preferences & Credits**: `GET/PUT /v1/settings/preferences` and admin credit summary `GET /v1/admin/payment/credits/summary`.
@@ -485,6 +485,7 @@ The API, worker (`waka`), and media processor run as separate services in Docker
     - `GET/POST/PUT/DELETE /v1/admin/atoms`, `POST /v1/admin/atoms/:id/discard`, `POST /v1/admin/atoms/:id/undiscard`: Cross-tenant Atom CRUD, filtering (`source`, `status`, `user_id`, `category_id`, `discarded`, `search`), share-link revocation (`revoke_share`), and lifecycle management (`AtomAdminSerializer`).
     - `GET/PUT/DELETE /v1/admin/recordings`, `POST /v1/admin/recordings/:id/reprocess`, `POST /v1/admin/recordings/:id/discard`, `POST /v1/admin/recordings/:id/undiscard`: Live recording supervision, title/status updates, AI summary reprocess triggers, transcript chunk/character inspection, and lifecycle management (`RecordingAdminSerializer`).
     - `GET/POST/PUT/DELETE /v1/admin/categories`, `POST /v1/admin/categories/:id/discard`, `POST /v1/admin/categories/:id/undiscard`: Neurons management and Atom counts (`CategoryAdminSerializer`).
+    - `GET/POST/PUT/DELETE /v1/admin/ai/prices`, `POST /v1/admin/ai/prices/:id/discard`, `POST /v1/admin/ai/prices/:id/undiscard`, `POST /v1/admin/ai/prices/sync`: Model token rate-card management and upstream LiteLLM pricing sync (`Ai::PriceSerializer`).
 - **Real-Time WebSocket Events (`NotificationChannel`)**: Emits `recording_processing`, `recording_completed`, `atom_updated`, `asset_processed`, and `meeting_reminder` in addition to core session, AI chat, TTS, asset, and payment events.
 
 #### Long-Meeting Transcript Streaming, Waka AI Processing & Map-Reduce Summarization
@@ -569,7 +570,7 @@ To maintain high architectural discipline without cluttering the primary showcas
 The production image is multi-stage, runs as an unprivileged non-root user, precompiles Bootsnap, and includes health-check probes.
 
 - **Zero-Trust Boot Guard**: Refuses to boot if production keys (`RAILS_SECRET_KEY_BASE`, `PG_PASSWORD`, `S3_ADMIN_TOKEN`) match placeholders.
-- **Automated VPS Maintenance**: Includes [`./scripts/vps_cleanup.sh`](scripts/vps_cleanup.sh) for recurring Coolify image pruning and builder cache recycling.
+- **Automated VPS & AI Pricing Maintenance**: Includes [`./scripts/vps_cleanup.sh`](scripts/vps_cleanup.sh) for recurring Coolify image pruning and builder cache recycling, and [`./scripts/sync_ai_prices.sh`](scripts/sync_ai_prices.sh) for transparent upstream AI pricing syncs with per-provider breakdown and active-profile rate auditing.
 
 For the complete production deployment playbook, see **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
 
@@ -586,6 +587,7 @@ All logs and database monitoring tables are governed by automated retention poli
 | **Solid Queue (Finished Jobs)**      | Continuous batch clean                         | Hourly at minute :12 | `clear_solid_queue_finished_jobs`                    |
 | **Solid Cache (Expired Entries)**    | **24 hours** (`1.day.ago`)                     | Daily at 02:00 AM    | `clear_solid_cache_expired_entries`                  |
 | **AI Telemetry (`Ai::Run`)**         | **90 days** (`90.days.ago`)                    | Sundays at 04:00 AM  | `clear_old_ai_runs`                                  |
+| **AI Pricing (`Ai::Price`)**         | Daily upstream sync                            | Daily at 04:30 AM    | `sync_ai_model_prices` (`Ai::SyncModelPricesJob`)    |
 | **Payment Webhook Records**          | **30 days**                                    | Daily at 03:30 AM    | `clear_old_payment_webhook_events`                   |
 | **User Notifications**               | **30 days** (read / discarded)                 | Daily at 02:30 AM    | `notification_cleanup`                               |
 | **Docker Images & Build Cache**      | **7 days** (168 hours)                         | Weekly host cron     | [`./scripts/vps_cleanup.sh`](scripts/vps_cleanup.sh) |
