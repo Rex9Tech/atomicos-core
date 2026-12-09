@@ -88,6 +88,8 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
     atom.metadata.failure_reason = nil
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+    should_diarize = atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized
+    atom.metadata.diarization_queued = true if should_diarize
 
     completion = {
       status: AtomConstants::Status::COMPLETED,
@@ -110,7 +112,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
     # The transcript above is unlabelled; upgrade it with speaker turns from
     # the same audio now that it is stored server-side.
-    Atoms::DiarizeTranscriptJob.perform_later(atom.id)
+    Atoms::DiarizeTranscriptJob.perform_later(atom.id) if should_diarize
   end
 
   def process_document(atom, asset, locale: nil)

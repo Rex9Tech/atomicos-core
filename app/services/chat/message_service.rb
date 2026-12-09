@@ -144,21 +144,21 @@ module Chat
           job = Chat::ProcessMessageJob.perform_later(message.id)
           operation_id = operation_id_for(message)
           link = link_for(room)
-
-          ::NotificationService::Center.operation(
-            user_id: user.id,
-            operation_id: operation_id,
-            operation_type: NotificationConstants::OperationType::AI_RESPONSE,
-            operation_status: NotificationConstants::OperationStatus::QUEUED,
-            message: ::MessageService::Ai.t(::MessageService::Ai::RESPONSE_QUEUED),
-            link: link,
-            data: {
-              type: NotificationConstants::NotificationType::AI_RESPONSE_READY,
-              room_id: room.id,
-              message_id: message.id
-            }
-          )
         end
+
+        ::NotificationService::Center.operation(
+          user_id: user.id,
+          operation_id: operation_id,
+          operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+          operation_status: NotificationConstants::OperationStatus::QUEUED,
+          message: ::MessageService::Ai.t(::MessageService::Ai::RESPONSE_QUEUED),
+          link: link,
+          data: {
+            type: NotificationConstants::NotificationType::AI_RESPONSE_READY,
+            room_id: room.id,
+            message_id: message.id
+          }
+        )
 
         Result.new(message: message, job: job, operation_id: operation_id, link: link, messages: messages)
       end

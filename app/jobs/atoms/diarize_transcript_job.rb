@@ -13,7 +13,17 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
   queue_as :ai
 
-  retry_on StandardError, wait: 30.seconds, attempts: 4
+  retry_on StandardError, wait: 30.seconds, attempts: 4 do |job, error|
+    atom = Atom.find_by(id: job.arguments.first)
+    if atom
+      atom.metadata.diarization_queued = false
+      atom.update(metadata: atom.metadata)
+      job.send(:broadcast, atom)
+    end
+    Rails.logger.error(
+      "#{LOG_PREFIX} gave up on atom #{job.arguments.first}: #{error.message}"
+    )
+  end
 
   def perform(atom_id)
     atom = Atom.find(atom_id)
@@ -25,7 +35,10 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
                 .where.not(type: AssetConstants::AssetType::ATTACHMENT)
                 .order(created_at: :desc)
                 .first
-    return if asset.blank?
+    if asset.blank?
+      clear_diarization_queue(atom)
+      return
+    end
 
     bytes = download(asset.url)
     raise "download failed for #{asset.url}" if bytes.blank?
@@ -51,6 +64,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       return if atom.metadata.diarized
 
       atom.metadata.diarized = true
+      atom.metadata.diarization_queued = false
       updates = {
         transcript_segments: formatted_segments,
         metadata: atom.metadata
@@ -68,6 +82,14 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
   end
 
   private
+
+  def clear_diarization_queue(atom)
+    return unless atom.metadata.diarization_queued
+
+    atom.metadata.diarization_queued = false
+    atom.update!(metadata: atom.metadata)
+    broadcast(atom)
+  end
 
   def download(url)
     uri = URI.parse(url.to_s)
