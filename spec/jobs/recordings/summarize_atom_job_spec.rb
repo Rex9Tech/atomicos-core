@@ -80,7 +80,7 @@ RSpec.describe Recordings::SummarizeAtomJob do
 
   it "marks atom failed with insufficient_credits when credits are exhausted" do
     allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
-    allow(SocketService::Client).to receive(:broadcast)
+    allow(NotificationService::Center).to receive(:notify)
 
     atom = user.atoms.create!(
       title: "No Credits Call",
@@ -94,6 +94,14 @@ RSpec.describe Recordings::SummarizeAtomJob do
     atom.reload
     expect(atom.status).to eq(AtomConstants::Status::FAILED)
     expect(atom.metadata.failure_reason).to eq("insufficient_credits")
-    expect(SocketService::Client).to have_received(:broadcast)
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        title: "Not enough credits",
+        operation_status: NotificationConstants::OperationStatus::FAILED,
+        send_socket: true,
+        send_push: true
+      )
+    )
   end
 end

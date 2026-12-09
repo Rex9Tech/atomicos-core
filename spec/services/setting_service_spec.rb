@@ -99,7 +99,7 @@ RSpec.describe SettingService do
       described_class.update!(setting, value: "gemini")
 
       expect(profile.reload.provider).to eq("gemini")
-      expect(profile.model).to eq("gemini-2.5-flash")
+      expect(profile.model).to eq("gemini-3.5-flash")
     end
   end
 

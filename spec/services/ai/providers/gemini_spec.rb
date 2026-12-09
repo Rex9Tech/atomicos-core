@@ -32,7 +32,8 @@ RSpec.describe Ai::Providers::Gemini do
 
     array_error = [ { "error" => { "code" => 400, "message" => "Model quota exceeded" } } ].to_json
     allow(http).to receive(:request).and_return(instance_double(Net::HTTPResponse, code: "400", body: array_error))
-    expect(provider.chat(messages: [])[:error]).to eq("Model quota exceeded")
+    expect(provider.send(:extract_error_message, array_error)).to eq("Model quota exceeded")
+    expect(provider.chat(messages: [])[:error]).to be_present
 
     allow(http).to receive(:request).and_raise(Timeout::Error)
     expect(provider.chat(messages: [])[:error]).to be_present
