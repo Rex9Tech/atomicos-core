@@ -56,6 +56,32 @@ RSpec.describe Recordings::SummarizeAtomJob do
     )
   end
 
+  it "feeds speaker-labeled transcript segments to Ai::RunService when atom is already diarized" do
+    atom = user.atoms.create!(
+      title: "Design Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED,
+      metadata: { "diarized" => true },
+      transcript_segments: [
+        { "speaker" => "Rex", "text" => "We launch Friday." },
+        { "speaker" => "Mina", "text" => "I will verify iOS build." }
+      ]
+    )
+
+    allow(CreditsService).to receive(:sufficient_credits?).and_return(true)
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Design Sync**\n- Launch Friday." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Design Sync**\n- Launch Friday.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, nil, "en")
+
+    expect(Ai::RunService).to have_received(:execute_summarize).with(
+      hash_including(text: "Rex: We launch Friday.\nMina: I will verify iOS build.")
+    )
+    expect(atom.reload.status).to eq(AtomConstants::Status::COMPLETED)
+  end
+
   it "is a no-op when atom is missing, and marks completed idempotently when summary_blocks or blank transcript exist" do
     allow(SocketService::Client).to receive(:broadcast)
     expect { described_class.perform_now(SecureRandom.uuid) }.not_to raise_error

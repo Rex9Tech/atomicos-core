@@ -34,7 +34,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       return
     end
 
-    full_transcript = Recording::TranscriptService.full_text_for(atom).presence || transcript.to_s
+    full_transcript = transcript_input_for(atom, transcript)
     if full_transcript.blank?
       atom.update!(status: AtomConstants::Status::COMPLETED)
       broadcast_atom_updated(atom)
@@ -83,6 +83,23 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   end
 
   private
+
+  def transcript_input_for(atom, fallback_transcript)
+    if atom.metadata.diarized && atom.transcript_segments.present?
+      labelled = atom.transcript_segments.filter_map do |segment|
+        next unless segment.is_a?(Hash)
+
+        text = segment["text"].to_s.strip
+        next if text.blank?
+
+        speaker = segment["speaker"].to_s.strip
+        speaker.present? ? "#{speaker}: #{text}" : text
+      end.join("\n")
+      return labelled if labelled.present?
+    end
+
+    Recording::TranscriptService.full_text_for(atom).presence || fallback_transcript.to_s
+  end
 
   def broadcast_atom_updated(atom)
     SocketService::Client.broadcast(

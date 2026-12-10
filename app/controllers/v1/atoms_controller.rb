@@ -593,11 +593,11 @@ class V1::AtomsController < V1::ApplicationController
     # slightly behind the audio (its tail can be missing) and short
     # recordings fall back to unlabelled text, so the atom is re-diarized
     # from the complete recording.
-    return if @atom.metadata.diarized || @atom.metadata.diarization_queued
+    return if @atom.metadata.diarized
 
     @atom.metadata.diarization_queued = true
     @atom.update!(metadata: @atom.metadata)
-    Atoms::DiarizeTranscriptJob.perform_later(@atom.id)
+    Atoms::DiarizeTranscriptJob.perform_later(@atom.id, request_summary_locale)
   end
 
   def atom_payload(atom)

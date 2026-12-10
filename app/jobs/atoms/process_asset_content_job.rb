@@ -79,26 +79,48 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   private
 
   def process_audio(atom, asset, locale: nil)
-    transcript = transcribe(asset, atom)
-    raise "empty transcript" if transcript.blank?
+    diarized_segments = if atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized
+      diarize_audio(asset, atom)
+    end
 
-    summary = summarize(atom, transcript, locale: locale)
+    if diarized_segments.present?
+      formatted_segments = diarized_segments.map do |segment|
+        {
+          "speaker" => segment[:speaker],
+          "text" => segment[:text],
+          "start" => segment[:start_s],
+          "end" => segment[:end_s]
+        }
+      end
+      speaker_count = formatted_segments.map { |seg| seg["speaker"] }.uniq.length
+      summary_input = formatted_segments.map { |seg| "#{seg['speaker']}: #{seg['text']}" }.join("\n")
+      atom.metadata.diarized = true
+    else
+      transcript = transcribe(asset, atom)
+      raise "empty transcript" if transcript.blank?
+
+      formatted_segments = [ { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => transcript } ]
+      speaker_count = 1
+      summary_input = transcript
+    end
+
+    summary = summarize(atom, summary_input, locale: locale)
     raise "empty summary" if summary.blank?
 
     parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
     atom.metadata.failure_reason = nil
+    atom.metadata.diarization_queued = false
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
-    should_diarize = atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized
-    atom.metadata.diarization_queued = true if should_diarize
 
     completion = {
       status: AtomConstants::Status::COMPLETED,
-      transcript_segments: [ { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => transcript } ],
+      transcript_segments: formatted_segments,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       metadata: atom.metadata,
       keywords: parsed.keywords,
       entities: parsed.entities
     }
+    completion[:participants_count] = speaker_count if speaker_count > 1
     completion[:title] = parsed.title if parsed.title.present?
     # Meeting atoms carry a recording lifecycle too - complete it so the
     # recording never reads as "processing" after the server transcription.
@@ -109,10 +131,25 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     update_asset_title_if_present(asset, parsed.title)
 
     notify_completed(atom)
+  end
 
-    # The transcript above is unlabelled; upgrade it with speaker turns from
-    # the same audio now that it is stored server-side.
-    Atoms::DiarizeTranscriptJob.perform_later(atom.id) if should_diarize
+  def diarize_audio(asset, atom)
+    bytes = if asset.storage_key.present?
+      Dir.mktmpdir("atom-diarize-") do |dir|
+        local_path = File.join(dir, "source.bin")
+        StorageService::Client.download(asset.storage_key, local_path)
+        File.binread(local_path)
+      end
+    end
+    return nil if bytes.blank?
+
+    SpeechService::Diarizer.diarize_full_audio(
+      bytes: bytes,
+      language: atom.metadata.stt_language.presence
+    )
+  rescue StandardError => e
+    Rails.logger.warn("#{LOG_PREFIX} Inline audio diarization fell back to STT for atom #{atom.id}: #{e.message}")
+    nil
   end
 
   def process_document(atom, asset, locale: nil)

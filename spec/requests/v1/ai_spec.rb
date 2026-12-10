@@ -262,6 +262,25 @@ RSpec.describe "V1::AiController", type: :request do
         "key_emotions" => %w[optimistic focused]
       )
     end
+
+    it "uses the analyze Ai::Profile model even when ai.gemini_model setting differs" do
+      Ai::Profile.find_by!(key: AiConstants::ProfileKey::ANALYZE).update!(
+        provider: AiConstants::Provider::GEMINI,
+        model: "gemini-3.5-flash-lite"
+      )
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_GEMINI_MODEL).and_return("gemini-3.5-flash")
+
+      allow(Ai::Providers::Client).to receive(:chat).and_return(provider_response("Insight"))
+
+      post "/v1/ai/analyze", params: { text: "Quarterly metrics review" }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(Ai::Providers::Client).to have_received(:chat).with(
+        hash_including(provider: AiConstants::Provider::GEMINI, model: "gemini-3.5-flash-lite")
+      )
+      expect(Ai::Run.order(:created_at).last.model).to eq("gemini-3.5-flash-lite")
+    end
   end
 
   describe "POST /v1/ai/decisions, /v1/ai/tasks, and /v1/ai/report" do

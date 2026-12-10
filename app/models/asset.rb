@@ -84,6 +84,8 @@ class Asset < ApplicationRecord
 
   def self.clean_title(raw, type: nil, format: nil, storage_key: nil)
     raw_str = raw.to_s.strip
+    return fallback_title(format: format, type: type) if File.basename(raw_str).match?(/\Aimage_picker_/i)
+
     uuid_pattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
     looks_like_storage_key = raw_str.include?("/") ||
       (storage_key.present? && raw_str == storage_key.to_s) ||
@@ -346,7 +348,12 @@ class Asset < ApplicationRecord
   def set_default_title
     return unless title.blank? && name.present?
 
-    self.title = if name.include?("/") || name == storage_key
+    looks_raw = name.include?("/") ||
+      name == storage_key ||
+      File.basename(name).match?(/\Aimage_picker_/i) ||
+      name.match?(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)
+
+    self.title = if looks_raw
       Asset.clean_title(name, type: type, format: format, storage_key: storage_key)
     else
       name

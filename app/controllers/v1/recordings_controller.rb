@@ -145,7 +145,13 @@ class V1::RecordingsController < V1::ApplicationController
       return
     end
 
-    apply_recording_content(atom, transcript: transcript, note: note, segments: permitted[:segments])
+    apply_recording_content(
+      atom,
+      transcript: transcript,
+      note: note,
+      segments: permitted[:segments],
+      has_audio: permitted[:has_audio]
+    )
 
     broadcast_recording_event(
       NotificationConstants::NotificationType::RECORDING_COMPLETED,
@@ -191,6 +197,7 @@ class V1::RecordingsController < V1::ApplicationController
     end
 
     atom.metadata.failure_reason = nil
+    atom.metadata.diarization_queued = false
     atom.update!(status: AtomConstants::Status::PROCESSING, metadata: atom.metadata)
     Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
 
@@ -214,7 +221,7 @@ class V1::RecordingsController < V1::ApplicationController
   # When the app sends the speaker-labeled segments collected during the live
   # session they are stored as-is, so the atom transcript keeps its speakers
   # even before any server-side diarization pass runs.
-  def apply_recording_content(atom, transcript:, note:, segments: [])
+  def apply_recording_content(atom, transcript:, note:, segments: [], has_audio: false)
     return if atom.nil?
 
     updates = {}
@@ -257,9 +264,17 @@ class V1::RecordingsController < V1::ApplicationController
       updates[:participants_count] = speakers.length if speakers.length > 1
     end
 
+    defer_summary_for_audio = full_transcript.present? &&
+      ActiveModel::Type::Boolean.new.cast(has_audio) &&
+      !atom.metadata.diarized
+    if defer_summary_for_audio
+      atom.metadata.diarization_queued = true
+      updates[:metadata] = atom.metadata
+    end
+
     atom.update!(updates) if updates.present?
 
-    if full_transcript.present?
+    if full_transcript.present? && !defer_summary_for_audio
       job_transcript = atom.transcripts.exists? ? nil : full_transcript
       Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)
     end
@@ -340,7 +355,7 @@ class V1::RecordingsController < V1::ApplicationController
   end
 
   def finish_params
-    params.permit(:transcript, :note, :duration_secs, segments: [ :speaker, :text, :start, :end ])
+    params.permit(:transcript, :note, :duration_secs, :has_audio, segments: [ :speaker, :text, :start, :end ])
   end
 
   def recording_params

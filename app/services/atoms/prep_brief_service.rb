@@ -152,9 +152,9 @@ module Atoms
         parsed = decode_toon_response(raw_text)
         return fallback unless parsed.is_a?(Hash)
 
-        summary = parsed["summary"].to_s.strip.presence || fallback[:summary]
+        summary = strip_markdown(parsed["summary"].to_s).presence || fallback[:summary]
         bullets = Array(parsed["bullets"]).map do |item|
-          item.is_a?(Hash) ? item.values.first.to_s.strip : item.to_s.strip
+          strip_markdown(item.is_a?(Hash) ? item.values.first.to_s : item.to_s)
         end.reject(&:blank?).first(3)
         bullets = fallback[:bullets] if bullets.empty?
 
@@ -172,7 +172,8 @@ module Atoms
         lines << "Related past atoms:"
 
         matches.each do |atom|
-          summary_text = Array(atom.summary_blocks).map { |b| b.is_a?(Hash) ? b["text"] : b.to_s }.join(" ").truncate(600)
+          raw_summary = Array(atom.summary_blocks).map { |b| b.is_a?(Hash) ? b["text"] : b.to_s }.join(" ")
+          summary_text = strip_markdown(raw_summary).truncate(600)
           lines << "- #{atom.title} (#{atom.created_at.strftime('%Y-%m-%d')}): #{summary_text}"
         end
 
@@ -188,12 +189,15 @@ module Atoms
       def deterministic_fallback(matches:, open_actions:)
         latest = matches.first
         bullets = matches.first(3).map do |atom|
-          summary_line = Array(atom.summary_blocks)
-                         .map { |block| block.is_a?(Hash) ? block["text"] : block.to_s }
-                         .join(" ")
-                         .squish
+          raw_summary = Array(atom.summary_blocks)
+                        .map { |block| block.is_a?(Hash) ? block["text"] : block.to_s }
+                        .join(" ")
+          clean_title = atom.title.to_s.strip
+          summary_line = strip_markdown(raw_summary)
+                         .sub(/\A#{Regexp.escape(clean_title)}\s*[:\-]?\s*/i, "")
+                         .strip
                          .truncate(140)
-          summary_line.present? ? "#{atom.title}: #{summary_line}" : atom.title
+          summary_line.present? ? "#{clean_title}: #{summary_line}" : clean_title
         end
 
         summary = if open_actions.any?
@@ -203,6 +207,14 @@ module Atoms
         end
 
         { summary: summary, bullets: bullets }
+      end
+
+      def strip_markdown(text)
+        clean = text.to_s.dup
+        clean.gsub!(/\[([^\]]+)\]\([^)]+\)/, '\1')
+        clean.gsub!(/(?:\*\*|__|\*|`|#+\s*)/, "")
+        clean.gsub!(/(?:^|\s)[•]\s+/, " ")
+        clean.squish
       end
 
       def serialize_related_atom(atom)

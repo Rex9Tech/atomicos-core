@@ -184,8 +184,6 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::SUMMARIZE,
       messages: messages,
-      temperature: 0.5,
-      max_tokens: 3_000,
       flow: "ai_summarize"
     )
 
@@ -239,8 +237,6 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::TRANSLATE,
       messages: messages,
-      temperature: 0.3,
-      max_tokens: 3_000,
       flow: "ai_translate"
     )
 
@@ -298,8 +294,6 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
-      temperature: 0.3,
-      max_tokens: 3_000,
       flow: "ai_analyze"
     )
 
@@ -525,87 +519,17 @@ class V1::AiController < V1::ApplicationController
     false
   end
 
-  def run_metered_ai_chat(feature:, messages:, temperature:, max_tokens:, flow:)
-    provider = AiConstants::Provider.default_provider
-    model = AiConstants::Provider.config_for(provider)&.dig(:model).to_s
-    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    result = Ai::Providers::Client.chat(
-      provider: provider,
-      messages: messages,
-      temperature: temperature,
-      max_tokens: max_tokens
-    )
-    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
-    record_utility_run_and_charge(
-      feature: feature,
-      provider: provider,
-      model: model,
-      messages: messages,
-      result: result,
-      latency_ms: latency_ms,
-      flow: flow
-    )
-    result
-  end
-
-  def record_utility_run_and_charge(feature:, provider:, model:, messages:, result:, latency_ms:, flow:)
-    usage = result[AiConstants::UsageKeys::USAGE] || {}
-    prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
-    completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
-    output = result[:error].present? ? "" : Ai::Providers::Client.text_from(result).to_s
-    cost = if prompt_tokens.positive? || completion_tokens.positive?
-      Ai::CostCalculator.calculate(
-        provider: provider,
-        model: model,
-        prompt_tokens: prompt_tokens,
-        completion_tokens: completion_tokens
-      )
-    else
-      0.0
-    end
-
-    profile = Ai::ProfileService.resolve!(feature)
-    run = Ai::Run.create!(
+  def run_metered_ai_chat(feature:, messages:, flow:)
+    system_message = messages.find { |msg| msg[:role] == AiConstants::ChatRole::SYSTEM }
+    user_message = messages.find { |msg| msg[:role] == AiConstants::ChatRole::USER }
+    Ai::RunService.execute_prompt(
       user: current_user,
-      profile: profile,
       feature: feature,
-      provider: provider,
-      model: model,
-      status: result[:error].present? ? AiConstants::RunStatus::FAILED : AiConstants::RunStatus::COMPLETED,
-      input_messages_count: messages.size,
-      input_chars: messages.sum { |msg| msg[:content].to_s.length },
-      output_chars: output.length,
-      prompt_tokens: prompt_tokens,
-      completion_tokens: completion_tokens,
-      total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
-      cost: cost,
-      latency_ms: latency_ms,
-      error: result[:error],
+      profile_key: feature,
+      system_prompt: system_message&.dig(:content).to_s,
+      user_content: user_message&.dig(:content).to_s,
       metadata: { flow: flow }
     )
-
-    return if result[:error].present?
-
-    meta = { "ai_run_id" => run.id, "flow" => flow }
-    if feature.to_s == AiConstants::RunFeature::SUMMARIZE.to_s
-      CreditsService.charge_summary(
-        user: current_user,
-        prompt_tokens: prompt_tokens,
-        completion_tokens: completion_tokens,
-        cost_usd: cost,
-        metadata: meta
-      )
-    else
-      CreditsService.charge_chat(
-        user: current_user,
-        prompt_tokens: prompt_tokens,
-        completion_tokens: completion_tokens,
-        cost_usd: cost,
-        metadata: meta
-      )
-    end
-  rescue StandardError => e
-    Rails.logger.warn("[AI-UTILITY] metering skipped (#{flow}): #{e.message}")
   end
 
   def run_structured_prompt(prompt, text, flow: "ai_structured")
@@ -616,8 +540,6 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
-      temperature: 0.3,
-      max_tokens: 3_000,
       flow: flow
     )
     return { error: result[:error] } if result[:error]

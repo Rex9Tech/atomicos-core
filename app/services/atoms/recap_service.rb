@@ -7,6 +7,14 @@ module Atoms
   class RecapService
     VALID_PERIODS = %w[week month year].freeze
     STOP_TOPICS = %w[meeting notes summary general].freeze
+    STOP_PEOPLE = %w[
+      bro sis dude mate guys team everyone someone nobody user admin speaker
+      host guest teacher student doctor client customer friend mom dad sir
+      madam unknown me you we they person participant interviewer interviewee
+      narrator assistant ai
+    ].freeze
+    NUMBERED_ROLE_PATTERN = /\A(?:bro|sis|guest|host|user|member|client|student|teacher|speaker|person|participant|unknown|voice)\s*#?\d+\z/i
+    GENERATED_SPEAKER_PATTERN = /\A(?:#{SpeechConstants::Speaker::ADJECTIVES.join('|')})\s+(?:#{SpeechConstants::Speaker::ANIMALS.join('|')})(?:\s+\d+)?\z/i
 
     class << self
       def build(user:, period: "week", start_date: nil, end_date: nil)
@@ -19,7 +27,7 @@ module Atoms
         atoms = user.atoms
                     .kept
                     .where("COALESCE(meeting_started_at, created_at) BETWEEN ? AND ?", range_start, range_end)
-                    .select(:id, :source, :duration_secs, :meeting_started_at, :created_at, :keywords, :entities, :category_id)
+                    .select(:id, :source, :duration_secs, :meeting_started_at, :created_at, :keywords, :entities, :category_id, :transcript_segments)
                     .includes(:category)
                     .to_a
 
@@ -63,7 +71,7 @@ module Atoms
         total_seconds = atoms.sum { |atom| atom.duration_secs.to_i }
         total_minutes = (total_seconds / 60.0).round
 
-        people_counts = count_terms(atoms.flat_map { |atom| Array(atom.entities["people"]) })
+        people_counts = count_terms(extract_meeting_people(meetings))
         org_counts = count_terms(atoms.flat_map { |atom| Array(atom.entities["organizations"]) })
         keyword_counts = count_terms(atoms.flat_map { |atom| Array(atom.keywords) }, ignore: STOP_TOPICS)
 
@@ -101,6 +109,33 @@ module Atoms
         else
           "#{range_start.strftime('%b %-d')} - #{range_end.strftime('%b %-d')}"
         end
+      end
+
+      def extract_meeting_people(meetings)
+        meetings.flat_map do |atom|
+          speaker_names = Array(atom.transcript_segments).filter_map do |segment|
+            segment["speaker"] if segment.is_a?(Hash)
+          end
+          entity_names = Array(atom.entities["people"])
+
+          (speaker_names + entity_names)
+            .filter_map { |raw| normalize_person_name(raw) }
+            .uniq(&:downcase)
+        end
+      end
+
+      def normalize_person_name(raw)
+        clean = raw.to_s.strip.gsub(/\s+/, " ")
+        return nil if clean.length < 2
+        return nil unless clean.match?(/\p{L}/)
+
+        down = clean.downcase
+        return nil if STOP_PEOPLE.include?(down)
+        return nil if clean.match?(SpeechConstants::Speaker::GENERIC_PATTERN)
+        return nil if clean.match?(NUMBERED_ROLE_PATTERN)
+        return nil if clean.match?(GENERATED_SPEAKER_PATTERN)
+
+        clean
       end
 
       def busiest_weekday_for(atoms)

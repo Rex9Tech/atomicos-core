@@ -15,20 +15,31 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
   retry_on StandardError, wait: 30.seconds, attempts: 4 do |job, error|
     atom = Atom.find_by(id: job.arguments.first)
+    locale = job.arguments[1]
     if atom
       atom.metadata.diarization_queued = false
       atom.update(metadata: atom.metadata)
-      job.send(:broadcast, atom)
+      if atom.summary_blocks.blank?
+        Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+      else
+        job.send(:broadcast, atom)
+      end
     end
     Rails.logger.error(
       "#{LOG_PREFIX} gave up on atom #{job.arguments.first}: #{error.message}"
     )
   end
 
-  def perform(atom_id)
+  def perform(atom_id, locale = nil)
     atom = Atom.find(atom_id)
-    return unless atom.source == AtomConstants::Source::MEETING
-    return if atom.metadata.diarized
+    unless atom.source == AtomConstants::Source::MEETING
+      clear_diarization_queue(atom, locale)
+      return
+    end
+    if atom.metadata.diarized
+      clear_diarization_queue(atom, locale)
+      return
+    end
 
     asset = atom.assets
                 .where(format: AssetConstants::AssetFormat::AUDIO)
@@ -36,7 +47,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
                 .order(created_at: :desc)
                 .first
     if asset.blank?
-      clear_diarization_queue(atom)
+      clear_diarization_queue(atom, locale)
       return
     end
 
@@ -75,19 +86,27 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     Rails.logger.info(
       "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
     )
-    broadcast(atom)
+    if atom.summary_blocks.blank?
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+    else
+      broadcast(atom)
+    end
   rescue ActiveRecord::RecordNotFound
     # Atom deleted while queued - nothing to do.
   end
 
   private
 
-  def clear_diarization_queue(atom)
-    return unless atom.metadata.diarization_queued
-
-    atom.metadata.diarization_queued = false
-    atom.update!(metadata: atom.metadata)
-    broadcast(atom)
+  def clear_diarization_queue(atom, locale = nil)
+    if atom.metadata.diarization_queued
+      atom.metadata.diarization_queued = false
+      atom.update!(metadata: atom.metadata)
+    end
+    if atom.summary_blocks.blank?
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+    else
+      broadcast(atom)
+    end
   end
 
   def download(url)

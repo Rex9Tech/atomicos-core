@@ -37,4 +37,45 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(response).to have_http_status(:ok)
     expect(Recording.find(recording_id).atom_id).to be_present
   end
+
+  it "defers summarization when finish reports has_audio=true until audio upload enqueues diarization" do
+    grant_permissions(user, "atoms", :read, :create, :update)
+    post "/v1/recordings", params: { title: "Deferred Sync" }, headers: headers
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    post "/v1/recordings/#{recording_id}/transcripts", params: {
+      sequence_index: 0,
+      started_at_secs: 0,
+      ended_at_secs: 10,
+      segments: [ { speaker: "Speaker 1", text: "Reviewing action items." } ]
+    }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    expect do
+      post "/v1/recordings/#{recording_id}/finish", params: { duration_secs: 10, has_audio: true }, headers: headers
+    end.not_to have_enqueued_job(Recordings::SummarizeAtomJob)
+
+    expect(response).to have_http_status(:ok)
+    atom = Recording.find(recording_id).atom
+    expect(atom.status).to eq(AtomConstants::Status::PROCESSING)
+    expect(atom.metadata["diarization_queued"]).to be(true)
+
+    audio_asset = create(
+      :asset,
+      creator: user,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/deferred.wav",
+      url: "https://storage.example.com/deferred.wav",
+      name: "deferred.wav",
+      format: AssetConstants::AssetFormat::AUDIO,
+      extension: "wav",
+      source: AssetConstants::AssetSource::UPLOAD
+    )
+
+    expect do
+      post "/v1/atoms/#{atom.id}/assets", params: { asset_id: audio_asset.id }, headers: headers
+    end.to have_enqueued_job(Atoms::DiarizeTranscriptJob)
+
+    expect(response).to have_http_status(:created)
+  end
 end

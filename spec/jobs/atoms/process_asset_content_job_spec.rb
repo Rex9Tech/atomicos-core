@@ -7,7 +7,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
 
   before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
 
-  it "transcribes audio, stores keywords/entities/proposed metadata reminders without auto-scheduling pushes, and queues diarization" do
+  it "transcribes audio and summarizes with fallback when inline diarization is unavailable" do
     next_time = 2.hours.from_now.utc.change(sec: 0)
     atom = user.atoms.create!(
       title: "Uploaded Audio",
@@ -47,13 +47,14 @@ RSpec.describe Atoms::ProcessAssetContentJob do
 
     expect do
       described_class.perform_now(atom.id, "en")
-    end.to have_enqueued_job(Atoms::DiarizeTranscriptJob).with(atom.id)
+    end.not_to have_enqueued_job(Atoms::DiarizeTranscriptJob)
 
     expect(Atoms::SendReminderPushJob).not_to have_been_enqueued
 
     atom.reload
     expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
     expect(atom.recording_status).to eq(AtomConstants::RecordingStatus::COMPLETED)
+    expect(atom.metadata["diarization_queued"]).to be(false)
     expect(atom.transcript_segments.first["speaker"]).to eq("Blazing Fox")
     expect(atom.keywords).to eq([ "ManU", "budget" ])
     expect(atom.entities).to eq("people" => [ "Rex" ], "organizations" => [ "ManU" ])
@@ -67,6 +68,50 @@ RSpec.describe Atoms::ProcessAssetContentJob do
         send_push: true
       )
     )
+  end
+
+  it "diarizes meeting audio before summarizing so summary receives speaker-labeled transcript" do
+    atom = user.atoms.create!(
+      title: "Uploaded Audio",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING
+    )
+    atom.assets.create!(
+      name: "sync.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "uploads/sync.m4a",
+      url: "https://storage.example.com/sync-diarized.m4a"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "RIFFDATA")
+      path
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+      [
+        { speaker: "Rex", text: "Let us review the Q2 plan.", start_s: 0.0, end_s: 2.0 },
+        { speaker: "Mina", text: "Budget is approved.", start_s: 2.1, end_s: 4.0 }
+      ]
+    )
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Q2 Plan**\n- Budget approved." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Q2 Plan**\n- Budget approved.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    expect do
+      described_class.perform_now(atom.id, "en")
+    end.not_to have_enqueued_job(Atoms::DiarizeTranscriptJob)
+
+    expect(Ai::RunService).to have_received(:execute_summarize).with(
+      hash_including(text: "Rex: Let us review the Q2 plan.\nMina: Budget is approved.")
+    )
+
+    atom.reload
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(atom.metadata["diarized"]).to be(true)
+    expect(atom.participants_count).to eq(2)
   end
 
   it "downloads and summarizes uploaded DOC assets, updates title, and sends completion push" do
@@ -119,5 +164,49 @@ RSpec.describe Atoms::ProcessAssetContentJob do
         send_push: true
       )
     )
+  end
+
+  it "diarizes meeting audio before summarizing so summary receives speaker-labeled transcript" do
+    atom = user.atoms.create!(
+      title: "Uploaded Audio",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING
+    )
+    atom.assets.create!(
+      name: "sync.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "uploads/sync.m4a",
+      url: "https://storage.example.com/sync-diarized.m4a"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "RIFFDATA")
+      path
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+      [
+        { speaker: "Rex", text: "Let us review the Q2 plan.", start_s: 0.0, end_s: 2.0 },
+        { speaker: "Mina", text: "Budget is approved.", start_s: 2.1, end_s: 4.0 }
+      ]
+    )
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Q2 Plan**\n- Budget approved." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Q2 Plan**\n- Budget approved.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    expect do
+      described_class.perform_now(atom.id, "en")
+    end.not_to have_enqueued_job(Atoms::DiarizeTranscriptJob)
+
+    expect(Ai::RunService).to have_received(:execute_summarize).with(
+      hash_including(text: "Rex: Let us review the Q2 plan.\nMina: Budget is approved.")
+    )
+
+    atom.reload
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(atom.metadata["diarized"]).to be(true)
+    expect(atom.participants_count).to eq(2)
   end
 end

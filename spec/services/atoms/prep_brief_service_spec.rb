@@ -89,4 +89,25 @@ RSpec.describe Atoms::PrepBriefService do
     expect(brief[:bullets]).to eq([])
     expect(brief[:related_atoms]).to eq([])
   end
+
+  it "strips markdown syntax and avoids repeating the atom title in fallback bullets" do
+    user.atoms.create!(
+      title: "Nova Transfer Pack Summary",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [
+        {
+          "type" => "summary",
+          "text" => "### **Nova Transfer Pack Summary** * **Setup & Activation**: Create a dedicated ChatGPT Project."
+        }
+      ]
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+
+    brief = described_class.generate(user: user, title: "Nova App meeting")
+
+    expect(brief[:bullets].first).not_to include("###")
+    expect(brief[:bullets].first).not_to include("**")
+    expect(brief[:bullets].first).to eq("Nova Transfer Pack Summary: Setup & Activation: Create a dedicated ChatGPT Project.")
+  end
 end

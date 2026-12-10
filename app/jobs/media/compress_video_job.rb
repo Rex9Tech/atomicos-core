@@ -84,15 +84,23 @@ module Media
         url: @asset.url
       }
 
-      msg = case status
-      when MediaConstants::Status::READY
-              MessageService::Admin::Asset.t(MessageService::Admin::Asset::COMPRESSION_COMPLETED, name: @asset.name)
-      when MediaConstants::Status::OPTIMAL
-              MessageService::Admin::Asset.t(MessageService::Admin::Asset::COMPRESSION_OPTIMAL, name: @asset.name)
-      when MediaConstants::Status::FAILED
-              MessageService::Admin::Asset.t(MessageService::Admin::Asset::COMPRESSION_FAILED, name: @asset.name)
+      asset_title = safe_notification_title
+      msg = if asset_title.present?
+        key = case status
+        when MediaConstants::Status::READY then MessageService::Admin::Asset::COMPRESSION_COMPLETED
+        when MediaConstants::Status::OPTIMAL then MessageService::Admin::Asset::COMPRESSION_OPTIMAL
+        when MediaConstants::Status::FAILED then MessageService::Admin::Asset::COMPRESSION_FAILED
+        else MessageService::Admin::Asset::COMPRESSION_IN_PROGRESS
+        end
+        MessageService::Admin::Asset.t(key, name: asset_title)
       else
-              MessageService::Admin::Asset.t(MessageService::Admin::Asset::COMPRESSION_IN_PROGRESS, name: @asset.name)
+        key = case status
+        when MediaConstants::Status::READY then MessageService::Admin::Asset::COMPRESSION_COMPLETED_UNTITLED
+        when MediaConstants::Status::OPTIMAL then MessageService::Admin::Asset::COMPRESSION_ALREADY_OPTIMAL
+        when MediaConstants::Status::FAILED then MessageService::Admin::Asset::COMPRESSION_FAILED_UNTITLED
+        else MessageService::Admin::Asset::COMPRESSION_IN_PROGRESS_UNTITLED
+        end
+        MessageService::Admin::Asset.t(key)
       end
 
       user_id = @asset.created_by_id.presence || @asset.updated_by_id.presence
@@ -101,6 +109,16 @@ module Media
       end
     rescue => e
       Rails.logger.error("[CompressVideoJob] Broadcast error for asset #{@asset.id}: #{e.message}")
+    end
+
+    def safe_notification_title
+      raw = @asset.title.to_s.strip
+      return nil if raw.blank?
+      return nil if raw == @asset.name.to_s.strip
+      return nil if raw.include?("/") || raw.match?(/\.[a-z0-9]{2,5}\z/i)
+      return nil if raw.match?(/\Aimage_picker_/i) || raw.match?(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)
+
+      raw
     end
 
     def download_from_storage

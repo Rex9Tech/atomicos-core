@@ -78,4 +78,39 @@ RSpec.describe Atoms::RecapService do
     expect(recap[:top_neuron]).to be_nil
     expect(recap[:persona_key]).to eq("fresh_start")
   end
+
+  it "excludes non-meeting docs, generic aliases like bro, auto-generated names, and duplicates per meeting" do
+    now = Time.current.utc
+
+    # Uploaded document mentioning many names should not count toward people met.
+    user.atoms.create!(
+      title: "Story Script PDF",
+      source: AtomConstants::Source::ASSET,
+      status: AtomConstants::Status::COMPLETED,
+      entities: { "people" => %w[Ari Ava Ben Dina] },
+      created_at: now
+    )
+
+    user.atoms.create!(
+      title: "Product Review",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      transcript_segments: [
+        { "speaker" => "Blazing Fox", "text" => "Hello" },
+        { "speaker" => "Rex", "text" => "Hi there" },
+        { "speaker" => "Speaker 1", "text" => "Testing" }
+      ],
+      entities: { "people" => [ "rex", "bro", "Guest 2", "Mina" ] },
+      meeting_started_at: now,
+      created_at: now
+    )
+
+    recap = described_class.build(user: user, period: "week")
+
+    expect(recap[:unique_people_count]).to eq(2)
+    expect(recap[:top_people]).to eq([
+      { name: "Mina", count: 1 },
+      { name: "Rex", count: 1 }
+    ])
+  end
 end

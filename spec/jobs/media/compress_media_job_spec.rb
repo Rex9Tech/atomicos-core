@@ -157,4 +157,78 @@ RSpec.describe Media::CompressMediaJob, type: :job do
     job.send(:mark_retry_exhausted!, MediaService::Error.new("timeout"))
     expect(asset.reload.status).to eq(MediaConstants::Status::FAILED)
   end
+
+  it "uses title when set and never exposes raw filename or picker path" do
+    compressed_tmp = Tempfile.new([ "compressed", ".webp" ])
+    compressed_tmp.write("x" * 300)
+    compressed_tmp.flush
+
+    allow(StorageService::Client).to receive(:download) { |_key, dest| File.binwrite(dest, "a" * 1_000) }
+    allow(MediaService::ImageCompressor).to receive(:compress).and_return(compressed_tmp.path)
+    allow(StorageService::Client).to receive(:upload).and_return(
+      { storage_key: "uploads/raw_test.webp", url: "https://cdn.example.com/uploads/raw_test.webp", bytes: 300 },
+      { storage_key: "uploads/titled_test.webp", url: "https://cdn.example.com/uploads/titled_test.webp", bytes: 300 }
+    )
+    allow(StorageService::Client).to receive(:delete)
+
+    picker_asset = create(
+      :asset,
+      created_by_id: user.id,
+      type: "avatar",
+      title: nil,
+      format: AssetConstants::AssetFormat::IMAGE,
+      extension: "png",
+      source: AssetConstants::AssetSource::UPLOAD,
+      storage_key: "prod/user/abc/image_picker_04F689A5-4CE5-42A0-B6FC-9EBC378FC233.png",
+      name: "image_picker_04F689A5-4CE5-42A0-B6FC-9EBC378FC233.png",
+      url: "https://cdn.example.com/uploads/picker.png",
+      size_bytes: 1_000,
+      status: MediaConstants::Status::READY
+    )
+    expect(picker_asset.title).to eq("Image")
+
+    raw_asset = create(
+      :asset,
+      created_by_id: user.id,
+      type: "avatar",
+      title: "raw_upload.png",
+      format: AssetConstants::AssetFormat::IMAGE,
+      extension: "png",
+      source: AssetConstants::AssetSource::UPLOAD,
+      storage_key: "uploads/raw_upload.png",
+      name: "raw_upload.png",
+      url: "https://cdn.example.com/uploads/raw_upload.png",
+      size_bytes: 1_000,
+      status: MediaConstants::Status::READY
+    )
+
+    described_class.perform_now(asset_id: raw_asset.id)
+
+    expect(NotificationService::Center).to have_received(:operation).with(
+      hash_including(message: "File compression completed.")
+    )
+
+    titled_asset = create(
+      :asset,
+      created_by_id: user.id,
+      type: "avatar",
+      title: "Team Avatar",
+      format: AssetConstants::AssetFormat::IMAGE,
+      extension: "png",
+      source: AssetConstants::AssetSource::UPLOAD,
+      storage_key: "uploads/secret_internal_name.png",
+      name: "secret_internal_name.png",
+      url: "https://cdn.example.com/uploads/secret_internal_name.png",
+      size_bytes: 1_000,
+      status: MediaConstants::Status::READY
+    )
+
+    described_class.perform_now(asset_id: titled_asset.id)
+
+    expect(NotificationService::Center).to have_received(:operation).with(
+      hash_including(message: "File 'Team Avatar' compression completed.")
+    )
+  ensure
+    compressed_tmp&.close!
+  end
 end
