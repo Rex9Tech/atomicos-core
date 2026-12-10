@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install --yes libvips libpq-dev ffmpeg
+        run: sudo apt-get update && sudo apt-get install --yes libvips librsvg2-bin fontconfig fonts-dejavu-core libpq-dev ffmpeg
 
       - name: Set up Ruby and cache gems
         uses: ruby/setup-ruby@v1
