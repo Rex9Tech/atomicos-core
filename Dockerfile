@@ -17,6 +17,8 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y \
       curl \
       ffmpeg \
+      fontconfig \
+      fonts-dejavu-core \
       libjemalloc2 \
       libvips \
       librsvg2-bin \

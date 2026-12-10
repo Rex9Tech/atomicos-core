@@ -43,7 +43,7 @@ RexOne natively supports multiple swappable AI providers:
 - **Environment Variables**:
   - `GEMINI_API_KEY`: API key generated from Google AI Studio.
   - `GEMINI_BASE_URL`: Defaults to `https://generativelanguage.googleapis.com/v1beta/openai`.
-  - `GEMINI_MODEL`: Default model (e.g. `gemini-2.5-flash`, `gemini-1.5-pro`, `gemini-1.5-flash`).
+  - `GEMINI_MODEL`: Default model (e.g. `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`).
 
 ### 2.2 DeepSeek (`deepseek`)
 
@@ -64,7 +64,7 @@ RexOne natively supports multiple swappable AI providers:
 3. Fill in the experimental profile parameters:
    - **Key**: Unique slug, e.g. `chat_gemini_experiment`.
    - **Provider**: Select `gemini` or `deepseek`.
-   - **Model**: Specify upstream model identifier (e.g. `gemini-2.5-flash` or `deepseek-chat`).
+   - **Model**: Specify upstream model identifier (e.g. `gemini-3.5-flash` or `deepseek-chat`).
    - **Temperature**: Precision vs. creativity (`0.0` to `2.0`, standard `0.7`).
    - **Max Output Tokens**: Response truncation limit (e.g. `2000`).
    - **Context Max Tokens**: Context window budgeting (e.g. `8000`).

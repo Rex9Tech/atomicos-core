@@ -45,7 +45,7 @@ RSpec.describe AnalyticsService::Overview, type: :service do
         profile: ai_profile,
         feature: "summarize",
         provider: "gemini",
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash",
         status: AiConstants::RunStatus::COMPLETED,
         cost: 0.0125
       )

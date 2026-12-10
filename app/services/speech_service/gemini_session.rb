@@ -27,7 +27,10 @@ module SpeechService
     FINAL_FLUSH_SECONDS = 6.0
     POLL_SECONDS = 0.2
     MAX_CONSECUTIVE_RECONNECTS = 5
-    MAX_PENDING_FRAMES = 120
+    MAX_PENDING_FRAMES = 300
+    ROTATION_RETRY_BASE_SECONDS = 1.0
+    ROTATION_RETRY_MAX_SECONDS = 4.0
+    HANDSHAKE_TIMEOUT_SECONDS = 10.0
 
     def initialize(language:, on_event:, socket: nil)
       @language = language
@@ -46,6 +49,11 @@ module SpeechService
       @reconnect_attempts = 0
       @last_audio_at = monotonic_now
       @session_started_at = monotonic_now
+      @connect_started_at = monotonic_now
+    end
+
+    def stopped?
+      @mutex.synchronize { @stopped }
     end
 
     def start
@@ -90,7 +98,11 @@ module SpeechService
     def write_audio(bytes)
       return if @stopped || bytes.blank?
 
-      rotate_socket!(reason: "max_session_seconds") if session_expired?
+      if session_expired?
+        rotate_socket!(reason: "max_session_seconds")
+      elsif handshake_stalled?
+        rotate_socket!(reason: "handshake_timeout")
+      end
 
       @last_audio_at = monotonic_now
       @audio_sent = true
@@ -290,6 +302,13 @@ module SpeechService
       @pending_frames << frame
     end
 
+    def handshake_stalled?
+      @mutex.synchronize do
+        !@stopped && !@rotating && !@open && !@socket.nil? &&
+          (monotonic_now - @connect_started_at) >= HANDSHAKE_TIMEOUT_SECONDS
+      end
+    end
+
     def session_expired?
       max_seconds = SpeechConstants::Live.max_session_seconds
       return false if max_seconds <= 0
@@ -338,24 +357,51 @@ module SpeechService
 
       Rails.logger.info("#{LOG_PREFIX} Rotating upstream WebSocket (reason=#{reason})")
       close_socket_safely(old_socket, send_end: should_send_end)
-      new_socket = open_socket
+      new_socket = open_socket_with_retries(reason: reason)
 
       @mutex.synchronize do
-        if @stopped
+        if new_socket.nil?
+          @rotating = false
+          unless @stopped
+            @stopped = true
+            emit_error(provider_error_message)
+          end
+        elsif @stopped
           new_socket&.close
+          @rotating = false
         else
           @socket = new_socket
+          @connect_started_at = monotonic_now
           if @preopened_socket == new_socket || socket_already_open?(new_socket)
             @preopened_socket = nil
             activate_current_socket!(force_open: true)
           end
+          @rotating = false
         end
-        @rotating = false
       end
     rescue => e
       @mutex.synchronize { @rotating = false }
       Rails.logger.error("#{LOG_PREFIX} Rotation Error (#{reason}): #{e.message}")
       emit_error(provider_error_message) unless @stopped
+    end
+
+    def open_socket_with_retries(reason:)
+      attempts = 0
+      loop do
+        break nil if @stopped
+
+        attempts += 1
+        begin
+          @mutex.synchronize { @connect_started_at = monotonic_now }
+          return open_socket
+        rescue => e
+          Rails.logger.warn("#{LOG_PREFIX} Rotation connect attempt #{attempts}/#{MAX_CONSECUTIVE_RECONNECTS} failed (#{reason}): #{e.message}")
+          return nil if @stopped || attempts >= MAX_CONSECUTIVE_RECONNECTS
+
+          delay = [ ROTATION_RETRY_BASE_SECONDS * attempts, ROTATION_RETRY_MAX_SECONDS ].min
+          sleep(delay)
+        end
+      end
     end
 
     def close_socket_safely(socket, send_end:)
@@ -387,6 +433,9 @@ module SpeechService
       JSON.generate(
         "setup" => {
           "model" => model,
+          "generationConfig" => {
+            "responseModalities" => [ "TEXT" ]
+          },
           "inputAudioTranscription" => transcription,
           # Close turns after ~1.5s of silence instead of the (much longer)
           # provider default, so finals land on natural pauses and promptly

@@ -125,7 +125,7 @@ RSpec.describe "V1::Admin::Payment::CreditsController", type: :request do
         profile: nil,
         feature: AiConstants::RunFeature::TRANSCRIBE,
         provider: AiConstants::Provider::GEMINI,
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash",
         status: AiConstants::RunStatus::COMPLETED,
         prompt_tokens: 0,
         completion_tokens: 0,

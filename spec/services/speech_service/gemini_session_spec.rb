@@ -132,5 +132,42 @@ RSpec.describe SpeechService::GeminiSession do
       expect(second_socket).to have_received(:send).with(include("mediaChunks")).once
       expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
     end
+
+    it "includes generationConfig.responseModalities TEXT in the live setup payload" do
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event })
+      payload = JSON.parse(session.send(:setup_message))
+
+      expect(payload.dig("setup", "generationConfig", "responseModalities")).to eq([ "TEXT" ])
+    end
+
+    it "retries transient open_socket failures during rotation without dropping the session" do
+      allow(SpeechConstants::Live).to receive(:max_session_seconds).and_return(10)
+      first_socket = build_mock_socket
+      second_socket = build_mock_socket
+      attempt = 0
+
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event })
+      allow(session).to receive(:sleep)
+      allow(session).to receive(:open_socket) do
+        attempt += 1
+        raise IOError, "temporary TLS reset" if attempt == 2
+        attempt == 1 ? first_socket : second_socket
+      end
+
+      clock = 0.0
+      allow(session).to receive(:monotonic_now) { clock }
+
+      session.start
+      session.mark_open
+      clock = 11.0
+      session.write_audio("pcm-chunk-retry")
+      session.mark_open
+
+      expect(attempt).to eq(3)
+      expect(session.stopped?).to be(false)
+      expect(second_socket).to have_received(:send).with(include("setup")).once
+      expect(second_socket).to have_received(:send).with(include("mediaChunks")).once
+      expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
+    end
   end
 end

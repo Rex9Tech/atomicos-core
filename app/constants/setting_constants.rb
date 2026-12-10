@@ -69,8 +69,9 @@ module SettingConstants
     CREDITS_SUBSCRIPTION_CREDITS_ROLLOVER = "credits.subscription_credits_rollover".freeze
 
     # AI
-    AI_DEFAULT_PROVIDER     = "ai.default_provider".freeze
-    AI_PRICING_REGISTRY_URL = "ai.pricing_registry_url".freeze
+    AI_DEFAULT_PROVIDER               = "ai.default_provider".freeze
+    AI_DEPRECATED_MODELS              = "ai.deprecated_models".freeze
+    AI_PRICING_REGISTRY_URL           = "ai.pricing_registry_url".freeze
     AI_DEEPSEEK_BASE_URL    = "ai.deepseek_base_url".freeze
     AI_DEEPSEEK_MODEL       = "ai.deepseek_model".freeze
     AI_GEMINI_BASE_URL      = "ai.gemini_base_url".freeze
@@ -329,6 +330,14 @@ module SettingConstants
       allowed_values: %w[deepseek gemini openai anthropic]
     },
     {
+      key: Keys::AI_DEPRECATED_MODELS,
+      category: Category::AI,
+      label: "Deprecated AI Models",
+      description: "Comma-separated provider:model identifiers retired by upstream providers and excluded from selectable dropdowns.",
+      value_type: ValueType::STRING,
+      default_value: ""
+    },
+    {
       key: Keys::AI_PRICING_REGISTRY_URL,
       category: Category::AI,
       label: "AI Pricing Registry URL",
@@ -500,7 +509,7 @@ module SettingConstants
       label: "Live STT Idle Timeout (Seconds)",
       description: "Idle inactivity window in seconds before closing a live STT upstream WebSocket.",
       value_type: ValueType::INTEGER,
-      default_value: "30",
+      default_value: "120",
       required: true,
       min: 1
     },

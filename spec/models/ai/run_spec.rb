@@ -25,7 +25,7 @@ RSpec.describe Ai::Run, type: :model do
       profile: nil,
       feature: AiConstants::RunFeature::TRANSCRIBE,
       provider: AiConstants::Provider::GEMINI,
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash",
       status: AiConstants::RunStatus::PROCESSING
     )
     expect(speech_run).to be_valid

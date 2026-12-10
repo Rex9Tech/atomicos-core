@@ -67,4 +67,37 @@ RSpec.describe "V1::SharedAtomsController", type: :request do
     get "/v1/shared-atoms/discarded_token_999"
     expect(response).to have_http_status(:not_found)
   end
+
+  it "renders Open Graph preview HTML and PNG image for shared and fallback tokens" do
+    atom = user.atoms.create!(
+      title: "Product Roadmap Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      duration_secs: 600,
+      summary_blocks: [ { "type" => "summary", "text" => "Finalized Q2 goals and API stabilization priorities." } ],
+      keywords: %w[roadmap api],
+      share_token: "og_preview_token_456",
+      shared_at: Time.current
+    )
+
+    get "/v1/shared-atoms/#{atom.share_token}/preview"
+    expect(response).to have_http_status(:ok)
+    expect(response.content_type).to include("text/html")
+    expect(response.body).to include("og:title")
+    expect(response.body).to include("Product Roadmap Sync")
+    expect(response.body).to include("og:image")
+    expect(response.body).to include("/v1/shared-atoms/#{atom.share_token}/og-image.png")
+    expect(response.body).to include("twitter:card")
+
+    get "/v1/shared-atoms/#{atom.share_token}/og-image.png"
+    expect(response).to have_http_status(:ok)
+    expect(response.content_type).to include("image/png")
+    expect(response.body.bytesize).to be > 100
+    expect(response.body.b.start_with?("\x89PNG\r\n\x1a\n".b)).to be true
+
+    get "/v1/shared-atoms/nonexistent_token/og-image.png"
+    expect(response).to have_http_status(:ok)
+    expect(response.content_type).to include("image/png")
+    expect(response.body.b.start_with?("\x89PNG\r\n\x1a\n".b)).to be true
+  end
 end

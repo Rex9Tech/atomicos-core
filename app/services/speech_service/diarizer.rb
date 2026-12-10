@@ -73,7 +73,7 @@ module SpeechService
     def initialize
       primary = AppConfig::GEMINI_DIARIZATION_MODEL.to_s.strip
       fallback = AppConfig::GEMINI_DIARIZATION_FALLBACK_MODEL.to_s.strip
-      @models = [ primary, fallback, "gemini-3.8-flash", "gemini-3.5-flash-lite" ]
+      @models = [ primary, fallback, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite" ]
         .reject(&:blank?).uniq
     end
 

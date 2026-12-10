@@ -3,7 +3,7 @@ require "base64"
 
 RSpec.describe SpeechLiveChannel, type: :channel do
   let(:user) { create(:user) }
-  let(:session) { instance_double(SpeechService::Session, write_audio: true, stop: true, idle?: false) }
+  let(:session) { instance_double(SpeechService::Session, write_audio: true, stop: true, idle?: false, stopped?: false) }
 
   before do
     allow(SpeechService::Client).to receive(:start_live_stt).and_return(session)
@@ -118,6 +118,34 @@ RSpec.describe SpeechLiveChannel, type: :channel do
       run = Ai::Run.where(feature: AiConstants::RunFeature::TRANSCRIBE).last.reload
       expect(run.metadata.audio_seconds).to eq(1.0)
       expect(run.output_chars).to eq("hello world".length)
+    end
+
+    it "pauses idle sessions without closing the subscription and revives on the next audio chunk" do
+      first_session = instance_double(SpeechService::GeminiSession, write_audio: true, stop: true, idle?: true, stopped?: false)
+      second_session = instance_double(SpeechService::GeminiSession, write_audio: true, stop: true, idle?: false, stopped?: false)
+      allow(SpeechService::Client).to receive(:start_live_stt).and_return(first_session, second_session)
+
+      subscribe(language: "en-US")
+      subscription.send(:pause_idle_session)
+
+      expect(first_session).to have_received(:stop).once
+
+      perform :audio, chunk: Base64.strict_encode64("pcm-resumed")
+
+      expect(SpeechService::Client).to have_received(:start_live_stt).twice
+      expect(second_session).to have_received(:write_audio).with("pcm-resumed")
+    end
+
+    it "revives automatically if the upstream session stopped unexpectedly" do
+      stopped_session = instance_double(SpeechService::GeminiSession, write_audio: true, stop: true, idle?: false, stopped?: true)
+      fresh_session = instance_double(SpeechService::GeminiSession, write_audio: true, stop: true, idle?: false, stopped?: false)
+      allow(SpeechService::Client).to receive(:start_live_stt).and_return(stopped_session, fresh_session)
+
+      subscribe(language: "en-US")
+      perform :audio, chunk: Base64.strict_encode64("pcm-after-stop")
+
+      expect(SpeechService::Client).to have_received(:start_live_stt).twice
+      expect(fresh_session).to have_received(:write_audio).with("pcm-after-stop")
     end
   end
 end

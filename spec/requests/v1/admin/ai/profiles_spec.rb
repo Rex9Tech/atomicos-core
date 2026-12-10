@@ -90,9 +90,9 @@ RSpec.describe "V1 Admin AI Profiles API", type: :request do
 
     it "filters profiles by provider and model" do
       create(:ai_profile, key: "deepseek_prof", provider: "deepseek", model: "deepseek-chat")
-      create(:ai_profile, key: "gemini_prof", provider: "gemini", model: "gemini-2.5-flash")
+      create(:ai_profile, key: "gemini_prof", provider: "gemini", model: "gemini-3.5-flash")
 
-      get "/v1/admin/ai/profiles", params: { provider: "gemini", model: "gemini-2.5-flash" }, headers: headers
+      get "/v1/admin/ai/profiles", params: { provider: "gemini", model: "gemini-3.5-flash" }, headers: headers
 
       expect(response).to have_http_status(:ok)
       keys = response_data.map { |r| r.dig("attributes", "key") }

@@ -62,6 +62,10 @@ module SpeechService
         elapsed >= SpeechConstants::Live.idle_timeout_seconds
       end
 
+      def stopped?
+        @mutex.synchronize { @stopped }
+      end
+
       def stop
         return if @stopped
 

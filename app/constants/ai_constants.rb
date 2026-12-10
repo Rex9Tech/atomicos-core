@@ -103,22 +103,44 @@ module AiConstants
     AZURE      = "azure".freeze
 
     GEMINI_MODELS = %w[
-      gemini-3.8-flash
-      gemini-3.6-flash
-      gemini-3.5-flash
       gemini-3.5-flash-lite
-      gemini-3.1-pro-preview
+      gemini-3.6-flash
+      gemini-3.8-flash
+      gemini-3.5-flash
       gemini-3.1-flash-lite
-      gemini-3-flash-preview
-      gemini-2.5-flash
-      gemini-2.5-flash-lite
-      gemini-2.5-pro
+      gemini-3.1-pro-preview
     ].freeze
 
     DEEPSEEK_MODELS = %w[
       deepseek-chat
       deepseek-reasoner
       deepseek-v4-flash
+    ].freeze
+
+    FALLBACK_MODELS = {
+      GEMINI => %w[
+        gemini-3.5-flash-lite
+        gemini-3.6-flash
+        gemini-3.8-flash
+      ].freeze,
+      DEEPSEEK => %w[
+        deepseek-chat
+        deepseek-v4-flash
+      ].freeze,
+      OPENAI => %w[
+        gpt-4o-mini
+        gpt-4.1-mini
+      ].freeze,
+      ANTHROPIC => %w[
+        claude-3-5-haiku-latest
+        claude-3-5-sonnet-latest
+      ].freeze
+    }.freeze
+
+    DEPRECATED_MODEL_PATTERNS = [
+      /\Agemini-(?:1\.|2\.0|2\.5)/i,
+      /\Agemini-3-pro-preview\z/i,
+      /\Agemini-3\.1-flash-lite-preview\z/i
     ].freeze
 
     SPECS = {

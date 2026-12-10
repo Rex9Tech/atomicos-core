@@ -12,16 +12,14 @@ class SpeechLiveChannel < ApplicationCable::Channel
     end
 
     stream_from stream_name
+    @session_mutex = Mutex.new
     @started_at = Time.current
     @audio_bytes = 0
     @transcript_chars = 0
     @run_error = nil
 
     start_run
-    @session = SpeechService::Client.start_live_stt(
-      language: params[:language],
-      on_event: ->(event) { push_event(event) }
-    )
+    start_live_session!
     watch_idle
   end
 
@@ -30,13 +28,16 @@ class SpeechLiveChannel < ApplicationCable::Channel
   end
 
   def audio(data)
-    return if @session.nil?
+    return if @teardown
 
     chunk = Base64.decode64(data["chunk"].to_s)
     return if chunk.empty?
 
+    session = ensure_active_session!
+    return if session.nil?
+
     @audio_bytes += chunk.bytesize
-    @session.write_audio(chunk)
+    session.write_audio(chunk)
   rescue ArgumentError
     nil
   end
@@ -49,6 +50,25 @@ class SpeechLiveChannel < ApplicationCable::Channel
 
   def stream_name
     "#{SpeechConstants::Live::STREAM_PREFIX}_#{current_user.id}"
+  end
+
+  def start_live_session!
+    @session = SpeechService::Client.start_live_stt(
+      language: params[:language],
+      on_event: ->(event) { push_event(event) }
+    )
+  end
+
+  def ensure_active_session!
+    @session_mutex.synchronize do
+      return nil if @teardown
+
+      if @session.nil? || (@session.respond_to?(:stopped?) && @session.stopped?)
+        Rails.logger.info("[SpeechLiveChannel] Reviving live STT upstream session for user=#{current_user.id}")
+        start_live_session!
+      end
+      @session
+    end
   end
 
   # Auditing: every live session records an ai_runs row (feature
@@ -90,18 +110,36 @@ class SpeechLiveChannel < ApplicationCable::Channel
       loop do
         sleep IDLE_CHECK_SECONDS
         break if @teardown
-        break if @session.nil?
 
-        teardown if @session.idle?
+        pause_idle_session
       end
     end
+  end
+
+  def pause_idle_session
+    session_to_stop = nil
+    @session_mutex.synchronize do
+      return if @teardown || @session.nil?
+      return unless @session.idle?
+
+      session_to_stop = @session
+      @session = nil
+    end
+
+    Rails.logger.info("[SpeechLiveChannel] Pausing idle live STT session for user=#{current_user.id}; awaiting next audio")
+    session_to_stop&.stop
   end
 
   def teardown
     return if @teardown
 
     @teardown = true
-    @session&.stop
+    session_to_stop = nil
+    @session_mutex&.synchronize do
+      session_to_stop = @session
+      @session = nil
+    end
+    session_to_stop&.stop
     finalize_run
     @idle_thread&.kill unless Thread.current == @idle_thread
   end

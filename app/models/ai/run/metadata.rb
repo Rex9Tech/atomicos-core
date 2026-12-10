@@ -32,6 +32,10 @@ module Ai
       # Map-reduce summarization chunk tracking.
       attribute :chunk_index, :integer
       attribute :total_chunks, :integer
+
+      # Diagnostic upstream error status and message for failed runs.
+      attribute :http_status, :integer
+      attribute :provider_error, :string
     end
   end
 end

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "erb"
+require "open3"
 require "uri"
-require "vips"
 
 module Atoms
   # Builds social link preview metadata and dynamically renders a 1200x630
@@ -13,6 +13,8 @@ module Atoms
     MAX_DESCRIPTION_CHARS = 180
     MAX_TITLE_CHARS_PER_LINE = 38
     MAX_SUMMARY_CHARS_PER_LINE = 64
+    RSVG_CONVERT = "rsvg-convert".freeze
+    FONT_FAMILY = "DejaVu Sans, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif".freeze
 
     class << self
       def build_metadata(atom, token: nil)
@@ -39,7 +41,22 @@ module Atoms
 
       def render_og_image_png(atom)
         svg = build_svg(atom)
-        Vips::Image.svgload_buffer(svg).write_to_buffer(".png")
+        stdout, stderr, status = Open3.capture3(
+          RSVG_CONVERT,
+          "-f", "png",
+          "-w", IMAGE_WIDTH.to_s,
+          "-h", IMAGE_HEIGHT.to_s,
+          stdin_data: svg,
+          binmode: true
+        )
+        unless status.success? && stdout.present?
+          detail = stderr.to_s.strip.last(200).presence || "rsvg-convert failed"
+          raise StandardError, "OG image render failed: #{detail}"
+        end
+
+        stdout
+      rescue Errno::ENOENT
+        raise StandardError, "OG image render failed: #{RSVG_CONVERT} is not installed"
       end
 
       private
@@ -150,7 +167,7 @@ module Atoms
 
         title_svg = title_lines.each_with_index.map do |line, idx|
           y = 192 + (idx * 52)
-          %(<text x="96" y="#{y}" fill="#F3FAF6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="42" font-weight="700">#{esc(line)}</text>)
+          %(<text x="96" y="#{y}" fill="#F3FAF6" font-family="#{FONT_FAMILY}" font-size="42" font-weight="700">#{esc(line)}</text>)
         end.join("\n")
 
         meta_y = title_lines.length > 1 ? 292 : 244
@@ -167,7 +184,7 @@ module Atoms
 
             keyword_svg << <<~SVG
               <rect x="#{cursor_x}" y="#{pill_y}" width="#{pill_w}" height="32" rx="16" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.35" stroke-width="1"/>
-              <text x="#{cursor_x + 14}" y="#{pill_y + 21}" fill="#6EE7B7" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="600">#{esc(trimmed)}</text>
+              <text x="#{cursor_x + 14}" y="#{pill_y + 21}" fill="#6EE7B7" font-family="#{FONT_FAMILY}" font-size="15" font-weight="600">#{esc(trimmed)}</text>
             SVG
             cursor_x += pill_w + 10
           end
@@ -175,7 +192,7 @@ module Atoms
 
         summary_svg = summary_lines.each_with_index.map do |line, idx|
           y = summary_start_y + 38 + (idx * 34)
-          %(<text x="96" y="#{y}" fill="#C7D7CE" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="400">#{esc(line)}</text>)
+          %(<text x="96" y="#{y}" fill="#C7D7CE" font-family="#{FONT_FAMILY}" font-size="22" font-weight="400">#{esc(line)}</text>)
         end.join("\n")
 
         badge_width = [ badge_label.length * 10 + 36, 130 ].max
@@ -200,27 +217,27 @@ module Atoms
 
             <circle cx="114" cy="108" r="16" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.5"/>
             <circle cx="114" cy="108" r="6" fill="#34D399"/>
-            <text x="142" y="116" fill="#E8F5EE" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700">#{esc(site)}</text>
+            <text x="142" y="116" fill="#E8F5EE" font-family="#{FONT_FAMILY}" font-size="22" font-weight="700">#{esc(site)}</text>
 
             <rect x="#{badge_x}" y="90" width="#{badge_width}" height="34" rx="17" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.4" stroke-width="1"/>
-            <text x="#{badge_x + badge_width / 2}" y="112" text-anchor="middle" fill="#6EE7B7" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="600">#{esc(badge_label)}</text>
+            <text x="#{badge_x + badge_width / 2}" y="112" text-anchor="middle" fill="#6EE7B7" font-family="#{FONT_FAMILY}" font-size="15" font-weight="600">#{esc(badge_label)}</text>
 
             #{title_svg}
 
-            #{"<text x=\"96\" y=\"#{meta_y}\" fill=\"#8CA89A\" font-family=\"Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif\" font-size=\"18\" font-weight=\"500\">#{esc(meta_line)}</text>" if meta_line.present?}
+            #{"<text x=\"96\" y=\"#{meta_y}\" fill=\"#8CA89A\" font-family=\"#{FONT_FAMILY}\" font-size=\"18\" font-weight=\"500\">#{esc(meta_line)}</text>" if meta_line.present?}
 
             #{keyword_svg}
 
             <line x1="96" y1="#{summary_start_y - 22}" x2="1104" y2="#{summary_start_y - 22}" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
-            <text x="96" y="#{summary_start_y + 4}" fill="#34D399" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" letter-spacing="1.8">SUMMARY</text>
+            <text x="96" y="#{summary_start_y + 4}" fill="#34D399" font-family="#{FONT_FAMILY}" font-size="14" font-weight="700" letter-spacing="1.8">SUMMARY</text>
 
             #{summary_svg}
 
             <line x1="96" y1="518" x2="1104" y2="518" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
-            <text x="96" y="556" fill="#8CA89A" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="600">#{esc(domain)}</text>
+            <text x="96" y="556" fill="#8CA89A" font-family="#{FONT_FAMILY}" font-size="18" font-weight="600">#{esc(domain)}</text>
 
             <rect x="900" y="532" width="204" height="36" rx="18" fill="#10B981" fill-opacity="0.18" stroke="#10B981" stroke-opacity="0.45" stroke-width="1"/>
-            <text x="1002" y="555" text-anchor="middle" fill="#6EE7B7" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="600">Open shared notes -&gt;</text>
+            <text x="1002" y="555" text-anchor="middle" fill="#6EE7B7" font-family="#{FONT_FAMILY}" font-size="15" font-weight="600">Open shared notes -&gt;</text>
           </svg>
         SVG
       end

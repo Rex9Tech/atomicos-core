@@ -19,6 +19,7 @@ module NotificationConstants
     PROFILE = "/profile".freeze
     PAYMENT = "/payment".freeze
     AI = "/ai".freeze
+    ADMIN_AI_PROFILES = "/admin/ai/profiles".freeze
     ADMIN_PREFIX = "/admin".freeze
     HTTPS_PREFIX = "https://".freeze
 
@@ -92,6 +93,7 @@ module NotificationConstants
     ATOM_UPDATED            = "atom_updated".freeze
     ASSET_PROCESSED         = "asset_processed".freeze
     MEETING_REMINDER        = "meeting_reminder".freeze
+    AI_MODEL_DEPRECATED     = "ai_model_deprecated".freeze
   end
 
   module DefaultNotifications
