@@ -133,4 +133,25 @@ RSpec.describe Atoms::PrepBriefService do
     expect(brief[:has_history]).to be(true)
     expect(brief[:related_atoms].map { |entry| entry[:id] }).to include(prior.id)
   end
+
+  it "keeps complete sentences and never truncates mid-word in deterministic fallback bullets" do
+    user.atoms.create!(
+      title: "Atomic Meeting",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [
+        {
+          "type" => "summary",
+          "text" => "Participant: Harris representing Horizon Education and the Atomic US Application Development Team. Status Updated with full mobile test verification and clean rollout across both environments."
+        }
+      ]
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+
+    brief = described_class.generate(user: user, title: "Atomic Meeting Follow-up")
+    bullet = brief[:bullets].first
+
+    expect(bullet).to include("Status Updated")
+    expect(bullet).not_to end_with(" U...")
+  end
 end

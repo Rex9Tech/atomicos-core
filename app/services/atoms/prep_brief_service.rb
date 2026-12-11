@@ -197,7 +197,7 @@ module Atoms
 
         matches.each do |atom|
           raw_summary = Array(atom.summary_blocks).map { |b| b.is_a?(Hash) ? b["text"] : b.to_s }.join(" ")
-          summary_text = strip_markdown(raw_summary).truncate(600)
+          summary_text = strip_markdown(raw_summary).truncate(600, separator: /\s/)
           lines << "- #{atom.title} (#{atom.created_at.strftime('%Y-%m-%d')}): #{summary_text}"
         end
 
@@ -217,10 +217,10 @@ module Atoms
                         .map { |block| block.is_a?(Hash) ? block["text"] : block.to_s }
                         .join(" ")
           clean_title = atom.title.to_s.strip
-          summary_line = strip_markdown(raw_summary)
-                         .sub(/\A#{Regexp.escape(clean_title)}\s*[:\-]?\s*/i, "")
-                         .strip
-                         .truncate(140)
+          cleaned_summary = strip_markdown(raw_summary)
+                            .sub(/\A#{Regexp.escape(clean_title)}\s*[:\-]?\s*/i, "")
+                            .strip
+          summary_line = extract_brief_snippet(cleaned_summary, max_chars: 320)
           summary_line.present? ? "#{clean_title}: #{summary_line}" : clean_title
         end
 
@@ -231,6 +231,25 @@ module Atoms
         end
 
         { summary: summary, bullets: bullets }
+      end
+
+      def extract_brief_snippet(text, max_chars: 320)
+        clean = text.to_s.squish
+        return "" if clean.blank?
+        return clean if clean.length <= max_chars
+
+        sentences = clean.split(/(?<=[.!?])\s+/)
+        collected = +""
+        sentences.each do |sentence|
+          candidate = collected.empty? ? sentence : "#{collected} #{sentence}"
+          break if candidate.length > max_chars && !collected.empty?
+
+          collected = candidate
+        end
+
+        return collected if collected.present? && collected.length <= max_chars
+
+        clean.truncate(max_chars, separator: /\s/, omission: "...")
       end
 
       def strip_markdown(text)
