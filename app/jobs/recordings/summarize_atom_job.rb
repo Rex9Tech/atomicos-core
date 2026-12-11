@@ -79,6 +79,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     }
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
+    Atoms::AutoCategorizer.assign!(atom)
     notify_completed(atom)
   end
 

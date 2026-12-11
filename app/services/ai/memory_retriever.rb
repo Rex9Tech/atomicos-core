@@ -1,27 +1,63 @@
 # frozen_string_literal: true
 
 # app/services/ai/memory_retriever.rb
-# Retrieves relevant past meetings & notes for Ask Atomic using PostgreSQL
-# full-text search (search_vector), keyword/entity GIN indexes, and
-# recording_transcripts fallback, then encodes the memory bundle strictly in TOON.
+# Retrieves relevant past meetings and notes for Ask AtomicOS across all user
+# neurons (with optional neuron scoping), date-range parsing, speaker/entity
+# matching, and exact aggregate counts encoded strictly in TOON.
 module Ai
   class MemoryRetriever
+    MONTH_NAMES = {
+      "january" => 1, "jan" => 1,
+      "february" => 2, "feb" => 2,
+      "march" => 3, "mar" => 3,
+      "april" => 4, "apr" => 4,
+      "may" => 5,
+      "june" => 6, "jun" => 6,
+      "july" => 7, "jul" => 7,
+      "august" => 8, "aug" => 8,
+      "september" => 9, "sept" => 9, "sep" => 9,
+      "october" => 10, "oct" => 10,
+      "november" => 11, "nov" => 11,
+      "december" => 12, "dec" => 12
+    }.freeze
+
     class << self
+      # ContextPipeline provider interface
+      def fetch(user:, query:, room: nil, atom_id: nil)
+        build_toon_context(user: user, query: query, room: room, atom_id: atom_id)
+      end
+
       def build_toon_context(user:, query:, room: nil, atom_id: nil)
         return nil if user.nil?
 
-        records = collect_records(user: user, query: query.to_s.strip, room: room, atom_id: atom_id)
-        return nil if records.empty?
+        normalized_query = query.to_s.strip
+        date_range = extract_date_range(normalized_query)
+        outcome = collect_records(
+          user: user,
+          query: normalized_query,
+          room: room,
+          atom_id: atom_id,
+          date_range: date_range
+        )
+        records = outcome[:records]
+        return nil if records.empty? && outcome[:total_workspace_atoms].zero?
 
-        scope_name = if room&.category_id.present?
-          AiConstants::Memory::Scope::NEURON
-        else
-          AiConstants::Memory::Scope::WORKSPACE
+        stats = {
+          AiConstants::Memory::StatField::TOTAL_MATCHING_ATOMS => outcome[:total_matching_atoms],
+          AiConstants::Memory::StatField::SHOWN_ATOMS => records.size,
+          AiConstants::Memory::StatField::TOTAL_WORKSPACE_ATOMS => outcome[:total_workspace_atoms]
+        }
+        if date_range
+          stats[AiConstants::Memory::StatField::DATE_RANGE] = "#{date_range.begin.to_date.iso8601}..#{date_range.end.to_date.iso8601}"
         end
 
+        meetings = fit_within_budget(records.map { |atom| serialize_atom(atom, query: normalized_query) })
+        stats[AiConstants::Memory::StatField::SHOWN_ATOMS] = meetings.size
+
         payload = {
-          AiConstants::Memory::PayloadKey::MEMORY_SCOPE => scope_name,
-          AiConstants::Memory::PayloadKey::MEETINGS     => records.map { |atom| serialize_atom(atom, query: query.to_s.strip) }
+          AiConstants::Memory::PayloadKey::MEMORY_SCOPE => outcome[:scope_name],
+          AiConstants::Memory::PayloadKey::STATS => stats,
+          AiConstants::Memory::PayloadKey::MEETINGS => meetings
         }
 
         toon = Ai::ToonService.encode(payload)
@@ -31,36 +67,107 @@ module Ai
         nil
       end
 
+      def extract_date_range(query, reference_time: Time.current)
+        text = query.to_s.downcase
+        return nil if text.blank?
+
+        zone_now = reference_time.in_time_zone(Current.timezone.presence || "UTC")
+
+        if text.match?(/\btoday\b/)
+          return zone_now.beginning_of_day..zone_now.end_of_day
+        elsif text.match?(/\byesterday\b/)
+          day = zone_now - 1.day
+          return day.beginning_of_day..day.end_of_day
+        elsif text.match?(/\bthis\s+week\b/)
+          return zone_now.beginning_of_week..zone_now.end_of_week
+        elsif text.match?(/\blast\s+week\b/)
+          week = zone_now - 1.week
+          return week.beginning_of_week..week.end_of_week
+        elsif text.match?(/\bthis\s+month\b/)
+          return zone_now.beginning_of_month..zone_now.end_of_month
+        elsif text.match?(/\blast\s+month\b/)
+          month = zone_now.prev_month
+          return month.beginning_of_month..month.end_of_month
+        elsif (m = text.match(/\b(?:last|past)\s+(\d{1,2})\s+(day|days|week|weeks|month|months)\b/))
+          amount = m[1].to_i
+          unit = m[2]
+          return nil if amount <= 0
+
+          start_at = case unit
+          when "day", "days"
+            (zone_now - [ amount - 1, 0 ].max.days).beginning_of_day
+          when "week", "weeks"
+            (zone_now - amount.weeks).beginning_of_day
+          else
+            (zone_now - amount.months).beginning_of_day
+          end
+          return start_at..zone_now.end_of_day
+        end
+
+        month_pattern = MONTH_NAMES.keys.join("|")
+        if (m = text.match(/\b(?:in\s+)?(#{month_pattern})(?:\s+(20\d{2}))?\b/))
+          month_num = MONTH_NAMES[m[1]]
+          year = m[2]&.to_i || infer_month_year(month_num, zone_now)
+          target = zone_now.change(year: year, month: month_num, day: 1)
+          return target.beginning_of_month..target.end_of_month
+        end
+
+        nil
+      end
+
       private
 
-      def collect_records(user:, query:, room:, atom_id:)
+      def infer_month_year(month_num, zone_now)
+        month_num > zone_now.month ? zone_now.year - 1 : zone_now.year
+      end
+
+      def collect_records(user:, query:, room:, atom_id:, date_range:)
+        base_scope = user.atoms.kept.includes(:transcripts, :category)
+        total_workspace_atoms = user.atoms.kept.count
+        scoped_to_neuron = room&.category_id.present?
+        scope_name = scoped_to_neuron ? AiConstants::Memory::Scope::NEURON : AiConstants::Memory::Scope::WORKSPACE
+        scope = scoped_to_neuron ? base_scope.in_category(room.category_id) : base_scope
+
+        pinned = nil
+        if atom_id.present?
+          pinned = base_scope.find_by(id: atom_id)
+        end
+
+        search_terms = extract_search_terms(query)
+        candidates = run_filtered_query(scope, search_terms: search_terms, date_range: date_range)
+
+        # Fallback from empty neuron slice to full workspace so cross-neuron
+        # CEO questions ("meetings with Guts last month") never dead-end.
+        if scoped_to_neuron && candidates[:records].empty? && atom_id.blank? && (search_terms.any? || date_range.present?)
+          candidates = run_filtered_query(base_scope, search_terms: search_terms, date_range: date_range)
+          scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK if candidates[:records].any?
+        end
+
         results = []
         seen_ids = {}
         max_results = AiConstants::Memory::MAX_RESULTS
 
-        if atom_id.present?
-          pinned = user.atoms.kept.includes(:transcripts).find_by(id: atom_id)
-          if pinned
-            results << pinned
-            seen_ids[pinned.id] = true
-          end
+        if pinned
+          results << pinned
+          seen_ids[pinned.id] = true
         end
 
-        scope = user.atoms.kept.includes(:transcripts)
-        scope = scope.in_category(room.category_id) if room&.category_id.present?
+        candidates[:records].each do |atom|
+          next if seen_ids[atom.id]
 
-        if query.present?
-          matched = search_atoms(scope, query)
-          matched.each do |atom|
-            next if seen_ids[atom.id]
-
-            results << atom
-            seen_ids[atom.id] = true
-            break if results.size >= max_results
-          end
+          results << atom
+          seen_ids[atom.id] = true
+          break if results.size >= max_results
         end
 
-        if results.size < max_results
+        total_matching = candidates[:total_count]
+        if pinned && !seen_ids.empty? && total_matching.zero? && date_range.nil? && search_terms.empty?
+          total_matching = results.size
+        end
+
+        # If no specific filter matched at all and no date constraint was given,
+        # attach recent workspace atoms so general greetings still have context.
+        if results.size < max_results && date_range.nil? && search_terms.empty?
           scope.recent.limit(max_results - results.size).each do |atom|
             next if seen_ids[atom.id]
 
@@ -69,54 +176,123 @@ module Ai
           end
         end
 
-        results
+        {
+          records: results,
+          total_matching_atoms: total_matching,
+          total_workspace_atoms: total_workspace_atoms,
+          scope_name: scope_name
+        }
       end
 
-      def search_atoms(scope, query)
+      def run_filtered_query(scope, search_terms:, date_range:)
+        filtered = apply_date_range(scope, date_range)
         max_results = AiConstants::Memory::MAX_RESULTS
-        raw_terms = query.downcase.scan(/[\p{L}\p{N}\p{M}]{2,}/).uniq
-        sanitized_terms = (raw_terms - AiConstants::Memory::STOPWORDS).presence || raw_terms
-        sanitized_terms = sanitized_terms.first(AiConstants::Memory::MAX_SEARCH_TERMS)
-        return scope.recent.limit(max_results) if sanitized_terms.empty?
 
-        like_clauses = sanitized_terms.map do |term|
+        if search_terms.empty?
+          count = filtered.count
+          records = filtered.order(Arel.sql("COALESCE(atoms.meeting_started_at, atoms.created_at) DESC"))
+                            .limit(max_results)
+                            .to_a
+          return { records: records, total_count: count }
+        end
+
+        matched_ids = find_matching_ids(filtered, search_terms)
+        return { records: [], total_count: 0 } if matched_ids.empty?
+
+        loaded = filtered.where(id: matched_ids).to_a
+        ranked = rank_atoms(loaded, search_terms)
+        {
+          records: ranked.first(max_results),
+          total_count: matched_ids.size
+        }
+      end
+
+      def apply_date_range(scope, date_range)
+        return scope if date_range.nil?
+
+        scope.where(
+          "COALESCE(atoms.meeting_started_at, atoms.created_at) BETWEEN ? AND ?",
+          date_range.begin.utc,
+          date_range.end.utc
+        )
+      end
+
+      def extract_search_terms(query)
+        raw_terms = query.downcase.scan(/[\p{L}\p{M}\p{N}]{2,}/).uniq
+        meaningful = (raw_terms - AiConstants::Memory::STOPWORDS).reject do |term|
+          MONTH_NAMES.key?(term) || term.match?(/\A\d+\z/)
+        end
+        meaningful.first(AiConstants::Memory::MAX_SEARCH_TERMS)
+      end
+
+      def find_matching_ids(scope, terms)
+        like_clauses = terms.map do |term|
           pattern = "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
           [
-            "atoms.title ILIKE ? OR atoms.note ILIKE ? OR atoms.summary_blocks::text ILIKE ? OR atoms.entities::text ILIKE ? OR array_to_string(atoms.keywords, ' ') ILIKE ?",
-            [ pattern, pattern, pattern, pattern, pattern ]
+            "atoms.title ILIKE ? OR atoms.note ILIKE ? OR atoms.summary_blocks::text ILIKE ? OR atoms.entities::text ILIKE ? OR atoms.transcript_segments::text ILIKE ? OR array_to_string(atoms.keywords, ' ') ILIKE ?",
+            [ pattern, pattern, pattern, pattern, pattern, pattern ]
           ]
         end
 
         or_sql = like_clauses.map(&:first).join(" OR ")
         or_binds = like_clauses.flat_map(&:last)
+        or_tsquery = terms.join(" | ")
 
-        or_tsquery = sanitized_terms.join(" | ")
-        fts_atoms = scope.where("atoms.search_vector @@ to_tsquery('simple', ?)", or_tsquery)
-                         .recent
-                         .limit(max_results)
-                         .to_a
-        return fts_atoms if fts_atoms.size >= max_results
+        fts_ids = scope.where("atoms.search_vector @@ to_tsquery('simple', ?)", or_tsquery).pluck(:id)
+        keyword_ids = scope.where("atoms.keywords && ARRAY[?]::varchar[]", terms).pluck(:id)
+        ilike_ids = scope.where(or_sql, *or_binds).pluck(:id)
 
-        keyword_atoms = scope.where("atoms.keywords && ARRAY[?]::varchar[]", sanitized_terms)
-                             .recent
-                             .limit(max_results)
-                             .to_a
+        transcript_likes = terms.map { "recording_transcripts.text ILIKE ?" }.join(" OR ")
+        transcript_binds = terms.map { |term| "%#{ActiveRecord::Base.sanitize_sql_like(term)}%" }
+        transcript_ids = scope.joins(:transcripts)
+                              .where(transcript_likes, *transcript_binds)
+                              .distinct
+                              .pluck(:id)
 
-        ilike_atoms = scope.where(or_sql, *or_binds)
-                           .recent
-                           .limit(max_results)
-                           .to_a
+        (fts_ids + keyword_ids + ilike_ids + transcript_ids).uniq
+      end
 
-        transcript_likes = sanitized_terms.map { "recording_transcripts.text ILIKE ?" }.join(" OR ")
-        transcript_binds = sanitized_terms.map { |term| "%#{ActiveRecord::Base.sanitize_sql_like(term)}%" }
-        transcript_atoms = scope.joins(:transcripts)
-                                .where(transcript_likes, *transcript_binds)
-                                .distinct
-                                .recent
-                                .limit(max_results)
-                                .to_a
+      def rank_atoms(atoms, terms)
+        atoms.sort_by do |atom|
+          score = relevance_score(atom, terms)
+          timestamp = (atom.meeting_started_at || atom.created_at).to_i
+          [ -score, -timestamp ]
+        end
+      end
 
-        (fts_atoms + keyword_atoms + ilike_atoms + transcript_atoms).uniq(&:id).first(max_results)
+      def relevance_score(atom, terms)
+        title_down = atom.title.to_s.downcase
+        entities_down = atom.entities.to_s.downcase
+        keywords_down = Array(atom.keywords).join(" ").downcase
+        speakers_down = speaker_names_for(atom).join(" ").downcase
+        body_down = [
+          atom.note.to_s,
+          Array(atom.summary_blocks).map(&:to_s).join(" "),
+          atom.transcripts.map(&:text).join(" ")
+        ].join(" ").downcase
+
+        score = 0
+        terms.each do |term|
+          term_matched = false
+          if title_down.include?(term)
+            score += 5
+            term_matched = true
+          end
+          if entities_down.include?(term) || speakers_down.include?(term)
+            score += 6
+            term_matched = true
+          end
+          if keywords_down.include?(term)
+            score += 4
+            term_matched = true
+          end
+          if body_down.include?(term)
+            score += 2
+            term_matched = true
+          end
+          score += 3 if term_matched
+        end
+        score
       end
 
       def serialize_atom(atom, query:)
@@ -126,23 +302,54 @@ module Ai
         excerpt = transcript_excerpt(atom, query)
         max_summary = AiConstants::Memory::MAX_SUMMARY_CHARS
         fields = AiConstants::Memory::AtomField
+        speakers = speaker_names_for(atom)
 
         {
           fields::ID                 => atom.id,
           fields::TITLE              => atom.title,
           fields::SOURCE             => atom.source,
+          fields::NEURON             => atom.category&.name,
           fields::DATE               => (atom.meeting_started_at || atom.created_at)&.utc&.iso8601,
           fields::KEYWORDS           => Array(atom.keywords).join(", "),
           fields::ENTITIES           => atom.entities.presence,
+          fields::SPEAKERS           => speakers.join(", ").presence,
           fields::NOTE               => atom.note.to_s.strip.truncate(max_summary),
           fields::SUMMARY            => summary.truncate(max_summary),
           fields::TRANSCRIPT_EXCERPT => excerpt
         }.compact_blank
       end
 
+      def fit_within_budget(serialized_atoms)
+        budget = AiConstants::Memory::MAX_TOTAL_CHARS
+        selected = []
+        used = 0
+
+        serialized_atoms.each do |entry|
+          entry_size = entry.to_s.length
+          break if selected.any? && (used + entry_size > budget)
+
+          selected << entry
+          used += entry_size
+        end
+
+        selected
+      end
+
+      def speaker_names_for(atom)
+        people = Array(atom.entities&.dig("people")).map(&:to_s).map(&:strip)
+        transcript_speakers = Array(atom.transcript_segments).filter_map do |seg|
+          name = seg["speaker"].to_s.strip
+          next if name.blank? || name.match?(/\A(Speaker|Unknown)\s*\d*\z/i)
+
+          name
+        end
+
+        (people + transcript_speakers).reject(&:blank?).uniq.first(10)
+      end
+
       def transcript_excerpt(atom, query)
         max_chars = AiConstants::Memory::MAX_TRANSCRIPT_EXCERPT_CHARS
-        term = query.downcase.scan(/[\p{L}\p{N}\p{M}]{3,}/).first
+        term = extract_search_terms(query).first
         if term.present? && atom.transcripts.any?
           row = atom.transcripts.sort_by(&:sequence_index).find { |slice| slice.text.to_s.downcase.include?(term) }
           return row.text.to_s.strip.truncate(max_chars) if row

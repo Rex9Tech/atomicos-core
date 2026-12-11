@@ -19,6 +19,8 @@ RUN apt-get update -qq && \
       ffmpeg \
       fontconfig \
       fonts-dejavu-core \
+      fonts-noto-core \
+      fonts-sil-padauk \
       libjemalloc2 \
       libvips \
       librsvg2-bin \

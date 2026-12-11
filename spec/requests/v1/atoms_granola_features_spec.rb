@@ -282,4 +282,27 @@ RSpec.describe "V1 Atoms Granola Features API", type: :request do
     post "/v1/atoms/#{owner_atom.id}/follow-up-draft", headers: other_headers
     expect(response).to have_http_status(:not_found)
   end
+
+  it "lists confirmed reminders across all user atoms sorted by completion and due date" do
+    user.atoms.create!(
+      title: "Board Prep",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      metadata: {
+        "reminders" => [
+          { "id" => "r_done", "title" => "Send deck", "kind" => "task", "status" => AtomConstants::ReminderStatus::CONFIRMED, "completed" => true, "due_at" => "2026-12-09T10:00:00Z" },
+          { "id" => "r_prop", "title" => "Unconfirmed item", "kind" => "task", "status" => AtomConstants::ReminderStatus::PROPOSED, "completed" => false },
+          { "id" => "r_active", "title" => "Call investor", "kind" => "meeting", "status" => AtomConstants::ReminderStatus::CONFIRMED, "completed" => false, "due_at" => "2026-12-12T09:00:00Z" }
+        ]
+      }
+    )
+
+    get "/v1/atoms/reminders", headers: headers
+
+    expect(response).to have_http_status(:ok)
+    reminders = response_data.fetch("reminders")
+    expect(reminders.map { |r| r["id"] }).to eq(%w[r_active r_done])
+    expect(reminders.first["atom_title"]).to eq("Board Prep")
+    expect(response_data.fetch("counts")).to eq("active" => 1, "completed" => 1, "total" => 2)
+  end
 end

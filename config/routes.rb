@@ -466,6 +466,7 @@ Rails.application.routes.draw do
     scope "ai", controller: "ai" do
       post "chat", action: :create_chat
       get "history", action: :read_history
+      get "presets", action: :read_presets
       delete "clear", action: :destroy_clear
       put "rename", action: :update_rename
       get "rooms", action: :read_rooms
@@ -490,6 +491,7 @@ Rails.application.routes.draw do
     resources :atoms do
       collection do
         get :read_recap, path: "recap"
+        get :read_reminders, path: "reminders"
         post :create_prep_brief, path: "prep-brief"
         post :create_from_note, path: "from-note"
         post :create_from_url, path: "from-url"

@@ -257,6 +257,50 @@ module AiConstants
     ALL = [ CHAT, SUMMARIZE, TRANSLATE, ANALYZE ].freeze
   end
 
+  module SlashPresetKey
+    EXEC_BRIEF   = "exec_brief".freeze
+    FOLLOW_UP    = "follow_up".freeze
+    DECISIONS    = "decisions".freeze
+    ACTION_PLAN  = "action_plan".freeze
+    BOARD_UPDATE = "board_update".freeze
+    RISK_AUDIT   = "risk_audit".freeze
+    CLIENT_RECAP = "client_recap".freeze
+    ONE_ON_ONE   = "one_on_one".freeze
+
+    ALL = [
+      EXEC_BRIEF,
+      FOLLOW_UP,
+      DECISIONS,
+      ACTION_PLAN,
+      BOARD_UPDATE,
+      RISK_AUDIT,
+      CLIENT_RECAP,
+      ONE_ON_ONE
+    ].freeze
+
+    KEY_TO_COMMAND = {
+      EXEC_BRIEF   => "/exec-brief",
+      FOLLOW_UP    => "/follow-up",
+      DECISIONS    => "/decisions",
+      ACTION_PLAN  => "/action-plan",
+      BOARD_UPDATE => "/board-update",
+      RISK_AUDIT   => "/risk-audit",
+      CLIENT_RECAP => "/client-recap",
+      ONE_ON_ONE   => "/1on1-prep"
+    }.freeze
+
+    COMMAND_MAP = KEY_TO_COMMAND.invert.merge(
+      "/exec_brief"   => EXEC_BRIEF,
+      "/follow_up"    => FOLLOW_UP,
+      "/action_plan"  => ACTION_PLAN,
+      "/board_update" => BOARD_UPDATE,
+      "/risk_audit"   => RISK_AUDIT,
+      "/client_recap" => CLIENT_RECAP,
+      "/1on1_prep"    => ONE_ON_ONE,
+      "/one_on_one"   => ONE_ON_ONE
+    ).freeze
+  end
+
   module AnalysisType
     SENTIMENT = "sentiment".freeze
     ENTITIES  = "entities".freeze
@@ -329,7 +373,7 @@ module AiConstants
         max_output_tokens:    MAX_OUTPUT_TOKENS,
         context_max_tokens:   CONTEXT_MAX_TOKENS,
         history_max_messages: HISTORY_MAX_MESSAGES,
-        system_prompt:        nil
+        system_prompt:        "Answer directly in clean, copy-ready markdown using facts, dates, people, and numbers from the workspace memory. Omit filler phrases, apologies, em-dashes, and hollow summary wrap-ups.".freeze
       }.freeze,
       ProfileKey::SUMMARIZE => {
         name:                 "Summarize".freeze,
@@ -337,7 +381,7 @@ module AiConstants
         max_output_tokens:    500,
         context_max_tokens:   MAX_OUTPUT_TOKENS,
         history_max_messages: 1,
-        system_prompt:        "Summarize the following text concisely.".freeze
+        system_prompt:        "Summarize the text concisely in direct plain language. Lead with the outcome, then key facts and numbers. Do not use em-dashes or promotional buzzwords.".freeze
       }.freeze,
       ProfileKey::TRANSLATE => {
         name:                 "Translate".freeze,
@@ -353,9 +397,88 @@ module AiConstants
         max_output_tokens:    500,
         context_max_tokens:   MAX_OUTPUT_TOKENS,
         history_max_messages: 1,
-        system_prompt:        "Analyze the following text and provide concise insights.".freeze
+        system_prompt:        "Analyze the following text and provide direct, evidence-backed findings without filler.".freeze
       }.freeze
     }.freeze
+
+    STYLE_GUARD = "Output paste-ready markdown only (no intro chatter or closing fluff). Use direct human prose, exact names, dates, and numbers. Never use Unicode em-dashes or vague hype words.".freeze
+
+    SLASH_PROFILES = {
+      SlashPresetKey::EXEC_BRIEF => {
+        name:                 "Executive Brief".freeze,
+        description:          "30-second CEO rundown: bottom line, decisions, blockers, next moves".freeze,
+        temperature:          0.3,
+        max_output_tokens:    900,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Write a tight 30-second Executive Brief ready to paste to leadership:\n**Bottom Line**: One factual sentence on status and outcome.\n**Decisions Locked**: Bullet list with owner and date.\n**Blockers & Risks**: Concrete issues waiting on a decision.\n**Next 48 Hours**: Top 3 actions with owners.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::FOLLOW_UP => {
+        name:                 "Follow-Up Email".freeze,
+        description:          "Ready-to-send post-meeting email with owners and deadlines".freeze,
+        temperature:          0.4,
+        max_output_tokens:    900,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Draft a concise post-meeting follow-up email ready to copy and send:\n**Subject**: Short action-focused subject line\nThen write a clear 2-line opening, followed by bulleted **Agreed Next Steps** (`[Owner] - Action - Due Date`) and **Open Questions** if any. Keep the tone polite, direct, and human.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::DECISIONS => {
+        name:                 "Decision Log".freeze,
+        description:          "Clean log of approved calls, owners, rationale, and unresolved items".freeze,
+        temperature:          0.2,
+        max_output_tokens:    1_000,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Extract a clean Decision Log ready to copy into project docs:\n**Approved Decisions**: `- **Decision**: Rationale (Owner, Effective Date)`\n**Deferred / Unresolved**: Items that still need an owner or sign-off.\nOnly list decisions grounded in the notes.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::ACTION_PLAN => {
+        name:                 "Action Plan".freeze,
+        description:          "Prioritized task checklist with owner, deadline, and dependency".freeze,
+        temperature:          0.2,
+        max_output_tokens:    1_000,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Build a prioritized execution checklist ready to copy into a task tracker:\nGroup by **Now (This Week)** and **Next**, formatted as:\n- [ ] **[Owner]** Task description (Due: Date, Depends on: X if mentioned)\nOrder highest impact first.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::BOARD_UPDATE => {
+        name:                 "Board Update".freeze,
+        description:          "Investor and board summary covering metrics, wins, risks, and asks".freeze,
+        temperature:          0.3,
+        max_output_tokens:    1_200,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Format a crisp Board & Investor Update ready to copy:\n**Headline**: Key takeaway in 1 sentence.\n**Progress & Metrics**: Concrete numbers, milestones shipped, and customer traction.\n**Risks & Misses**: Honest gaps and mitigation plan.\n**Asks from Board/Leadership**: Specific introductions, approvals, or resources needed.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::RISK_AUDIT => {
+        name:                 "Risk Audit".freeze,
+        description:          "Spot hidden assumptions, bottlenecks, and unanswered questions".freeze,
+        temperature:          0.3,
+        max_output_tokens:    1_000,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Audit the meeting context for execution risk:\n**Single Points of Failure & Blockers**\n**Unstated Assumptions** (things assumed true without evidence)\n**Missed Follow-Ups / Open Tensions**\n**Recommended Mitigations** (concrete owner and next check).\nBe blunt and factual.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::CLIENT_RECAP => {
+        name:                 "Client Recap".freeze,
+        description:          "External shareable summary without internal chatter".freeze,
+        temperature:          0.4,
+        max_output_tokens:    900,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Write an external client-safe recap ready to paste into WhatsApp, Slack, or Telegram:\nExclude internal complaints, pricing drafts, or internal-only side remarks. Include:\n**What We Aligned On**\n**Timeline & Next Deliverables** (Owner and Date)\n**What We Need From Your Side**.\n#{STYLE_GUARD}".freeze
+      }.freeze,
+      SlashPresetKey::ONE_ON_ONE => {
+        name:                 "1:1 Prep".freeze,
+        description:          "Talking points, open commitments, and blockers with a teammate".freeze,
+        temperature:          0.3,
+        max_output_tokens:    900,
+        context_max_tokens:   MAX_OUTPUT_TOKENS,
+        history_max_messages: HISTORY_MAX_MESSAGES,
+        system_prompt:        "Prepare a focused 1:1 agenda based on recent interactions and notes:\n**Open Commitments Since Last Sync**\n**Wins to Recognize**\n**Hard Topics / Blockers to Address Directly**\n**Questions to Ask**.\nCite exact dates and prior meetings where available.\n#{STYLE_GUARD}".freeze
+      }.freeze
+    }.freeze
+
+    ALL_PROFILES = PROFILES.merge(SLASH_PROFILES).freeze
   end
 
   module Filter
@@ -370,12 +493,13 @@ module AiConstants
   end
 
   module Memory
-    MAX_RESULTS                  = 6
+    MAX_RESULTS                  = 15
     MAX_SEARCH_TERMS             = 6
     MAX_FALLBACK_SEGMENTS        = 4
-    MAX_TRANSCRIPT_EXCERPT_CHARS = 500
-    MAX_SUMMARY_CHARS            = 900
-    HEADER                       = "Relevant meeting & note memory (TOON):".freeze
+    MAX_TRANSCRIPT_EXCERPT_CHARS = 450
+    MAX_SUMMARY_CHARS            = 750
+    MAX_TOTAL_CHARS              = 12_000
+    HEADER                       = "Workspace memory context (TOON). Report exact counts from memory_stats and cite dates, speakers, and decisions accurately:".freeze
     LOG_PREFIX                   = "[Ai::MemoryRetriever]".freeze
 
     STOPWORDS = %w[
@@ -383,25 +507,39 @@ module AiConstants
       will would can could should may might have has had the a an and or but
       in on at to for of with by from about into through during before after
       we you they our your their this that these those me my us
+      meeting meetings note notes atom atoms talk talked discuss discussed
+      recap summary summarize tell many total count give show list
+      last this past yesterday today week weeks month months day days year years
     ].freeze
 
     module Scope
-      NEURON    = "neuron".freeze
-      WORKSPACE = "workspace".freeze
+      NEURON             = "neuron".freeze
+      WORKSPACE          = "workspace".freeze
+      WORKSPACE_FALLBACK = "workspace_fallback".freeze
     end
 
     module PayloadKey
       MEMORY_SCOPE = "memory_scope".freeze
+      STATS        = "memory_stats".freeze
       MEETINGS     = "meetings".freeze
+    end
+
+    module StatField
+      DATE_RANGE            = "date_range".freeze
+      TOTAL_MATCHING_ATOMS  = "total_matching_atoms".freeze
+      SHOWN_ATOMS           = "shown_atoms".freeze
+      TOTAL_WORKSPACE_ATOMS = "total_workspace_atoms".freeze
     end
 
     module AtomField
       ID                 = "id".freeze
       TITLE              = "title".freeze
       SOURCE             = "source".freeze
+      NEURON             = "neuron".freeze
       DATE               = "date".freeze
       KEYWORDS           = "keywords".freeze
       ENTITIES           = "entities".freeze
+      SPEAKERS           = "speakers".freeze
       NOTE               = "note".freeze
       SUMMARY            = "summary".freeze
       TRANSCRIPT_EXCERPT = "transcript_excerpt".freeze

@@ -341,4 +341,33 @@ RSpec.describe "V1::AiController", type: :request do
       end
     end
   end
+
+  describe "GET /v1/ai/presets and /slash routing" do
+    let!(:room) { create(:chat_room, user: user, title: "CEO Ask") }
+
+    it "returns seeded CEO slash presets" do
+      get "/v1/ai/presets", headers: headers
+
+      expect(response).to have_http_status(:ok)
+      presets = response_data.fetch("presets")
+      commands = presets.map { |item| item["command"] }
+      expect(commands).to include("/exec-brief", "/follow-up", "/decisions", "/action-plan", "/board-update")
+    end
+
+    it "routes leading slash commands to the matching seeded CEO profile" do
+      msg = create(:chat_message, room: room, role: "user", content: "/exec-brief focus on sales")
+      fake_job = instance_double(ActiveJob::Base, job_id: "job-slash")
+      result = Chat::MessageService::Result.new(message: msg, job: fake_job, operation_id: "op-slash")
+      allow(Chat::MessageService).to receive(:queue_ai_response!).and_return(result)
+
+      post "/v1/ai/chat",
+           params: { room_id: room.id, message: "/exec-brief focus on sales" },
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(Chat::MessageService).to have_received(:queue_ai_response!).with(
+        hash_including(profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF)
+      )
+    end
+  end
 end

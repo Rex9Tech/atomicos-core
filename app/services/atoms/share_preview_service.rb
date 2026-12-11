@@ -14,7 +14,7 @@ module Atoms
     MAX_TITLE_CHARS_PER_LINE = 38
     MAX_SUMMARY_CHARS_PER_LINE = 64
     RSVG_CONVERT = "rsvg-convert".freeze
-    FONT_FAMILY = "DejaVu Sans, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif".freeze
+    FONT_FAMILY = "DejaVu Sans, Noto Sans Myanmar, Padauk, Myanmar MN, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif".freeze
 
     class << self
       def build_metadata(atom, token: nil)
@@ -76,14 +76,42 @@ module Atoms
       def extract_summary_excerpt(atom)
         return "" if atom.blank?
 
+        normalized_title = normalize_heading(atom.title)
         raw_blocks = Array(atom.summary_blocks).filter_map do |block|
-          block.is_a?(Hash) ? (block["text"] || block[:text]) : block.to_s
-        end
-        joined = raw_blocks.join(" ")
-        return "" if joined.blank?
+          raw = block.is_a?(Hash) ? (block["text"] || block[:text] || block["content"] || block[:content]) : block.to_s
+          cleaned = strip_markdown(raw.to_s)
+          next if cleaned.blank?
 
-        plain = strip_markdown(joined)
+          cleaned
+        end
+        return "" if raw_blocks.empty?
+
+        if normalized_title.present? && normalize_heading(raw_blocks.first) == normalized_title
+          raw_blocks = raw_blocks.drop(1)
+        end
+        return "" if raw_blocks.empty?
+
+        plain = strip_leading_title_prefix(raw_blocks.join(" ").gsub(/\s+/, " ").strip, atom.title)
+        return "" if plain.blank?
+
         truncate_text(plain, MAX_DESCRIPTION_CHARS)
+      end
+
+      def strip_leading_title_prefix(plain, title)
+        clean_title = strip_markdown(title.to_s)
+        return plain if clean_title.blank?
+
+        pattern = /\A#{Regexp.escape(clean_title)}(?:[\s:.\-]+|\z)/i
+        return plain unless plain.match?(pattern)
+
+        plain.sub(pattern, "").strip
+      end
+
+      def normalize_heading(value)
+        strip_markdown(value.to_s)
+          .downcase
+          .gsub(/[^\p{L}\p{M}\p{N}]+/, " ")
+          .strip
       end
 
       def strip_markdown(text)
@@ -91,7 +119,7 @@ module Atoms
           .gsub(/```[\s\S]*?```/, " ")
           .gsub(/`([^`]*)`/, '\1')
           .gsub(/\[([^\]]+)\]\([^\)]+\)/, '\1')
-          .gsub(/^[#>\-\*\+\s]+/, "")
+          .gsub(/^\s*[#>\-\*\+]+\s*/, "")
           .gsub(/(\*{1,3}|_{1,3}|~~)/, "")
           .gsub(/\s+/, " ")
           .strip

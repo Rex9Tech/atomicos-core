@@ -5,7 +5,7 @@ module Ai
   class ProfileService
     Error = Class.new(StandardError)
 
-    DEFAULTS = AiConstants::Defaults::PROFILES
+    DEFAULTS = AiConstants::Defaults::ALL_PROFILES
 
     PRICE_KEYS = %i[
       input_cost_per_million
@@ -184,7 +184,7 @@ module Ai
       def resolve!(key)
         normalized_key = key.presence || AiConstants::ProfileKey::CHAT
         profile = Ai::Profile.with_discarded.find_by(key: normalized_key)
-        if profile.nil? && AiConstants::ProfileKey::ALL.include?(normalized_key)
+        if profile.nil? && DEFAULTS.key?(normalized_key)
           profile = create_default!(normalized_key)
         end
         raise Error, "Unknown AI profile: #{normalized_key}" unless profile
@@ -194,7 +194,48 @@ module Ai
       end
 
       def create_defaults!
-        AiConstants::ProfileKey::ALL.each { |key| create_default!(key) }
+        DEFAULTS.each_key { |key| create_default!(key) }
+      end
+
+      def slash_presets
+        ensure_defaults!
+        order_index = AiConstants::SlashPresetKey::ALL.each_with_index.to_h
+        profiles = Ai::Profile.kept.enabled.where.not(key: AiConstants::ProfileKey::ALL).to_a
+        profiles.sort_by! { |p| [ order_index.fetch(p.key, 999), p.name.to_s.downcase ] }
+
+        profiles.map do |profile|
+          {
+            key: profile.key,
+            command: command_for(profile.key),
+            name: profile.name,
+            description: preset_description_for(profile)
+          }
+        end
+      end
+
+      def command_for(key)
+        AiConstants::SlashPresetKey::KEY_TO_COMMAND[key.to_s] || "/#{key.to_s.tr('_', '-')}"
+      end
+
+      def resolve_slash_command(content)
+        text = content.to_s.strip
+        match = text.match(/\A(\/[a-z0-9_-]+)(?:\s+(.*))?\z/mi)
+        return nil unless match
+
+        raw_command = match[1].downcase
+        remainder = match[2].to_s.strip
+        ensure_defaults!
+
+        mapped_key = AiConstants::SlashPresetKey::COMMAND_MAP[raw_command] || raw_command.delete_prefix("/").tr("-", "_")
+        profile = Ai::Profile.kept.enabled.find_by(key: mapped_key)
+        return nil unless profile
+
+        effective_content = remainder.presence || "Apply #{command_for(profile.key)} to the attached context."
+        {
+          profile_key: profile.key,
+          command: command_for(profile.key),
+          content: effective_content
+        }
       end
 
       def prompt_for(profile, **values)
@@ -260,13 +301,22 @@ module Ai
       end
 
       def ensure_defaults!
-        return if Ai::Profile.where(key: AiConstants::ProfileKey::ALL).count >= AiConstants::ProfileKey::ALL.size
+        expected_keys = DEFAULTS.keys
+        return if Ai::Profile.where(key: expected_keys).count >= expected_keys.size
 
         create_defaults!
       end
 
+      def preset_description_for(profile)
+        default_desc = AiConstants::Defaults::SLASH_PROFILES.dig(profile.key, :description)
+        return default_desc if default_desc.present?
+
+        first_line = profile.system_prompt.to_s.lines.first.to_s.strip
+        first_line.truncate(90).presence || profile.name
+      end
+
       def create_default!(key)
-        attributes = DEFAULTS.fetch(key)
+        attributes = DEFAULTS.fetch(key).except(:description)
         default_provider = AiConstants::Provider.default_provider
         profile = Ai::Profile.with_discarded.find_or_create_by!(key: key) do |record|
           record.assign_attributes(

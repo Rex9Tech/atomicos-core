@@ -3841,6 +3841,9 @@ components:
         atom_title:
           type: string
           nullable: true
+        profile_key:
+          type: string
+          nullable: true
         system_prompt:
           type: string
           nullable: true
@@ -19990,6 +19993,61 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
+  "/v1/atoms/reminders":
+    get:
+      tags:
+        - Atoms
+      summary: List approved reminders across all user atoms
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
   "/v1/atoms/prep-brief":
     post:
       tags:
@@ -21261,6 +21319,56 @@ paths:
       tags:
         - AI
       summary: Get AI conversation history
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+  "/v1/ai/presets":
+    get:
+      tags:
+        - AI
+      summary: List enabled CEO slash-command AI presets
       parameters:
         - name: X-Locale
           in: header

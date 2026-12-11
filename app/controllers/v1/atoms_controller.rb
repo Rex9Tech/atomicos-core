@@ -109,6 +109,47 @@ class V1::AtomsController < V1::ApplicationController
     )
   end
 
+  # GET /v1/atoms/reminders
+  def read_reminders
+    status_filter = reminder_filter_params[:status].to_s.strip.downcase.presence || AtomConstants::ReminderStatus::CONFIRMED
+    include_all = status_filter == "all"
+
+    atoms_with_reminders = current_user.atoms
+                                       .kept
+                                       .where("jsonb_array_length(COALESCE(metadata->'reminders', '[]'::jsonb)) > 0")
+                                       .select(:id, :title, :category_id, :meeting_started_at, :created_at, :metadata)
+
+    collected = []
+    atoms_with_reminders.each do |atom|
+      Array(atom.metadata.reminders).each_with_index do |item, idx|
+        next unless item.is_a?(Hash)
+
+        item_status = Atom::Metadata.reminder_status_for(item)
+        next if item_status == AtomConstants::ReminderStatus::DISMISSED
+        next unless include_all || item_status == status_filter
+
+        collected << serialize_user_reminder(atom, item, idx, item_status)
+      end
+    end
+
+    sorted = sort_user_reminders(collected)
+    completed_count = sorted.count { |entry| entry[:completed] }
+    active_count = sorted.size - completed_count
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::ATOMS_FETCHED),
+      data: {
+        reminders: sorted,
+        counts: {
+          active: active_count,
+          completed: completed_count,
+          total: sorted.size
+        }
+      }
+    )
+  end
+
   # POST /v1/atoms/prep-brief
   def create_prep_brief
     brief_args = prep_brief_params
@@ -743,6 +784,46 @@ class V1::AtomsController < V1::ApplicationController
 
   def prep_brief_params
     params.permit(:title, :start_at, attendees: [])
+  end
+
+  def reminder_filter_params
+    params.permit(:status)
+  end
+
+  def serialize_user_reminder(atom, item, idx, item_status)
+    {
+      id: Atom::Metadata.reminder_id_for(item, idx),
+      atom_id: atom.id,
+      atom_title: atom.title,
+      category_id: atom.category_id,
+      title: item[AtomConstants::ReminderKey::TITLE].to_s,
+      kind: item[AtomConstants::ReminderKey::KIND].to_s.presence || AtomConstants::ReminderKind::TASK,
+      status: item_status,
+      due_at: item[AtomConstants::ReminderKey::DUE_AT],
+      remind_at: item[AtomConstants::ReminderKey::REMIND_AT],
+      completed: item[AtomConstants::ReminderKey::COMPLETED] == true,
+      notified_at: item["notified_at"]
+    }
+  end
+
+  def sort_user_reminders(items)
+    items.sort_by do |entry|
+      completed = entry[:completed] ? 1 : 0
+      due = parse_sort_time(entry[:due_at])
+      if completed.zero?
+        [ 0, due ? 0 : 1, due || Float::INFINITY ]
+      else
+        [ 1, 0, due ? -due : Float::INFINITY ]
+      end
+    end
+  end
+
+  def parse_sort_time(value)
+    return nil if value.blank?
+
+    Time.iso8601(value.to_s).to_i
+  rescue ArgumentError
+    nil
   end
 
   def reminder_update_params

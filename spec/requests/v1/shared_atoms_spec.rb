@@ -100,4 +100,22 @@ RSpec.describe "V1::SharedAtomsController", type: :request do
     expect(response.content_type).to include("image/png")
     expect(response.body.b.start_with?("\x89PNG\r\n\x1a\n".b)).to be true
   end
+
+  it "strips duplicate leading title from preview description and OG summary" do
+    atom = user.atoms.create!(
+      title: "Meeting & Training Management Summary",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [
+        { "type" => "markdown", "text" => "### **Meeting & Training Management Summary**\n\n- **Training Status:** Training is ongoing." }
+      ],
+      share_token: "dedup_title_token_789",
+      shared_at: Time.current
+    )
+
+    metadata = Atoms::SharePreviewService.build_metadata(atom)
+    expect(metadata[:title]).to eq("Meeting & Training Management Summary")
+    expect(metadata[:description]).to start_with("Training Status: Training is ongoing.")
+    expect(metadata[:description]).not_to include("Meeting & Training Management Summary")
+  end
 end

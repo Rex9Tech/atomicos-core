@@ -95,7 +95,9 @@ module Chat
       end
 
       def queue_ai_response!(user:, room:, content:, profile_key: nil, context: nil, system_prompt: nil, atom_id: nil, atom_title: nil)
-        profile = Ai::ProfileService.resolve!(profile_key)
+        slash = profile_key.blank? ? Ai::ProfileService.resolve_slash_command(content) : nil
+        resolved_key = profile_key.presence || slash&.dig(:profile_key)
+        profile = Ai::ProfileService.resolve!(resolved_key)
         chunks = Chat::TextService.chunk(content)
         split_id = chunks.size > 1 ? SecureRandom.uuid : nil
         messages = []
@@ -118,7 +120,8 @@ module Chat
 
             if is_last
               metadata["status"] = Chat::Message::STATUSES[:queued]
-              metadata["system_prompt"] = system_prompt.presence || profile.system_prompt
+              metadata["system_prompt"] = (slash.present? ? profile.system_prompt : system_prompt.presence || profile.system_prompt)
+              metadata["slash_command"] = slash[:command] if slash.present?
               metadata["temperature"] = profile.temperature.to_f
               metadata["max_tokens"] = profile.max_output_tokens
               metadata["context"] = context.presence
@@ -270,7 +273,15 @@ module Chat
           end
         end
 
-        payload = grouped.map { |item| { role: item[:role], content: item[:content] } }
+        payload = grouped.map do |item|
+          text = item[:content]
+          if item[:role] == AiConstants::ChatRole::USER && text.to_s.strip.start_with?("/")
+            if (parsed_slash = Ai::ProfileService.resolve_slash_command(text))
+              text = parsed_slash[:content]
+            end
+          end
+          { role: item[:role], content: text }
+        end
 
         system_prompt = message.ai_system_prompt.presence || message.ai_profile&.system_prompt
         context = message.ai_context.presence
@@ -385,7 +396,7 @@ module Chat
 
         atom_id = message.metadata&.dig("atom_id").presence
 
-        Ai::MemoryRetriever.build_toon_context(
+        Ai::ContextPipeline.build_context(
           user: user,
           query: message.content,
           room: message.room,

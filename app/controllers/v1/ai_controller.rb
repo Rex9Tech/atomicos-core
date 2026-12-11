@@ -2,6 +2,17 @@
 class V1::AiController < V1::ApplicationController
   before_action :set_room, only: [ :create_chat, :read_history, :destroy_clear, :update_rename ]
 
+  # GET /v1/ai/presets
+  def read_presets
+    render_json_response(
+      status_code: 200,
+      message: ai_message(MessageService::Ai::ROOMS_FETCHED),
+      data: {
+        presets: Ai::ProfileService.slash_presets
+      }
+    )
+  end
+
   # POST /ai/chat
   def create_chat
     permitted = chat_params
@@ -20,11 +31,16 @@ class V1::AiController < V1::ApplicationController
     # recorded in Ai::RunService upon completion.
     return unless ensure_sufficient_credits!
 
+    slash_match = permitted[:profile_key].blank? ? Ai::ProfileService.resolve_slash_command(message) : nil
+    resolved_profile_key = permitted[:profile_key].presence || slash_match&.dig(:profile_key)
+    resolved_system_prompt = (current_user.admin? && slash_match.nil?) ? permitted[:system_prompt] : nil
+
     result = Chat::MessageService.queue_ai_response!(
       user: current_user,
       room: @room,
       content: message,
-      system_prompt: current_user.admin? ? permitted[:system_prompt] : nil,
+      profile_key: resolved_profile_key,
+      system_prompt: resolved_system_prompt,
       context: permitted[:context],
       atom_id: permitted[:atom_id],
       atom_title: permitted[:atom_title]
@@ -632,7 +648,7 @@ class V1::AiController < V1::ApplicationController
   end
 
   def chat_params
-    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title)
+    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title, :profile_key)
   end
 
   def pagination_params

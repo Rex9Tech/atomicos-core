@@ -62,5 +62,51 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include("စျေးကွက် မဟာဗျူဟာ အစည်းအဝေး")
       expect(context).to include(atom.id)
     end
+
+    it "searches globally across neurons, filters by last month date range, and reports exact matching counts" do
+      engineering = user.categories.create!(name: "Engineering")
+      sales = user.categories.create!(name: "Sales")
+      last_month = Time.current.prev_month.change(day: 12, hour: 10)
+      this_month = Time.current.change(day: 2, hour: 10)
+
+      guts_oct_one = Atom.create!(
+        user: user,
+        category: engineering,
+        title: "API Sync with Guts",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: last_month,
+        summary_blocks: [ { "type" => "summary", "text" => "Guts approved webhook retries." } ],
+        entities: { "people" => [ "Guts" ] }
+      )
+      guts_oct_two = Atom.create!(
+        user: user,
+        category: sales,
+        title: "Pricing Review",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: last_month + 2.days,
+        transcript_segments: [ { "speaker" => "Guts", "text" => "Let us lock annual billing." } ]
+      )
+      Atom.create!(
+        user: user,
+        category: engineering,
+        title: "Sync with Guts Today",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: this_month,
+        entities: { "people" => [ "Guts" ] }
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "How many meetings did I have with Guts last month?"
+      )
+
+      expect(context).to include("total_matching_atoms: 2")
+      expect(context).to include(guts_oct_one.id)
+      expect(context).to include(guts_oct_two.id)
+      expect(context).not_to include("Sync with Guts Today")
+    end
   end
 end

@@ -1509,6 +1509,7 @@ module Openapi
         room_id: UUID.merge(nullable: true),
         atom_id: UUID.merge(nullable: true),
         atom_title: { type: :string, nullable: true },
+        profile_key: { type: :string, nullable: true },
         system_prompt: { type: :string, nullable: true },
         context: { type: :string, nullable: true }
       ),
@@ -2859,6 +2860,13 @@ module Openapi
                        errors: [ 401, 403 ],
                        success_schema: ref(:atom_recap_response))
       }
+      paths["/v1/atoms/reminders"] = {
+        get: operation(tags: "Atoms", summary: "List approved reminders across all user atoms",
+                       parameters: [
+                         query_parameter(:status, type: :string)
+                       ],
+                       errors: [ 401, 403 ])
+      }
       paths["/v1/atoms/prep-brief"] = {
         post: operation(tags: "Atoms", summary: "Generate a pre-meeting prep brief from past atoms",
                         body: ref(:atom_prep_brief_request), errors: [ 401, 403, 422 ],
@@ -2947,6 +2955,9 @@ module Openapi
       }
       paths["/v1/ai/history"] = {
         get: operation(tags: "AI", summary: "Get AI conversation history", errors: [ 401, 403 ])
+      }
+      paths["/v1/ai/presets"] = {
+        get: operation(tags: "AI", summary: "List enabled CEO slash-command AI presets", errors: [ 401, 403 ])
       }
       paths["/v1/ai/clear"] = {
         delete: operation(tags: "AI", summary: "Clear AI conversation history", errors: [ 401, 403 ])
