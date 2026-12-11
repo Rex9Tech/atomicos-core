@@ -69,11 +69,12 @@ module Ai
         raise
       end
 
-      def execute_summarize(user:, text:, profile_key: nil, locale: nil, user_notes: nil, metadata: {})
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, user_notes: nil, contacts: [], metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
         language = summary_language_for(locale)
         clean_text = text.to_s.strip
         clean_notes = user_notes.to_s.strip.presence
+        clean_contacts = Array(contacts).filter_map { |name| name.to_s.strip.presence }.uniq
         max_chars = [ SettingService.get(SettingConstants::Keys::AI_SUMMARY_CHUNK_MAX_CHARS).to_i, 1_000 ].max
 
         if clean_text.length <= max_chars
@@ -83,6 +84,7 @@ module Ai
             text: clean_text,
             language: language,
             user_notes: clean_notes,
+            contacts: clean_contacts,
             metadata: metadata
           )
         end
@@ -94,6 +96,7 @@ module Ai
           language: language,
           max_chars: max_chars,
           user_notes: clean_notes,
+          contacts: clean_contacts,
           metadata: metadata
         )
       end
@@ -165,7 +168,7 @@ module Ai
         SUMMARY_LANGUAGES.fetch(code, "English")
       end
 
-      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, user_notes: nil, metadata: {})
+      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, user_notes: nil, contacts: [], metadata: {})
         resolved_prompt = system_prompt || format(
           AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
           today: Time.zone.today.strftime("%A, %Y-%m-%d"),
@@ -174,8 +177,15 @@ module Ai
         if system_prompt.nil? && user_notes.present?
           resolved_prompt = "#{resolved_prompt}\n#{AiConstants::AiPrompt::USER_NOTES_GUIDANCE}"
         end
+        contact_header = if system_prompt.nil? && Array(contacts).any?
+          "Verified meeting contacts: #{Array(contacts).join(', ')}\n\n"
+        else
+          ""
+        end
         user_content = if system_prompt.nil? && user_notes.present?
-          "User scratchpad notes (prioritize and expand these points):\n#{user_notes}\n\nTranscript:\n#{text}"
+          "#{contact_header}User scratchpad notes (prioritize and expand these points):\n#{user_notes}\n\nTranscript:\n#{text}"
+        elsif contact_header.present?
+          "#{contact_header}#{text}"
         else
           text
         end
@@ -224,7 +234,7 @@ module Ai
         raise
       end
 
-      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, user_notes: nil, metadata: {})
+      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, user_notes: nil, contacts: [], metadata: {})
         chunks = split_text_for_summary(text, max_chars)
         total_chunks = chunks.size
         today = Time.zone.today.strftime("%A, %Y-%m-%d")
@@ -264,6 +274,7 @@ module Ai
             language: language,
             max_chars: max_chars,
             user_notes: user_notes,
+            contacts: contacts,
             metadata: base_meta
           )
         end
@@ -274,6 +285,7 @@ module Ai
           text: combined,
           language: language,
           user_notes: user_notes,
+          contacts: contacts,
           metadata: base_meta.merge("total_chunks" => total_chunks)
         )
       end

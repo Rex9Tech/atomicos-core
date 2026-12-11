@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_142269) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -162,6 +162,31 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_142269) do
     t.index ["undiscarded_by_id"], name: "index_assets_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_assets_on_updated_by_id"
     t.index ["url"], name: "index_assets_on_url", unique: true
+  end
+
+  create_table "atom_contacts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "atom_id", null: false
+    t.uuid "contact_id", null: false
+    t.string "source", default: "calendar", null: false
+    t.string "rsvp_status"
+    t.string "speaker_label"
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.uuid "undiscarded_by_id"
+    t.datetime "discarded_at"
+    t.datetime "undiscarded_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["atom_id", "contact_id"], name: "index_atom_contacts_on_atom_id_and_contact_id", unique: true
+    t.index ["atom_id"], name: "index_atom_contacts_on_atom_id"
+    t.index ["contact_id", "created_at"], name: "index_atom_contacts_on_contact_id_and_created_at"
+    t.index ["contact_id"], name: "index_atom_contacts_on_contact_id"
+    t.index ["created_by_id"], name: "index_atom_contacts_on_created_by_id"
+    t.index ["discarded_at"], name: "index_atom_contacts_on_discarded_at"
+    t.index ["discarded_by_id"], name: "index_atom_contacts_on_discarded_by_id"
+    t.index ["undiscarded_by_id"], name: "index_atom_contacts_on_undiscarded_by_id"
+    t.index ["updated_by_id"], name: "index_atom_contacts_on_updated_by_id"
   end
 
   create_table "atoms", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -385,6 +410,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_142269) do
     t.index ["status"], name: "index_client_versions_on_status"
     t.index ["undiscarded_by_id"], name: "index_client_versions_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_client_versions_on_updated_by_id"
+  end
+
+  create_table "contacts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.uuid "linked_user_id"
+    t.string "email", null: false
+    t.string "display_name"
+    t.datetime "last_met_at"
+    t.jsonb "metadata", default: {}, null: false
+    t.uuid "created_by_id"
+    t.uuid "updated_by_id"
+    t.uuid "discarded_by_id"
+    t.uuid "undiscarded_by_id"
+    t.datetime "discarded_at"
+    t.datetime "undiscarded_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_contacts_on_created_by_id"
+    t.index ["discarded_at"], name: "index_contacts_on_discarded_at"
+    t.index ["discarded_by_id"], name: "index_contacts_on_discarded_by_id"
+    t.index ["email"], name: "index_contacts_on_email"
+    t.index ["linked_user_id"], name: "index_contacts_on_linked_user_id"
+    t.index ["undiscarded_by_id"], name: "index_contacts_on_undiscarded_by_id"
+    t.index ["updated_by_id"], name: "index_contacts_on_updated_by_id"
+    t.index ["user_id", "email"], name: "index_contacts_on_user_id_and_email", unique: true
+    t.index ["user_id", "last_met_at"], name: "index_contacts_on_user_id_and_last_met_at"
+    t.index ["user_id"], name: "index_contacts_on_user_id"
   end
 
   create_table "coupons", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1658,6 +1710,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_142269) do
   add_foreign_key "assets", "users", column: "discarded_by_id"
   add_foreign_key "assets", "users", column: "undiscarded_by_id"
   add_foreign_key "assets", "users", column: "updated_by_id"
+  add_foreign_key "atom_contacts", "atoms", on_delete: :cascade
+  add_foreign_key "atom_contacts", "contacts", on_delete: :cascade
+  add_foreign_key "atom_contacts", "users", column: "created_by_id"
+  add_foreign_key "atom_contacts", "users", column: "discarded_by_id"
+  add_foreign_key "atom_contacts", "users", column: "undiscarded_by_id"
+  add_foreign_key "atom_contacts", "users", column: "updated_by_id"
   add_foreign_key "atoms", "categories", on_delete: :nullify
   add_foreign_key "atoms", "chat_rooms", column: "room_id"
   add_foreign_key "atoms", "users"
@@ -1697,6 +1755,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_142269) do
   add_foreign_key "client_versions", "users", column: "discarded_by_id"
   add_foreign_key "client_versions", "users", column: "undiscarded_by_id"
   add_foreign_key "client_versions", "users", column: "updated_by_id"
+  add_foreign_key "contacts", "users", column: "created_by_id"
+  add_foreign_key "contacts", "users", column: "discarded_by_id"
+  add_foreign_key "contacts", "users", column: "linked_user_id", on_delete: :nullify
+  add_foreign_key "contacts", "users", column: "undiscarded_by_id"
+  add_foreign_key "contacts", "users", column: "updated_by_id"
+  add_foreign_key "contacts", "users", on_delete: :cascade
   add_foreign_key "coupons", "users", column: "created_by_id"
   add_foreign_key "coupons", "users", column: "discarded_by_id"
   add_foreign_key "coupons", "users", column: "referrer_id"

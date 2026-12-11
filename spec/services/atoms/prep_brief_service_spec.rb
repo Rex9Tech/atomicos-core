@@ -36,7 +36,7 @@ RSpec.describe Atoms::PrepBriefService do
     brief = described_class.generate(
       user: user,
       title: "Acme Launch Follow-up",
-      attendees: [ "Sarah" ],
+      contacts: [ "Sarah" ],
       locale: "en"
     )
 
@@ -109,5 +109,28 @@ RSpec.describe Atoms::PrepBriefService do
     expect(brief[:bullets].first).not_to include("###")
     expect(brief[:bullets].first).not_to include("**")
     expect(brief[:bullets].first).to eq("Nova Transfer Pack Summary: Setup & Activation: Create a dedicated ChatGPT Project.")
+  end
+
+  it "matches prior meetings by verified atom_contacts even when the meeting title is generic" do
+    prior = user.atoms.create!(
+      title: "Weekly Catchup",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      summary_blocks: [ { "type" => "summary", "text" => "Reviewed contract milestones." } ]
+    )
+    Contacts::SyncService.attach_to_atom!(
+      atom: prior,
+      contacts: [ { email: "guts@berserk.io", name: "Guts", rsvp_status: "accepted" } ]
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+
+    brief = described_class.generate(
+      user: user,
+      title: "Quick Chat",
+      contacts: [ "guts@berserk.io" ]
+    )
+
+    expect(brief[:has_history]).to be(true)
+    expect(brief[:related_atoms].map { |entry| entry[:id] }).to include(prior.id)
   end
 end

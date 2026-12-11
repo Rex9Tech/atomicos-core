@@ -12,12 +12,18 @@ RSpec.describe "Admin AtomicOS Dashboards (Administrate)", type: :request do
 
   it "serves full super_admin index, show, new, and edit transparency for all domain resources" do
     category = super_admin.categories.create!(name: "Executive", position: 1)
+    contact = super_admin.contacts.create!(email: "guts@example.com", display_name: "Guts")
     atom = super_admin.atoms.create!(
       title: "Board Alignment",
       source: AtomConstants::Source::MEETING,
       status: AtomConstants::Status::COMPLETED,
       category: category,
       keywords: [ "board", "Q1" ]
+    )
+    atom_contact = atom.atom_contacts.create!(
+      contact: contact,
+      source: ContactConstants::Source::CALENDAR,
+      rsvp_status: ContactConstants::RsvpStatus::ACCEPTED
     )
     recording = super_admin.recordings.create!(
       title: "Board Alignment Recording",
@@ -36,6 +42,8 @@ RSpec.describe "Admin AtomicOS Dashboards (Administrate)", type: :request do
       "/admin/users", "/admin/users/#{super_admin.id}", "/admin/users/new", "/admin/users/#{super_admin.id}/edit",
       "/admin/atoms", "/admin/atoms/#{atom.id}", "/admin/atoms/new", "/admin/atoms/#{atom.id}/edit",
       "/admin/categories", "/admin/categories/#{category.id}", "/admin/categories/new", "/admin/categories/#{category.id}/edit",
+      "/admin/contacts", "/admin/contacts/#{contact.id}", "/admin/contacts/new", "/admin/contacts/#{contact.id}/edit",
+      "/admin/atom_contacts", "/admin/atom_contacts/#{atom_contact.id}", "/admin/atom_contacts/new", "/admin/atom_contacts/#{atom_contact.id}/edit",
       "/admin/recordings", "/admin/recordings/#{recording.id}", "/admin/recordings/new", "/admin/recordings/#{recording.id}/edit",
       "/admin/recording/transcripts", "/admin/recording/transcripts/#{transcript.id}", "/admin/recording/transcripts/new", "/admin/recording/transcripts/#{transcript.id}/edit"
     ].each do |path|

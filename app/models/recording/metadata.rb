@@ -5,5 +5,6 @@
 class Recording
   class Metadata < ApplicationMetadata
     attribute :client_platform, :string
+    attribute :contacts, default: -> { [] }
   end
 end

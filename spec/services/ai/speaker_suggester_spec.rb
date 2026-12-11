@@ -58,4 +58,25 @@ RSpec.describe Ai::SpeakerSuggester do
 
     expect(described_class.suggest_for(atom, refresh: true)).to eq([])
   end
+
+  it "prepends verified calendar participants ahead of transcript suggestions" do
+    Contacts::SyncService.attach_to_atom!(
+      atom: atom,
+      contacts: [ { email: "guts@example.com", name: "Guts", rsvp_status: "accepted" } ]
+    )
+    toon = <<~TOON
+      ```toon
+      suggestions[2]: Thura,Su Myat
+      ```
+    TOON
+    allow(Ai::RunService).to receive(:execute_prompt).and_return(
+      AiConstants::ResponseKeys::CHOICES => [
+        { AiConstants::ResponseKeys::MESSAGE => { AiConstants::ResponseKeys::CONTENT => toon } }
+      ]
+    )
+
+    result = described_class.suggest_for(atom, refresh: true)
+
+    expect(result).to eq([ "Guts", "Thura", "Su Myat" ])
+  end
 end

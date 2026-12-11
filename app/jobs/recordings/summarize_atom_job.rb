@@ -58,6 +58,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       text: full_transcript,
       locale: locale,
       user_notes: atom.note,
+      contacts: verified_contact_names(atom),
       metadata: { atom_id: atom.id, flow: "recording_finish" }
     )
     summary = Ai::Providers::Client.text_from(result)
@@ -84,6 +85,15 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   end
 
   private
+
+  def verified_contact_names(atom)
+    atom.atom_contacts.includes(contact: :linked_user).filter_map do |atom_contact|
+      contact = atom_contact.contact
+      next if contact.nil? || contact.discarded?
+
+      contact.resolved_display_name.to_s.strip.presence
+    end.uniq(&:downcase)
+  end
 
   def transcript_input_for(atom, fallback_transcript)
     if atom.metadata.diarized && atom.transcript_segments.present?

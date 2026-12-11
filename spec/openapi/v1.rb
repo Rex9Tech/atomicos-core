@@ -1329,6 +1329,13 @@ module Openapi
         created_at: DATE_TIME,
         updated_at: DATE_TIME
       ),
+      contact_input: object(
+        required: [ :email ],
+        email: { type: :string, format: :email },
+        name: { type: :string, nullable: true },
+        rsvp_status: { type: :string, enum: ContactConstants::RsvpStatus::ALL, nullable: true },
+        is_current_user: { type: :boolean, nullable: true }
+      ),
       atom_request: object(
         atom: object(
           required: [ :title ],
@@ -1339,7 +1346,8 @@ module Openapi
           category_id: UUID.merge(nullable: true),
           meeting_started_at: DATE_TIME,
           meeting_ended_at: DATE_TIME
-        )
+        ),
+        contacts: { type: :array, items: ref(:contact_input), nullable: true }
       ),
       atom_from_note_request: object(
         title: { type: :string, nullable: true },
@@ -1372,7 +1380,7 @@ module Openapi
       atom_prep_brief_request: object(
         required: [ :title ],
         title: { type: :string },
-        attendees: { type: :array, items: { type: :string }, nullable: true },
+        contacts: { type: :array, items: { type: :string }, nullable: true },
         start_at: { type: :string, nullable: true }
       ),
       atom_reminder_update_request: object(
@@ -1475,9 +1483,36 @@ module Openapi
           position: { type: :integer, nullable: true }
         )
       ),
+      contact_request: object(
+        contact: object(
+          user_id: { type: :string, nullable: true },
+          email: { type: :string },
+          display_name: { type: :string, nullable: true },
+          linked_user_id: { type: :string, nullable: true },
+          last_met_at: { type: :string, format: :"date-time", nullable: true }
+        )
+      ),
+      atom_contact_create_request: object(
+        atom_contact: object(
+          required: %i[atom_id contact_id],
+          atom_id: { type: :string },
+          contact_id: { type: :string },
+          source: { type: :string, enum: ContactConstants::Source::ALL, nullable: true },
+          rsvp_status: { type: :string, enum: ContactConstants::RsvpStatus::ALL, nullable: true },
+          speaker_label: { type: :string, nullable: true }
+        )
+      ),
+      atom_contact_update_request: object(
+        atom_contact: object(
+          source: { type: :string, enum: ContactConstants::Source::ALL, nullable: true },
+          rsvp_status: { type: :string, enum: ContactConstants::RsvpStatus::ALL, nullable: true },
+          speaker_label: { type: :string, nullable: true }
+        )
+      ),
       recording_create_request: object(
         required: [ :title ],
-        title: { type: :string }
+        title: { type: :string },
+        contacts: { type: :array, items: ref(:contact_input), nullable: true }
       ),
       recording_update_request: object(
         recording: object(
@@ -1495,9 +1530,11 @@ module Openapi
       ),
       recording_finish_request: object(
         duration_secs: { type: :integer, minimum: 0 },
+        has_audio: { type: :boolean, nullable: true },
         transcript: { type: :string, nullable: true },
         note: { type: :string, nullable: true },
-        segments: { type: :array, items: { type: :object } }
+        segments: { type: :array, items: { type: :object } },
+        contacts: { type: :array, items: ref(:contact_input), nullable: true }
       ),
       user_preferences_request: object(
         alerts_enabled: { type: :boolean },
@@ -2247,6 +2284,70 @@ module Openapi
       %w[discard undiscard].each do |action|
         paths["/v1/admin/categories/{id}/#{action}"] = {
           post: operation(tags: "Admin / Categories", summary: "#{action.capitalize} a category (neuron)",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+        }
+      end
+
+      paths["/v1/admin/contacts"] = {
+        get: operation(tags: "Admin / Contacts", summary: "List contacts across all users",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:sort_by, type: :string),
+                         query_parameter(:sort_order, enum: SortConstants::Order::ALL),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:user_id, type: :string),
+                         query_parameter(:linked, type: :boolean),
+                         query_parameter(:discarded, type: :boolean)
+                       ], errors: [ 401, 403 ]),
+        post: operation(tags: "Admin / Contacts", summary: "Create an admin-managed contact", success: 201,
+                        body: ref(:contact_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/admin/contacts/{id}"] = {
+        get: operation(tags: "Admin / Contacts", summary: "Get admin contact detail",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        put: operation(tags: "Admin / Contacts", summary: "Update an admin-managed contact",
+                       parameters: [ path_parameter(:id) ], body: ref(:contact_request),
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / Contacts", summary: "Permanently destroy a contact",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[discard undiscard].each do |action|
+        paths["/v1/admin/contacts/{id}/#{action}"] = {
+          post: operation(tags: "Admin / Contacts", summary: "#{action.capitalize} a contact",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+        }
+      end
+
+      paths["/v1/admin/atom_contacts"] = {
+        get: operation(tags: "Admin / Atom Contacts", summary: "List meeting contact links across all atoms",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:sort_by, type: :string),
+                         query_parameter(:sort_order, enum: SortConstants::Order::ALL),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:atom_id, type: :string),
+                         query_parameter(:contact_id, type: :string),
+                         query_parameter(:source, enum: ContactConstants::Source::ALL),
+                         query_parameter(:rsvp_status, enum: ContactConstants::RsvpStatus::ALL),
+                         query_parameter(:discarded, type: :boolean)
+                       ], errors: [ 401, 403 ]),
+        post: operation(tags: "Admin / Atom Contacts", summary: "Create a meeting contact link", success: 201,
+                        body: ref(:atom_contact_create_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/admin/atom_contacts/{id}"] = {
+        get: operation(tags: "Admin / Atom Contacts", summary: "Get meeting contact link detail",
+                       parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ]),
+        put: operation(tags: "Admin / Atom Contacts", summary: "Update a meeting contact link",
+                       parameters: [ path_parameter(:id) ], body: ref(:atom_contact_update_request),
+                       errors: [ 401, 403, 404, 422 ]),
+        delete: operation(tags: "Admin / Atom Contacts", summary: "Permanently destroy a meeting contact link",
+                          parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
+      }
+      %w[discard undiscard].each do |action|
+        paths["/v1/admin/atom_contacts/{id}/#{action}"] = {
+          post: operation(tags: "Admin / Atom Contacts", summary: "#{action.capitalize} a meeting contact link",
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
         }
       end

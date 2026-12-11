@@ -11,6 +11,8 @@ class Atom < ApplicationRecord
   # app targets POST /v1/recordings/:id/reprocess through it.
   has_one :recording
   has_many :transcripts, class_name: "Recording::Transcript", dependent: :destroy
+  has_many :atom_contacts, dependent: :destroy
+  has_many :contacts, through: :atom_contacts
 
   validates :title, presence: true
   validates :source, inclusion: { in: AtomConstants::Source::ALL }

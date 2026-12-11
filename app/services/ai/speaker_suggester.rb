@@ -15,12 +15,13 @@ module Ai
       def suggest_for(atom, refresh: false)
         return [] if atom.nil?
 
+        verified = verified_contact_names(atom)
         cached = atom.metadata.suggested_speakers
-        return cached if cached.is_a?(Array) && !refresh
+        return merge_suggestions(verified, cached) if cached.is_a?(Array) && !refresh
 
         transcript_text = extract_transcript_text(atom)
-        return [] if transcript_text.blank?
-        return [] unless CreditsService.sufficient_credits?(atom.user)
+        return verified.first(MAX_SUGGESTIONS) if transcript_text.blank?
+        return verified.first(MAX_SUGGESTIONS) unless CreditsService.sufficient_credits?(atom.user)
 
         result = Ai::RunService.execute_prompt(
           user: atom.user,
@@ -30,9 +31,9 @@ module Ai
           user_content: "Title: #{atom.title}\n\nTranscript:\n#{transcript_text}",
           metadata: { atom_id: atom.id, flow: "speaker_suggestions" }
         )
-        return [] if result[:error].present?
+        return verified.first(MAX_SUGGESTIONS) if result[:error].present?
 
-        suggestions = parse_suggestions(Ai::Providers::Client.text_from(result))
+        suggestions = merge_suggestions(verified, parse_suggestions(Ai::Providers::Client.text_from(result)))
         atom.reload.with_lock do
           atom.metadata.suggested_speakers = suggestions
           atom.update!(metadata: atom.metadata)
@@ -41,6 +42,24 @@ module Ai
       end
 
       private
+
+      def verified_contact_names(atom)
+        atom.atom_contacts.includes(contact: :linked_user).filter_map do |atom_contact|
+          contact = atom_contact.contact
+          next if contact.nil? || contact.discarded?
+
+          name = contact.resolved_display_name.to_s.strip
+          valid_label?(name) ? name : nil
+        end.uniq(&:downcase)
+      end
+
+      def merge_suggestions(verified, suggestions)
+        (Array(verified) + Array(suggestions))
+          .map { |entry| entry.to_s.strip }
+          .reject(&:blank?)
+          .uniq(&:downcase)
+          .first(MAX_SUGGESTIONS)
+      end
 
       def extract_transcript_text(atom)
         Array(atom.transcript_segments).filter_map do |segment|

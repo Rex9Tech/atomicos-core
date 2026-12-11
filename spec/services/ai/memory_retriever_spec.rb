@@ -108,5 +108,26 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include(guts_oct_two.id)
       expect(context).not_to include("Sync with Guts Today")
     end
+
+    it "matches meetings by verified participant email and displays resolved participant names" do
+      atom = Atom.create!(
+        user: user,
+        title: "Architecture Alignment",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED
+      )
+      Contacts::SyncService.attach_to_atom!(
+        atom: atom,
+        contacts: [ { email: "guts@berserk.io", name: "Guts", rsvp_status: "accepted" } ]
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "What did we discuss with guts@berserk.io?"
+      )
+
+      expect(context).to include(atom.id)
+      expect(context).to include("Guts (guts@berserk.io)")
+    end
   end
 end

@@ -33,5 +33,7 @@ module SortConstants
     ATOM         = %w[created_at updated_at title source status duration_secs shared_at discarded_at].freeze
     RECORDING    = %w[created_at updated_at title status duration_secs started_at ended_at discarded_at].freeze
     CATEGORY     = %w[created_at updated_at name slug position discarded_at].freeze
+    CONTACT      = %w[created_at updated_at email display_name last_met_at discarded_at].freeze
+    ATOM_CONTACT = %w[created_at updated_at source rsvp_status speaker_label discarded_at].freeze
   end
 end

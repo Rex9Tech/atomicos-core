@@ -78,4 +78,30 @@ RSpec.describe "V1::Recordings", type: :request do
 
     expect(response).to have_http_status(:created)
   end
+
+  it "stores calendar contacts on recording creation and attaches resolved contacts on finish" do
+    attendee_user = create(:user, email: "guts@example.com", name: "Guts", confirmed_at: Time.current)
+
+    post "/v1/recordings", params: {
+      title: "Guts Sync",
+      contacts: [
+        { email: attendee_user.email, name: "guts", rsvp_status: "accepted" },
+        { email: "guest@partner.io", name: "Partner Guest", rsvp_status: "tentative" }
+      ]
+    }, headers: headers
+    expect(response).to have_http_status(:created)
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    post "/v1/recordings/#{recording_id}/finish", params: {
+      duration_secs: 60,
+      transcript: "Guts reviewed the Q4 roadmap."
+    }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    contacts = response_data.dig("atom", "contacts")
+    expect(contacts.size).to eq(2)
+    expect(contacts.map { |entry| entry["email"] }).to match_array([ "guts@example.com", "guest@partner.io" ])
+    expect(contacts.find { |entry| entry["email"] == "guts@example.com" }["display_name"]).to eq("Guts")
+    expect(response_data.dig("atom", "participants_count")).to eq(3)
+  end
 end

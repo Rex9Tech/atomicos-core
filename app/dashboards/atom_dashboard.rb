@@ -15,6 +15,8 @@ class AtomDashboard < Administrate::BaseDashboard
     recording: Field::HasOne,
     transcripts: Field::HasMany.with_options(class_name: "Recording::Transcript"),
     assets: Field::HasMany,
+    atom_contacts: Field::HasMany,
+    contacts: Field::HasMany,
     title: Field::String.with_options(searchable: true),
     source: Field::String.with_options(searchable: true),
     status: Field::String.with_options(searchable: true),
@@ -62,6 +64,8 @@ class AtomDashboard < Administrate::BaseDashboard
     recording
     transcripts
     assets
+    atom_contacts
+    contacts
     title
     source
     status
@@ -98,6 +102,8 @@ class AtomDashboard < Administrate::BaseDashboard
     recording
     transcripts
     assets
+    atom_contacts
+    contacts
     title
     source
     status

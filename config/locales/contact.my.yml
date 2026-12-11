@@ -1,0 +1,16 @@
+my:
+  contact:
+    contacts_fetched: "အဆက်အသွယ်များ"
+    contact_fetched: "အဆက်အသွယ်"
+    contact_created: "အဆက်အသွယ် ဖန်တီးပြီးပါပြီ"
+    contact_updated: "အဆက်အသွယ် မွမ်းမံပြီးပါပြီ"
+    contact_deleted: "အဆက်အသွယ် ဖျက်ပြီးပါပြီ"
+    contact_not_found: "အဆက်အသွယ် မတွေ့ပါ"
+    create_failed: "အဆက်အသွယ် ဖန်တီး၍ မရပါ"
+    update_failed: "အဆက်အသွယ် မွမ်းမံ၍ မရပါ"
+    atom_contacts_fetched: "အစည်းအဝေး အဆက်အသွယ်များ"
+    atom_contact_fetched: "အစည်းအဝေး အဆက်အသွယ်"
+    atom_contact_created: "အစည်းအဝေး အဆက်အသွယ် ဖန်တီးပြီးပါပြီ"
+    atom_contact_updated: "အစည်းအဝေး အဆက်အသွယ် မွမ်းမံပြီးပါပြီ"
+    atom_contact_deleted: "အစည်းအသွယ် ဖျက်ပြီးပါပြီ"
+    atom_contact_not_found: "အစည်းအဝေး အဆက်အသွယ် မတွေ့ပါ"

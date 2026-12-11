@@ -18,6 +18,7 @@ class UserDashboard < Administrate::BaseDashboard
     assets: Field::HasMany,
     atoms: Field::HasMany,
     categories: Field::HasMany,
+    contacts: Field::HasMany,
     client_user_versions: Field::HasMany.with_options(class_name: "Client::UserVersion"),
     confirmation_code: Field::String,
     confirmation_sent_at: Field::DateTime,
@@ -93,6 +94,7 @@ class UserDashboard < Administrate::BaseDashboard
     assets
     atoms
     categories
+    contacts
     client_user_versions
     confirmation_code
     confirmation_sent_at
@@ -152,6 +154,7 @@ class UserDashboard < Administrate::BaseDashboard
     assets
     atoms
     categories
+    contacts
     client_user_versions
     confirmation_code
     confirmation_sent_at

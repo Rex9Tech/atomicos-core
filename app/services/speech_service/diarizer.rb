@@ -58,16 +58,16 @@ module SpeechService
     #
     # `samples` is an ordered list of known voices ({ label:, pcm: }) that is
     # prepended to the audio as short reference samples (see build_prompt).
-    def self.diarize(pcm:, language: nil, samples: [])
-      new.diarize(pcm: pcm, language: language, samples: samples)
+    def self.diarize(pcm:, language: nil, samples: [], known_speakers: [])
+      new.diarize(pcm: pcm, language: language, samples: samples, known_speakers: known_speakers)
     end
 
     # Post-finish diarization of a whole recording. The audio is normalized to
     # PCM16@16k, walked in chunks, and every chunk is diarized with the voices
     # seen so far as reference samples - the same mechanism the live channel
     # uses, so a two-voice meeting keeps consistent names (e.g. Blazing Fox / Burning Tiger) end to end.
-    def self.diarize_full_audio(bytes:, language: nil)
-      new.diarize_full_audio(bytes: bytes, language: language)
+    def self.diarize_full_audio(bytes:, language: nil, known_speakers: [])
+      new.diarize_full_audio(bytes: bytes, language: language, known_speakers: known_speakers)
     end
 
     def initialize
@@ -77,13 +77,13 @@ module SpeechService
         .reject(&:blank?).uniq
     end
 
-    def diarize(pcm:, language: nil, samples: [])
+    def diarize(pcm:, language: nil, samples: [], known_speakers: [])
       return nil if pcm.blank?
       return nil if AppConfig::GEMINI_API_KEY.blank?
 
       prefix = samples.filter_map { |sample| sample[:pcm] }.join
       wav = wrap_wav(prefix + pcm)
-      prompt = build_prompt(language, samples)
+      prompt = build_prompt(language, samples, known_speakers: known_speakers)
 
       @models.each do |model|
         segments = call_model(model, wav, prompt)
@@ -101,7 +101,7 @@ module SpeechService
     MAX_SPEAKERS = 6
     SAMPLE_SECONDS = 3
 
-    def diarize_full_audio(bytes:, language: nil)
+    def diarize_full_audio(bytes:, language: nil, known_speakers: [])
       pcm = normalize_to_pcm16(bytes)
       return nil if pcm.blank?
 
@@ -114,7 +114,12 @@ module SpeechService
 
       each_chunk(pcm) do |chunk|
         prefix = samples.sum { |sample| sample[:pcm].bytesize } / AUDIO_BYTES_PER_SECOND.to_f
-        result = self.class.diarize(pcm: chunk, language: language, samples: samples)
+        result = self.class.diarize(
+          pcm: chunk,
+          language: language,
+          samples: samples,
+          known_speakers: known_speakers
+        )
         if result.blank?
           # First chunk failing is a real failure; a later one keeps what we
           # have - a partially labelled transcript beats none.
@@ -150,10 +155,15 @@ module SpeechService
 
     private
 
-    def build_prompt(language, samples)
+    def build_prompt(language, samples, known_speakers: [])
       prompt = INSTRUCTION.dup
       lang = language.to_s.strip
       prompt << "\nThe audio language is #{lang}."
+
+      cleaned_speakers = Array(known_speakers).filter_map { |name| name.to_s.strip.presence }.uniq
+      if cleaned_speakers.any?
+        prompt << "\nVerified meeting participants: #{cleaned_speakers.join(', ')}. Prefer these exact participant names over nicknames or Animal labels whenever a voice clearly matches or is addressed by that name."
+      end
 
       unless samples.blank?
         list = samples.each_with_index.map { |sample, index| "#{index + 1}: #{sample[:label]}" }.join(", ")

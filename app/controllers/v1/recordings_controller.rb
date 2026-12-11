@@ -18,7 +18,13 @@ class V1::RecordingsController < V1::ApplicationController
     recording = current_user.recordings.create!(
       title: title,
       status: RecordingConstants::Status::RECORDING,
-      started_at: Time.current
+      started_at: Time.current,
+      metadata: Recording::Metadata.new(
+        contacts: Contacts::SyncService.normalize_contacts(
+          create_recording_params[:contacts],
+          owner_email: current_user.email
+        )
+      )
     )
 
     broadcast_recording_event(
@@ -134,15 +140,21 @@ class V1::RecordingsController < V1::ApplicationController
     end
 
     if already_finished
+      loaded_atom = preload_atom_for_response(atom)
       render_json_response(
         status_code: 200,
         message: recording_message(MessageService::Recording::RECORDING_FINISHED),
         data: {
           recording: recording_payload(@recording),
-          atom: AtomSerializer.record_attributes(atom)
+          atom: AtomSerializer.record_attributes(loaded_atom)
         }
       )
       return
+    end
+
+    contacts = permitted[:contacts].presence || @recording.metadata.contacts
+    if contacts.present?
+      Contacts::SyncService.attach_to_atom!(atom: atom, contacts: contacts)
     end
 
     apply_recording_content(
@@ -153,6 +165,7 @@ class V1::RecordingsController < V1::ApplicationController
       has_audio: permitted[:has_audio]
     )
 
+    loaded_atom = preload_atom_for_response(atom)
     broadcast_recording_event(
       NotificationConstants::NotificationType::RECORDING_COMPLETED,
       @recording,
@@ -164,7 +177,7 @@ class V1::RecordingsController < V1::ApplicationController
       message: recording_message(MessageService::Recording::RECORDING_FINISHED),
       data: {
         recording: recording_payload(@recording),
-        atom: AtomSerializer.record_attributes(atom)
+        atom: AtomSerializer.record_attributes(loaded_atom)
       }
     )
   end
@@ -259,10 +272,14 @@ class V1::RecordingsController < V1::ApplicationController
     updates[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
     updates[:status] = full_transcript.present? ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
 
-    if updates[:transcript_segments].present?
-      speakers = updates[:transcript_segments].filter_map { |segment| segment["speaker"] }.uniq
-      updates[:participants_count] = speakers.length if speakers.length > 1
-    end
+    speakers = Array(updates[:transcript_segments]).filter_map { |segment| segment["speaker"] }.uniq
+    verified_count = atom.atom_contacts.kept.count
+    best_count = [
+      atom.participants_count.to_i,
+      (verified_count.positive? ? verified_count + 1 : 0),
+      speakers.length
+    ].max
+    updates[:participants_count] = best_count if best_count > 1
 
     defer_summary_for_audio = full_transcript.present? &&
       ActiveModel::Type::Boolean.new.cast(has_audio) &&
@@ -346,8 +363,12 @@ class V1::RecordingsController < V1::ApplicationController
     RecordingSerializer.new(recording).serializable_hash[:data][:attributes]
   end
 
+  def preload_atom_for_response(atom)
+    Atom.includes(:recording, :assets, atom_contacts: { contact: :linked_user }).find(atom.id)
+  end
+
   def create_recording_params
-    params.permit(:title)
+    params.permit(:title, contacts: [ :email, :name, :rsvp_status, :is_current_user ])
   end
 
   def transcript_params
@@ -355,7 +376,11 @@ class V1::RecordingsController < V1::ApplicationController
   end
 
   def finish_params
-    params.permit(:transcript, :note, :duration_secs, :has_audio, segments: [ :speaker, :text, :start, :end ])
+    params.permit(
+      :transcript, :note, :duration_secs, :has_audio,
+      segments: [ :speaker, :text, :start, :end ],
+      contacts: [ :email, :name, :rsvp_status, :is_current_user ]
+    )
   end
 
   def recording_params

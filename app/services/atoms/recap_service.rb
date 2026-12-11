@@ -28,7 +28,7 @@ module Atoms
                     .kept
                     .where("COALESCE(meeting_started_at, created_at) BETWEEN ? AND ?", range_start, range_end)
                     .select(:id, :source, :duration_secs, :meeting_started_at, :created_at, :keywords, :entities, :category_id, :transcript_segments)
-                    .includes(:category)
+                    .includes(:category, atom_contacts: { contact: :linked_user })
                     .to_a
 
         build_payload(
@@ -113,6 +113,14 @@ module Atoms
 
       def extract_meeting_people(meetings)
         meetings.flat_map do |atom|
+          verified = atom.atom_contacts.filter_map do |atom_contact|
+            contact = atom_contact.contact
+            next if contact.nil? || contact.discarded?
+
+            contact.resolved_display_name.to_s.strip.presence
+          end.uniq(&:downcase)
+          next verified if verified.any?
+
           speaker_names = Array(atom.transcript_segments).filter_map do |segment|
             segment["speaker"] if segment.is_a?(Hash)
           end

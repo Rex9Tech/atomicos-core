@@ -41,6 +41,8 @@ module IamConstants
     RECORDINGS            = "recordings".freeze
     ATOMS                 = "atoms".freeze
     CATEGORIES            = "categories".freeze
+    CONTACTS              = "contacts".freeze
+    ATOM_CONTACTS         = "atom_contacts".freeze
 
     # Module-namespaced resources
     AI_PROFILES           = "ai_profiles".freeze
@@ -69,6 +71,8 @@ module IamConstants
       RECORDINGS,
       ATOMS,
       CATEGORIES,
+      CONTACTS,
+      ATOM_CONTACTS,
       AI_PROFILES, AI_PRICES, AI_RUNS, CHAT_ROOMS, CHAT_MESSAGES,
       CLIENT_LOGS, CLIENT_VERSIONS, CLIENT_USER_VERSIONS,
       IAM_ROLES, IAM_PERMISSIONS, IAM_USER_ROLES,

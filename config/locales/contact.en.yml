@@ -1,0 +1,16 @@
+en:
+  contact:
+    contacts_fetched: "Contacts"
+    contact_fetched: "Contact"
+    contact_created: "Contact created"
+    contact_updated: "Contact updated"
+    contact_deleted: "Contact deleted"
+    contact_not_found: "Contact not found"
+    create_failed: "Could not create contact"
+    update_failed: "Could not update contact"
+    atom_contacts_fetched: "Meeting contacts"
+    atom_contact_fetched: "Meeting contact"
+    atom_contact_created: "Meeting contact created"
+    atom_contact_updated: "Meeting contact updated"
+    atom_contact_deleted: "Meeting contact deleted"
+    atom_contact_not_found: "Meeting contact not found"

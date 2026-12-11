@@ -113,4 +113,32 @@ RSpec.describe Atoms::RecapService do
       { name: "Rex", count: 1 }
     ])
   end
+
+  it "prefers verified calendar participants over noisy transcript entities when attached" do
+    now = Time.current.utc
+    atom = user.atoms.create!(
+      title: "Partner Kickoff",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      transcript_segments: [ { "speaker" => "Random Alias", "text" => "Hello" } ],
+      entities: { "people" => [ "Random Alias" ] },
+      meeting_started_at: now,
+      created_at: now
+    )
+    Contacts::SyncService.attach_to_atom!(
+      atom: atom,
+      contacts: [
+        { email: "casca@example.com", name: "Casca", rsvp_status: "accepted" },
+        { email: "guts@example.com", name: "Guts", rsvp_status: "accepted" }
+      ]
+    )
+
+    recap = described_class.build(user: user, period: "week")
+
+    expect(recap[:unique_people_count]).to eq(2)
+    expect(recap[:top_people]).to eq([
+      { name: "Casca", count: 1 },
+      { name: "Guts", count: 1 }
+    ])
+  end
 end

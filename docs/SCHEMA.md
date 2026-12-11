@@ -1308,7 +1308,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
 | `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
 | `ended_at`        | `datetime` |    ✔️    | `NULL`              | Session finish timestamp (UTC)                      |
-| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state                             |
+| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`) |
 | `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
 | `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
 | `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |
@@ -1317,6 +1317,67 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `undiscarded_at`  | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                   |
 | `created_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
 | `updated_at`      | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+
+---
+
+### 11.9. `contacts`
+
+- **Model**: [`Contact`](app/models/contact.rb)
+- **Description**: Workspace-scoped people remembered from calendar invite emails or manual participant entry. Automatically links to confirmed `users` accounts when emails match (`Users::LinkContactsJob`) while keeping workspace atoms private.
+
+| Column             | Type       | Nullable | Default             | Description / Notes                                 |
+| :----------------- | :--------- | :------: | :------------------ | :-------------------------------------------------- |
+| `id`               | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                         |
+| `user_id`          | `uuid`     |    ❌    | -                   | Owner workspace FK to `users.id`                    |
+| `linked_user_id`   | `uuid`     |    ✔️    | `NULL`              | Optional FK to confirmed `users.id` matching `email`|
+| `email`            | `string`   |    ❌    | -                   | Normalized lowercase attendee email                 |
+| `display_name`     | `string`   |    ✔️    | `NULL`              | Invitee display name captured from calendar/manual  |
+| `last_met_at`      | `datetime` |    ✔️    | `NULL`              | Most recent meeting timestamp (UTC)                 |
+| `metadata`         | `jsonb`    |    ❌    | `{}`                | Typed `Contact::Metadata` (`notes`, `organization`) |
+| `created_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
+| `updated_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
+| `discarded_by_id`  | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |
+| `undiscarded_by_id`| `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                  |
+| `discarded_at`     | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                               |
+| `undiscarded_at`   | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                   |
+| `created_at`       | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+| `updated_at`       | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+
+#### Constraints & Relationships (`contacts`)
+
+- Unique index on `(user_id, email)`.
+- Index on `email`, `linked_user_id`, and `(user_id, last_met_at)`.
+- FKs to `users(id)` (`user_id`, `linked_user_id`, audit columns).
+
+---
+
+### 11.10. `atom_contacts`
+
+- **Model**: [`AtomContact`](app/models/atom_contact.rb)
+- **Description**: Join record associating an `Atom` meeting or note with a workspace `Contact` from calendar invites or manual entry.
+
+| Column             | Type       | Nullable | Default             | Description / Notes                                 |
+| :----------------- | :--------- | :------: | :------------------ | :-------------------------------------------------- |
+| `id`               | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                         |
+| `atom_id`          | `uuid`     |    ❌    | -                   | FK to `atoms.id`                                    |
+| `contact_id`       | `uuid`     |    ❌    | -                   | FK to `contacts.id`                                 |
+| `source`           | `string`   |    ❌    | `"calendar"`        | Origin: `calendar`, `transcript`, `manual`          |
+| `rsvp_status`      | `string`   |    ✔️    | `NULL`              | Calendar status: `accepted`, `tentative`, `declined`, `needs_action` |
+| `speaker_label`    | `string`   |    ✔️    | `NULL`              | Optional transcript speaker label mapped to person  |
+| `created_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
+| `updated_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
+| `discarded_by_id`  | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |
+| `undiscarded_by_id`| `uuid`     |    ✔️    | `NULL`              | Auditing: Restorer                                  |
+| `discarded_at`     | `datetime` |    ✔️    | `NULL`              | Soft delete timestamp                               |
+| `undiscarded_at`   | `datetime` |    ✔️    | `NULL`              | Restore timestamp                                   |
+| `created_at`       | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+| `updated_at`       | `datetime` |    ❌    | -                   | Timestamp (UTC)                                     |
+
+#### Constraints & Relationships (`atom_contacts`)
+
+- Unique index on `(atom_id, contact_id)`.
+- Index on `(contact_id, created_at)`.
+- FKs to `atoms(id)`, `contacts(id)`, and `users(id)` (audit columns).
 
 ---
 
@@ -1351,8 +1412,10 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `credit_transactions`         | [`CreditTransaction`](app/models/credit_transaction.rb)                                                         | Billing        |      ✔️       |   ✔️    | `CreditTransaction::Metadata`        |
 | `settings`                    | [`Setting`](app/models/setting.rb)                                                                              | Settings       |      ✔️       |   ✔️    | -                                    |
 | `atoms`                       | [`Atom`](app/models/atom.rb)                                                                                    | Knowledge      |      ✔️       |   ✔️    | `assets` (`assetable`), `keywords` / `entities` / `search_vector` (GIN + `atoms_search_vector_update` trigger) |
+| `atom_contacts`               | [`AtomContact`](app/models/atom_contact.rb)                                                                     | Knowledge      |      ✔️       |   ✔️    | -                                    |
 | `categories`                  | [`Category`](app/models/category.rb)                                                                            | Knowledge      |      ✔️       |   ✔️    | -                                    |
-| `recordings`                  | [`Recording`](app/models/recording.rb)                                                                          | Recordings     |      ✔️       |   ✔️    | -                                    |
+| `contacts`                    | [`Contact`](app/models/contact.rb)                                                                              | Knowledge      |      ✔️       |   ✔️    | `Contact::Metadata`                  |
+| `recordings`                  | [`Recording`](app/models/recording.rb)                                                                          | Recordings     |      ✔️       |   ✔️    | `Recording::Metadata`                |
 
 ---
 

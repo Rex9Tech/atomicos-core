@@ -99,6 +99,8 @@ Rails.application.routes.draw do
     # AtomicOS domain consoles (full super_admin CRUD + inspection)
     resources :atoms, only: %i[index show new create edit update destroy]
     resources :categories, only: %i[index show new create edit update destroy]
+    resources :contacts, only: %i[index show new create edit update destroy]
+    resources :atom_contacts, only: %i[index show new create edit update destroy]
     resources :recordings, only: %i[index show new create edit update destroy]
     namespace :recording do
       resources :transcripts, only: %i[index show new create edit update destroy]
@@ -357,6 +359,20 @@ Rails.application.routes.draw do
       end
 
       resources :categories, only: %i[index show create update destroy] do
+        member do
+          post :discard
+          post :undiscard
+        end
+      end
+
+      resources :contacts, only: %i[index show create update destroy] do
+        member do
+          post :discard
+          post :undiscard
+        end
+      end
+
+      resources :atom_contacts, only: %i[index show create update destroy] do
         member do
           post :discard
           post :undiscard

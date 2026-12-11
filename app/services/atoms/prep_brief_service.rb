@@ -2,8 +2,8 @@
 
 # app/services/atoms/prep_brief_service.rb
 module Atoms
-  # Synthesizes a 30-second pre-meeting prep brief from prior related atoms
-  # matching an upcoming meeting title or attendee names.
+  # Synthesizes a 30-second pre-meeting prep brief from prior related notes
+  # matching an upcoming meeting title or invited participant names/emails.
   class PrepBriefService
     FILLER_WORDS = %w[
       sync call meeting weekly daily monthly check review catchup
@@ -11,10 +11,10 @@ module Atoms
     ].freeze
 
     class << self
-      def generate(user:, title:, attendees: [], start_at: nil, locale: nil)
+      def generate(user:, title:, contacts: [], start_at: nil, locale: nil)
         clean_title = title.to_s.strip
-        clean_attendees = Array(attendees).map { |name| name.to_s.strip }.reject(&:blank?)
-        tokens = extract_tokens(clean_title, clean_attendees)
+        clean_contacts = Array(contacts).map { |name| name.to_s.strip }.reject(&:blank?)
+        tokens = extract_tokens(clean_title, clean_contacts)
         matches = find_matching_atoms(user: user, tokens: tokens)
         open_actions = extract_open_actions(matches)
 
@@ -32,7 +32,7 @@ module Atoms
         synthesized = synthesize_with_ai(
           user: user,
           title: clean_title,
-          attendees: clean_attendees,
+          contacts: clean_contacts,
           start_at: start_at,
           matches: matches,
           open_actions: open_actions,
@@ -51,8 +51,8 @@ module Atoms
 
       private
 
-      def extract_tokens(title, attendees)
-        raw = ([ title ] + attendees).join(" ").downcase
+      def extract_tokens(title, contacts)
+        raw = ([ title ] + contacts).join(" ").downcase
         raw.scan(/[\p{L}\p{N}\p{M}]+/)
            .select { |word| word.length >= 3 && !FILLER_WORDS.include?(word) }
            .uniq
@@ -63,15 +63,30 @@ module Atoms
 
         query_text = tokens.first(6).join(" ")
         title_patterns = tokens.first(5).map { |token| "%#{ActiveRecord::Base.sanitize_sql_like(token)}%" }
-        fts_matches = user.atoms
-                          .kept
-                          .where("search_vector @@ plainto_tsquery('simple', ?) OR title ILIKE ANY (ARRAY[?])", query_text, title_patterns)
-                          .recent
-                          .limit(30)
-                          .to_a
+        base = user.atoms.kept.includes(atom_contacts: { contact: :linked_user })
 
-        recent_fallback = user.atoms.kept.recent.limit(60).to_a
-        candidates = (fts_matches + recent_fallback).uniq(&:id)
+        fts_matches = base
+                        .where("search_vector @@ plainto_tsquery('simple', ?) OR title ILIKE ANY (ARRAY[?])", query_text, title_patterns)
+                        .recent
+                        .limit(30)
+                        .to_a
+
+        contact_likes = tokens.first(5).map { "(contacts.display_name ILIKE ? OR contacts.email ILIKE ?)" }.join(" OR ")
+        contact_binds = tokens.first(5).flat_map do |token|
+          pattern = "%#{ActiveRecord::Base.sanitize_sql_like(token)}%"
+          [ pattern, pattern ]
+        end
+        contact_atom_ids = user.atoms
+                               .kept
+                               .joins(atom_contacts: :contact)
+                               .where(contact_likes, *contact_binds)
+                               .distinct
+                               .limit(30)
+                               .pluck(:id)
+        contact_matches = contact_atom_ids.any? ? base.where(id: contact_atom_ids).to_a : []
+
+        recent_fallback = base.recent.limit(60).to_a
+        candidates = (contact_matches + fts_matches + recent_fallback).uniq(&:id)
         scored = candidates.filter_map do |atom|
           score = score_atom(atom, tokens)
           next if score.zero?
@@ -86,6 +101,13 @@ module Atoms
       end
 
       def score_atom(atom, tokens)
+        contact_text = atom.atom_contacts.filter_map do |atom_contact|
+          contact = atom_contact.contact
+          next if contact.nil? || contact.discarded?
+
+          "#{contact.resolved_display_name} #{contact.email}"
+        end.join(" ").downcase
+
         haystack = [
           atom.title,
           Array(atom.keywords).join(" "),
@@ -96,12 +118,14 @@ module Atoms
 
         title_text = atom.title.to_s.downcase
         tokens.sum do |token|
+          score = 0
+          score += 4 if contact_text.include?(token)
           if title_text.include?(token)
-            3
+            score + 3
           elsif haystack.include?(token)
-            1
+            score + 1
           else
-            0
+            score
           end
         end
       end
@@ -130,13 +154,13 @@ module Atoms
         end
       end
 
-      def synthesize_with_ai(user:, title:, attendees:, start_at:, matches:, open_actions:, locale:)
+      def synthesize_with_ai(user:, title:, contacts:, start_at:, matches:, open_actions:, locale:)
         fallback = deterministic_fallback(matches: matches, open_actions: open_actions)
         return fallback unless CreditsService.sufficient_credits?(user)
 
         language = summary_language_for(locale)
         prompt = format(AiConstants::AiPrompt::PREP_BRIEF, language: language)
-        context = build_context_text(title: title, attendees: attendees, start_at: start_at, matches: matches, open_actions: open_actions)
+        context = build_context_text(title: title, contacts: contacts, start_at: start_at, matches: matches, open_actions: open_actions)
 
         result = Ai::RunService.execute_prompt(
           user: user,
@@ -164,12 +188,12 @@ module Atoms
         fallback
       end
 
-      def build_context_text(title:, attendees:, start_at:, matches:, open_actions:)
+      def build_context_text(title:, contacts:, start_at:, matches:, open_actions:)
         lines = [ "Upcoming meeting: #{title}" ]
         lines << "Start: #{start_at}" if start_at.present?
-        lines << "Attendees: #{attendees.join(', ')}" if attendees.any?
+        lines << "Participants: #{contacts.join(', ')}" if contacts.any?
         lines << ""
-        lines << "Related past atoms:"
+        lines << "Related past notes:"
 
         matches.each do |atom|
           raw_summary = Array(atom.summary_blocks).map { |b| b.is_a?(Hash) ? b["text"] : b.to_s }.join(" ")

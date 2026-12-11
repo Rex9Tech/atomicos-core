@@ -56,7 +56,8 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
     segments = SpeechService::Diarizer.diarize_full_audio(
       bytes: bytes,
-      language: atom.metadata.stt_language
+      language: atom.metadata.stt_language,
+      known_speakers: known_speakers_for(atom)
     )
     raise "diarization produced no segments" if segments.blank?
 
@@ -75,13 +76,21 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
       atom.metadata.diarized = true
       atom.metadata.diarization_queued = false
+      verified_count = atom.atom_contacts.kept.count
+      best_count = [
+        atom.participants_count.to_i,
+        (verified_count.positive? ? verified_count + 1 : 0),
+        speaker_count
+      ].max
       updates = {
         transcript_segments: formatted_segments,
         metadata: atom.metadata
       }
-      updates[:participants_count] = speaker_count if speaker_count > 1
+      updates[:participants_count] = best_count if best_count > 1
       atom.update!(updates)
     end
+
+    sync_speaker_labels!(atom, formatted_segments)
 
     Rails.logger.info(
       "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
@@ -96,6 +105,40 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
   end
 
   private
+
+  def known_speakers_for(atom)
+    contact_names = atom.atom_contacts.includes(contact: :linked_user).filter_map do |atom_contact|
+      contact = atom_contact.contact
+      next if contact.nil? || contact.discarded?
+
+      contact.resolved_display_name.to_s.strip.presence
+    end
+    owner_name = atom.user&.name.to_s.strip.presence
+    ([ owner_name ] + contact_names).compact.uniq(&:downcase)
+  end
+
+  def sync_speaker_labels!(atom, formatted_segments)
+    unique_labels = Array(formatted_segments).filter_map do |seg|
+      seg["speaker"].to_s.strip.presence
+    end.uniq(&:downcase)
+    return if unique_labels.empty?
+
+    atom.atom_contacts.includes(contact: :linked_user).each do |atom_contact|
+      contact = atom_contact.contact
+      next if contact.nil? || contact.discarded?
+
+      candidates = [ contact.resolved_display_name, contact.display_name ].filter_map do |name|
+        clean = name.to_s.strip.downcase
+        clean.presence
+      end
+      matched = unique_labels.find { |label| candidates.include?(label.downcase) }
+      next if matched.blank? || atom_contact.speaker_label == matched
+
+      atom_contact.update(speaker_label: matched)
+    end
+  rescue StandardError => e
+    Rails.logger.warn("#{LOG_PREFIX} speaker_label sync skipped for #{atom.id}: #{e.message}")
+  end
 
   def clear_diarization_queue(atom, locale = nil)
     if atom.metadata.diarization_queued

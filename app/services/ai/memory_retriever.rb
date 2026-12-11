@@ -122,7 +122,7 @@ module Ai
       end
 
       def collect_records(user:, query:, room:, atom_id:, date_range:)
-        base_scope = user.atoms.kept.includes(:transcripts, :category)
+        base_scope = user.atoms.kept.includes(:transcripts, :category, atom_contacts: { contact: :linked_user })
         total_workspace_atoms = user.atoms.kept.count
         scoped_to_neuron = room&.category_id.present?
         scope_name = scoped_to_neuron ? AiConstants::Memory::Scope::NEURON : AiConstants::Memory::Scope::WORKSPACE
@@ -249,7 +249,24 @@ module Ai
                               .distinct
                               .pluck(:id)
 
-        (fts_ids + keyword_ids + ilike_ids + transcript_ids).uniq
+        contact_likes = terms.map { "(contacts.display_name ILIKE ? OR contacts.email ILIKE ?)" }.join(" OR ")
+        contact_binds = terms.flat_map do |term|
+          pattern = "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
+          [ pattern, pattern ]
+        end
+        contact_ids = scope.joins(atom_contacts: :contact)
+                           .where(contact_likes, *contact_binds)
+                           .distinct
+                           .pluck(:id)
+
+        linked_name_likes = terms.map { "users.name ILIKE ?" }.join(" OR ")
+        linked_user_ids = User.kept.where(linked_name_likes, *terms.map { |term| "%#{ActiveRecord::Base.sanitize_sql_like(term)}%" }).select(:id)
+        linked_contact_ids = scope.joins(atom_contacts: :contact)
+                                  .where(contacts: { linked_user_id: linked_user_ids })
+                                  .distinct
+                                  .pluck(:id)
+
+        (fts_ids + keyword_ids + ilike_ids + transcript_ids + contact_ids + linked_contact_ids).uniq
       end
 
       def rank_atoms(atoms, terms)
@@ -265,6 +282,7 @@ module Ai
         entities_down = atom.entities.to_s.downcase
         keywords_down = Array(atom.keywords).join(" ").downcase
         speakers_down = speaker_names_for(atom).join(" ").downcase
+        participants_down = verified_contact_terms(atom).join(" ").downcase
         body_down = [
           atom.note.to_s,
           Array(atom.summary_blocks).map(&:to_s).join(" "),
@@ -276,6 +294,10 @@ module Ai
           term_matched = false
           if title_down.include?(term)
             score += 5
+            term_matched = true
+          end
+          if participants_down.include?(term)
+            score += 8
             term_matched = true
           end
           if entities_down.include?(term) || speakers_down.include?(term)
@@ -335,7 +357,22 @@ module Ai
         selected
       end
 
+      def verified_contact_terms(atom)
+        atom.atom_contacts.filter_map do |atom_contact|
+          contact = atom_contact.contact
+          next if contact.nil? || contact.discarded?
+
+          "#{contact.resolved_display_name} #{contact.email}"
+        end
+      end
+
       def speaker_names_for(atom)
+        verified = atom.atom_contacts.filter_map do |atom_contact|
+          contact = atom_contact.contact
+          next if contact.nil? || contact.discarded?
+
+          "#{contact.resolved_display_name} (#{contact.email})"
+        end
         people = Array(atom.entities&.dig("people")).map(&:to_s).map(&:strip)
         transcript_speakers = Array(atom.transcript_segments).filter_map do |seg|
           name = seg["speaker"].to_s.strip
@@ -344,7 +381,7 @@ module Ai
           name
         end
 
-        (people + transcript_speakers).reject(&:blank?).uniq.first(10)
+        (verified + people + transcript_speakers).reject(&:blank?).uniq.first(10)
       end
 
       def transcript_excerpt(atom, query)

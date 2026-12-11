@@ -31,6 +31,7 @@ module SpeechService
     ROTATION_RETRY_BASE_SECONDS = 1.0
     ROTATION_RETRY_MAX_SECONDS = 4.0
     HANDSHAKE_TIMEOUT_SECONDS = 10.0
+    SILENT_STALL_SECONDS = 45.0
 
     def initialize(language:, on_event:, socket: nil)
       @language = language
@@ -40,6 +41,8 @@ module SpeechService
       @stopped = false
       @starting = false
       @rotating = false
+      @rotation_scheduled = false
+      @rotation_thread = nil
       @open = !socket.nil?
       @setup_sent = false
       @preopened_socket = nil
@@ -47,9 +50,17 @@ module SpeechService
       @pending_final = nil
       @audio_sent = false
       @reconnect_attempts = 0
-      @last_audio_at = monotonic_now
-      @session_started_at = monotonic_now
-      @connect_started_at = monotonic_now
+      now = monotonic_now
+      @last_audio_at = now
+      @session_started_at = now
+      @connect_started_at = now
+      @last_server_message_at = now
+      @active_audio_since = nil
+    end
+
+    def wait_for_rotation
+      thread = @mutex.synchronize { @rotation_thread }
+      thread&.join if thread && Thread.current != thread
     end
 
     def stopped?
@@ -99,12 +110,15 @@ module SpeechService
       return if @stopped || bytes.blank?
 
       if session_expired?
-        rotate_socket!(reason: "max_session_seconds")
+        trigger_async_rotation!(reason: "max_session_seconds")
       elsif handshake_stalled?
-        rotate_socket!(reason: "handshake_timeout")
+        trigger_async_rotation!(reason: "handshake_timeout")
+      elsif silent_stall?
+        trigger_async_rotation!(reason: "silent_stall")
       end
 
-      @last_audio_at = monotonic_now
+      now = monotonic_now
+      @last_audio_at = now
       @audio_sent = true
       frame = audio_message(bytes.to_s.b)
 
@@ -115,6 +129,7 @@ module SpeechService
         return if @stopped
 
         if @open && @socket
+          @active_audio_since ||= now
           begin
             @socket.send(frame)
           rescue => e
@@ -134,7 +149,7 @@ module SpeechService
       end
 
       if should_rotate
-        rotate_socket!(reason: "write_error")
+        trigger_async_rotation!(reason: "write_error")
       elsif fatal_error
         emit_error(provider_error_message)
         stop
@@ -171,16 +186,22 @@ module SpeechService
       data = JSON.parse(payload.to_s)
       return unless data.is_a?(Hash)
 
+      @mutex.synchronize do
+        @last_server_message_at = monotonic_now
+        @active_audio_since = nil
+        @reconnect_attempts = 0 unless data["error"].present?
+      end
+
       if data["goAway"].present?
         Rails.logger.info("#{LOG_PREFIX} Received goAway; scheduling seamless socket rotation")
-        Thread.new { rotate_socket!(reason: "go_away") } unless @stopped || @rotating
+        trigger_async_rotation!(reason: "go_away") unless @stopped || @rotating
       end
 
       if data["error"].present?
         Rails.logger.error("#{LOG_PREFIX} Socket Error Payload: #{data['error'].to_json[0, 500]}")
         if !@stopped && !@rotating && @reconnect_attempts < MAX_CONSECUTIVE_RECONNECTS
           @reconnect_attempts += 1
-          Thread.new { rotate_socket!(reason: "provider_error") }
+          trigger_async_rotation!(reason: "provider_error")
         else
           emit_error(provider_error_message)
         end
@@ -264,7 +285,7 @@ module SpeechService
       end
 
       @reconnect_attempts += 1
-      Thread.new { rotate_socket!(reason: "socket_error") }
+      trigger_async_rotation!(reason: "socket_error")
     end
 
     def handle_socket_close_for(socket, event)
@@ -283,9 +304,12 @@ module SpeechService
       is_open = force_open || @open || socket_already_open?(@socket)
       return unless is_open
 
+      now = monotonic_now
       @open = true
       @setup_sent = true
-      @session_started_at = monotonic_now
+      @session_started_at = now
+      @last_server_message_at = now
+      @active_audio_since = nil
       @reconnect_attempts = 0
 
       @socket.send(setup_message)
@@ -316,6 +340,57 @@ module SpeechService
       (monotonic_now - @session_started_at) >= max_seconds
     end
 
+    def silent_stall?
+      @mutex.synchronize do
+        now = monotonic_now
+        @open && !@rotating && !@stopped &&
+          @active_audio_since &&
+          (now - @active_audio_since) >= SILENT_STALL_SECONDS &&
+          (now - @last_server_message_at) >= SILENT_STALL_SECONDS
+      end
+    end
+
+    def prepare_rotation_handoff
+      @mutex.synchronize do
+        if @stopped || @rotating
+          @rotation_scheduled = false
+          return nil
+        end
+
+        @rotating = true
+        @rotation_scheduled = false
+        old_socket = @socket
+        should_send_end = @open && !old_socket.nil? && @audio_sent
+        @open = false
+        @setup_sent = false
+        @preopened_socket = nil
+        @socket = nil
+        @active_audio_since = nil
+        @session_started_at = monotonic_now
+
+        if @pending_final.present?
+          emit(type: SpeechConstants::Live::TYPE_FINAL, text: @pending_final)
+          @pending_final = nil
+        end
+
+        { old_socket: old_socket, should_send_end: should_send_end }
+      end
+    end
+
+    def trigger_async_rotation!(reason:)
+      handoff = prepare_rotation_handoff
+      return unless handoff
+
+      thread = Thread.new do
+        perform_socket_rotation!(
+          reason: reason,
+          old_socket: handoff[:old_socket],
+          should_send_end: handoff[:should_send_end]
+        )
+      end
+      @mutex.synchronize { @rotation_thread = thread }
+    end
+
     def handle_socket_close(event)
       Rails.logger.info("#{LOG_PREFIX} Socket closed: #{event.inspect[0, 200]}")
       return if @stopped || @rotating
@@ -334,27 +409,17 @@ module SpeechService
     # Transparently swaps the upstream WebSocket so multi-hour live sessions
     # never hit provider connection duration limits or drop buffered audio.
     def rotate_socket!(reason:)
-      old_socket = nil
-      should_send_end = false
+      handoff = prepare_rotation_handoff
+      return unless handoff
 
-      @mutex.synchronize do
-        return if @stopped || @rotating
+      perform_socket_rotation!(
+        reason: reason,
+        old_socket: handoff[:old_socket],
+        should_send_end: handoff[:should_send_end]
+      )
+    end
 
-        @rotating = true
-        old_socket = @socket
-        should_send_end = @open && !old_socket.nil? && @audio_sent
-        @open = false
-        @setup_sent = false
-        @preopened_socket = nil
-        @socket = nil
-        @session_started_at = monotonic_now
-
-        if @pending_final.present?
-          emit(type: SpeechConstants::Live::TYPE_FINAL, text: @pending_final)
-          @pending_final = nil
-        end
-      end
-
+    def perform_socket_rotation!(reason:, old_socket:, should_send_end:)
       Rails.logger.info("#{LOG_PREFIX} Rotating upstream WebSocket (reason=#{reason})")
       close_socket_safely(old_socket, send_end: should_send_end)
       new_socket = open_socket_with_retries(reason: reason)
@@ -362,6 +427,7 @@ module SpeechService
       @mutex.synchronize do
         if new_socket.nil?
           @rotating = false
+          @rotation_scheduled = false
           unless @stopped
             @stopped = true
             emit_error(provider_error_message)
@@ -369,6 +435,7 @@ module SpeechService
         elsif @stopped
           new_socket&.close
           @rotating = false
+          @rotation_scheduled = false
         else
           @socket = new_socket
           @connect_started_at = monotonic_now
@@ -377,10 +444,14 @@ module SpeechService
             activate_current_socket!(force_open: true)
           end
           @rotating = false
+          @rotation_scheduled = false
         end
       end
     rescue => e
-      @mutex.synchronize { @rotating = false }
+      @mutex.synchronize do
+        @rotating = false
+        @rotation_scheduled = false
+      end
       Rails.logger.error("#{LOG_PREFIX} Rotation Error (#{reason}): #{e.message}")
       emit_error(provider_error_message) unless @stopped
     end

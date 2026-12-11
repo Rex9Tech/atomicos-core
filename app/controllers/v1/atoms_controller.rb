@@ -9,7 +9,7 @@ class V1::AtomsController < V1::ApplicationController
   # GET /v1/atoms
   def index
     filters = index_params
-    atoms = current_user.atoms.includes(:recording, :assets).recent
+    atoms = current_user.atoms.includes(:recording, :assets, atom_contacts: { contact: :linked_user }).recent
     atoms = atoms.where(status: filters[:status]) if filters[:status].present?
     atoms = atoms.where(source: filters[:source]) if filters[:source].present?
     atoms = atoms.in_category(filters[:category_id]) if filters[:category_id].present?
@@ -41,6 +41,7 @@ class V1::AtomsController < V1::ApplicationController
     atom.source = AtomConstants::Source::NOTE if atom.source.blank?
 
     if atom.save
+      attach_optional_contacts(atom)
       broadcast_atom_event(
         NotificationConstants::NotificationType::ATOM_UPDATED,
         atom
@@ -49,7 +50,7 @@ class V1::AtomsController < V1::ApplicationController
       render_json_response(
         status_code: 201,
         message: atom_message(MessageService::Atom::ATOM_CREATED),
-        data: { atom: atom_payload(atom) }
+        data: { atom: atom_payload(reload_atom_associations(atom)) }
       )
     else
       render_json_response(
@@ -63,6 +64,7 @@ class V1::AtomsController < V1::ApplicationController
   # PATCH/PUT /v1/atoms/:id
   def update
     if @atom.update(sanitized_atom_params)
+      attach_optional_contacts(@atom)
       broadcast_atom_event(
         NotificationConstants::NotificationType::ATOM_UPDATED,
         @atom
@@ -71,7 +73,7 @@ class V1::AtomsController < V1::ApplicationController
       render_json_response(
         status_code: 200,
         message: atom_message(MessageService::Atom::ATOM_UPDATED),
-        data: { atom: atom_payload(@atom) }
+        data: { atom: atom_payload(reload_atom_associations(@atom)) }
       )
     else
       render_json_response(
@@ -166,7 +168,7 @@ class V1::AtomsController < V1::ApplicationController
     brief = Atoms::PrepBriefService.generate(
       user: current_user,
       title: title,
-      attendees: Array(brief_args[:attendees]),
+      contacts: Array(brief_args[:contacts]),
       start_at: brief_args[:start_at],
       locale: request_summary_locale
     )
@@ -566,7 +568,7 @@ class V1::AtomsController < V1::ApplicationController
   private
 
   def set_atom
-    @atom = current_user.atoms.includes(:assets, :recording).find(params.permit(:id)[:id])
+    @atom = current_user.atoms.includes(:assets, :recording, atom_contacts: { contact: :linked_user }).find(params.permit(:id)[:id])
   rescue ActiveRecord::RecordNotFound
     render_json_response(
       status_code: 404,
@@ -643,6 +645,21 @@ class V1::AtomsController < V1::ApplicationController
 
   def atom_payload(atom)
     AtomSerializer.record_attributes(atom, params: { include_assets: true })
+  end
+
+  def attach_optional_contacts(atom)
+    raw = contacts_params[:contacts]
+    return if raw.blank?
+
+    Contacts::SyncService.attach_to_atom!(atom: atom, contacts: raw)
+  end
+
+  def reload_atom_associations(atom)
+    Atom.includes(:assets, :recording, atom_contacts: { contact: :linked_user }).find(atom.id)
+  end
+
+  def contacts_params
+    params.permit(contacts: [ :email, :name, :rsvp_status, :is_current_user ])
   end
 
   def broadcast_atom_event(type, atom)
@@ -783,7 +800,7 @@ class V1::AtomsController < V1::ApplicationController
   end
 
   def prep_brief_params
-    params.permit(:title, :start_at, attendees: [])
+    params.permit(:title, :start_at, contacts: [])
   end
 
   def reminder_filter_params

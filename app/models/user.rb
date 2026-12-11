@@ -14,6 +14,8 @@ class User < ApplicationRecord
   has_many :atoms, dependent: :destroy
   has_many :recordings, dependent: :destroy
   has_many :categories, dependent: :destroy
+  has_many :contacts, dependent: :destroy
+  has_many :linked_contacts, class_name: "Contact", foreign_key: :linked_user_id, dependent: :nullify
   has_many :messages, through: :rooms, class_name: "Chat::Message"
   has_many :user_roles, class_name: "Iam::UserRole", dependent: :destroy
   has_many :roles, through: :user_roles, class_name: "Iam::Role"
@@ -34,7 +36,9 @@ class User < ApplicationRecord
   after_create :assign_default_user_role, if: -> { roles.empty? }
   after_create :ensure_default_category
   after_create :create_default_referral_coupon
+  after_save :flag_contact_linking
   after_commit :grant_initial_credits_once, on: %i[create update]
+  after_commit :enqueue_link_contacts, on: %i[create update]
   after_destroy :cleanup_stripe_customer, if: -> { stripe_customer_id.present? }
 
   self.primary_key = "id"
@@ -259,5 +263,21 @@ class User < ApplicationRecord
     categories.create!(name: "General")
   rescue StandardError => e
     Rails.logger.warn("[USER] default category failed for #{id}: #{e.message}")
+  end
+
+  def flag_contact_linking
+    return unless confirmed_at.present?
+    return unless previously_new_record? || saved_change_to_confirmed_at? || saved_change_to_email?
+
+    @should_link_contacts = true
+  end
+
+  def enqueue_link_contacts
+    return unless @should_link_contacts
+
+    @should_link_contacts = false
+    Users::LinkContactsJob.perform_later(id)
+  rescue StandardError => e
+    Rails.logger.warn("[USER] contact link enqueue failed for #{id}: #{e.message}")
   end
 end
