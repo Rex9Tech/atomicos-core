@@ -115,4 +115,46 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     expect(atom.reload.transcript_segments.first["speaker"]).to eq("Harris Owner")
     expect(user.reload.voice_sample).to eq("bXAzX3NhbXBsZQ==")
   end
+
+  it "preloads a linked AtomicOS user's voice_sample as a diarization reference even when contact.voice_sample is blank" do
+    registered = create(:user, email: "guts_voice@example.com", name: "Guts Official", confirmed_at: Time.current, voice_sample: "dXNlcl92b2ljZQ==")
+    owner_contact = user.contacts.create!(
+      linked_user: registered,
+      email: "guts_voice@example.com",
+      display_name: "Guts",
+      voice_sample: nil
+    )
+    atom = user.atoms.create!(
+      title: "Guts Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED
+    )
+    asset = atom.assets.create!(
+      name: "guts.wav",
+      title: "Guts Sync Audio",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/guts.wav",
+      url: "https://storage.example.com/guts.wav"
+    )
+
+    job = described_class.new
+    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
+    allow(SpeechService::VoiceSampleService).to receive(:decode_to_pcm)
+      .with("dXNlcl92b2ljZQ==")
+      .and_return("PCM_GUTS")
+
+    captured_refs = nil
+    allow(SpeechService::Diarizer).to receive(:diarize_full_audio) do |args|
+      captured_refs = args[:reference_samples]
+      [ { speaker: "Guts Official", text: "Let's ship.", start_s: 0.0, end_s: 2.0 } ]
+    end
+    allow(SocketService::Client).to receive(:broadcast)
+
+    job.perform(atom.id)
+
+    expect(captured_refs).to include({ label: "Guts Official", pcm: "PCM_GUTS" })
+    expect(atom.atom_contacts.kept.find_by!(contact: owner_contact).speaker_label).to eq("Guts Official")
+  end
 end

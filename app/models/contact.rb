@@ -30,8 +30,12 @@ class Contact < ApplicationRecord
     linked_user_id.present?
   end
 
+  def resolved_voice_sample
+    active_linked_user&.voice_sample.presence || voice_sample.presence
+  end
+
   def has_voice_profile?
-    voice_sample.present?
+    resolved_voice_sample.present?
   end
 
   def active_linked_user

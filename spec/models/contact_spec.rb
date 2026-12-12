@@ -53,4 +53,21 @@ RSpec.describe Contact, type: :model do
     invalid = described_class.new(user: owner, email: nil, display_name: nil)
     expect(invalid).not_to be_valid
   end
+
+  it "prefers a confirmed linked_user voice_sample over the local contact voice_sample" do
+    registered = create(:user, email: "casca_voice@example.com", name: "Casca", confirmed_at: Time.current, voice_sample: "dXNlcl9jbGlw")
+    contact = described_class.create!(
+      user: owner,
+      linked_user: registered,
+      email: "casca_voice@example.com",
+      display_name: "Casca Local",
+      voice_sample: "bG9jYWxfY2xpcA=="
+    )
+
+    expect(contact.resolved_voice_sample).to eq("dXNlcl9jbGlw")
+    expect(contact.has_voice_profile?).to be(true)
+
+    registered.discard!
+    expect(contact.reload.resolved_voice_sample).to eq("bG9jYWxfY2xpcA==")
+  end
 end
