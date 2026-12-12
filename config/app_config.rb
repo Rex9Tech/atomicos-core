@@ -61,8 +61,19 @@ module AppConfig
   # ----------------------------------------------------------------------------
   RAILS_MAX_THREADS           = env_or.call("RAILS_MAX_THREADS", "7").to_i
   DB_POOL                     = env_or.call("DB_POOL", RAILS_MAX_THREADS.to_s).to_i
-  DATABASE_URL                = env_or.call("RAILS_DATABASE_URL") || env_or.call("DATABASE_URL")
-  TEST_DATABASE_URL           = env_or.call("RAILS_TEST_DATABASE_URL") || DATABASE_URL&.sub(%r{/[^/]+\z}, "/atomicos_core_test")
+  sanitize_db_url = lambda { |raw_url|
+    return nil if raw_url.nil?
+
+    match = raw_url.match(%r{\A([a-z][a-z0-9+\-.]*://)([^:/@]+):(.+)@([^@/]+.*)\z}i)
+    return raw_url unless match
+
+    scheme, user, password, rest = match.captures
+    return raw_url unless password.include?("@")
+
+    "#{scheme}#{user}:#{password.gsub('@', '%40')}@#{rest}"
+  }
+  DATABASE_URL                = sanitize_db_url.call(env_or.call("RAILS_DATABASE_URL") || env_or.call("DATABASE_URL"))
+  TEST_DATABASE_URL           = sanitize_db_url.call(env_or.call("RAILS_TEST_DATABASE_URL") || DATABASE_URL&.sub(%r{/[^/]+\z}, "/atomicos_core_test"))
 
   # ----------------------------------------------------------------------------
   # ⚡ Solid Queue, Concurrency & Workers

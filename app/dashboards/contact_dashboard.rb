@@ -4,6 +4,8 @@ require "administrate/base_dashboard"
 
 class ContactDashboard < Administrate::BaseDashboard
   def display_resource(contact)
+    return contact.resolved_display_name if contact.email.blank?
+
     "#{contact.resolved_display_name} (#{contact.email})"
   end
 

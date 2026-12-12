@@ -49,7 +49,8 @@ module SpeechService
       - one row per continuous speaker turn; escape quotes inside text as \\";
       - start/end are seconds from the beginning of the audio you are given;
       - keep the spoken language unchanged (do not translate);
-      - never summarize, never add commentary, never invent words.
+      - never summarize, never add commentary, never invent words;
+      - do NOT split one voice into multiple speakers due to pauses, laughter, volume, or tone shifts; only assign a second speaker when a genuinely distinct human voice is heard.
     TXT
 
     # Returns an array of hashes:
@@ -64,10 +65,15 @@ module SpeechService
 
     # Post-finish diarization of a whole recording. The audio is normalized to
     # PCM16@16k, walked in chunks, and every chunk is diarized with the voices
-    # seen so far as reference samples - the same mechanism the live channel
-    # uses, so a two-voice meeting keeps consistent names (e.g. Blazing Fox / Burning Tiger) end to end.
-    def self.diarize_full_audio(bytes:, language: nil, known_speakers: [])
-      new.diarize_full_audio(bytes: bytes, language: language, known_speakers: known_speakers)
+    # seen so far (plus preloaded owner/contact voice profiles) as reference
+    # samples, keeping speaker names consistent end to end.
+    def self.diarize_full_audio(bytes:, language: nil, known_speakers: [], reference_samples: [])
+      new.diarize_full_audio(
+        bytes: bytes,
+        language: language,
+        known_speakers: known_speakers,
+        reference_samples: reference_samples
+      )
     end
 
     def initialize
@@ -100,15 +106,17 @@ module SpeechService
     FULL_AUDIO_MAX_SECONDS = 90 * 60
     MAX_SPEAKERS = 6
     SAMPLE_SECONDS = 3
+    PHANTOM_MAX_DURATION_SECONDS = 1.5
+    PHANTOM_MAX_WORDS = 3
 
-    def diarize_full_audio(bytes:, language: nil, known_speakers: [])
+    def diarize_full_audio(bytes:, language: nil, known_speakers: [], reference_samples: [])
       pcm = normalize_to_pcm16(bytes)
       return nil if pcm.blank?
 
       total_seconds = pcm.bytesize / AUDIO_BYTES_PER_SECOND.to_f
       return nil if total_seconds > FULL_AUDIO_MAX_SECONDS
 
-      samples = []
+      samples = normalize_reference_samples(reference_samples)
       segments = []
       offset = 0.0
 
@@ -123,7 +131,7 @@ module SpeechService
         if result.blank?
           # First chunk failing is a real failure; a later one keeps what we
           # have - a partially labelled transcript beats none.
-          return segments.presence if offset.positive?
+          return consolidate_phantom_speakers(segments).presence if offset.positive?
 
           return nil
         end
@@ -150,10 +158,61 @@ module SpeechService
         offset += chunk.bytesize / AUDIO_BYTES_PER_SECOND.to_f
       end
 
-      segments.presence
+      consolidate_phantom_speakers(segments).presence
+    end
+
+    def consolidate_phantom_speakers(segments)
+      list = Array(segments)
+      return list if list.length < 2
+
+      unique_speakers = list.map { |seg| seg[:speaker].to_s }.uniq(&:downcase)
+      return list if unique_speakers.length < 3
+
+      by_speaker = list.each_with_index.group_by { |seg, _idx| seg[:speaker].to_s.downcase }
+      phantom_keys = by_speaker.filter_map do |key, entries|
+        sample_label = entries.first.first[:speaker]
+        next unless SpeechService::SpeakerNamer.placeholder?(sample_label)
+        next if entries.length > 1
+
+        seg = entries.first.first
+        duration = seg[:end_s].to_f - seg[:start_s].to_f
+        words = seg[:text].to_s.split(/\s+/).length
+        key if duration < PHANTOM_MAX_DURATION_SECONDS && words <= PHANTOM_MAX_WORDS
+      end
+      return list if phantom_keys.empty?
+
+      phantom_set = phantom_keys.to_set
+      list.each_with_index.map do |seg, idx|
+        next seg unless phantom_set.include?(seg[:speaker].to_s.downcase)
+
+        neighbor = find_non_phantom_neighbor(list, idx, phantom_set)
+        neighbor ? seg.merge(speaker: neighbor[:speaker]) : seg
+      end
     end
 
     private
+
+    def find_non_phantom_neighbor(list, idx, phantom_set)
+      (idx - 1).downto(0) do |left|
+        return list[left] unless phantom_set.include?(list[left][:speaker].to_s.downcase)
+      end
+      (idx + 1).upto(list.length - 1) do |right|
+        return list[right] unless phantom_set.include?(list[right][:speaker].to_s.downcase)
+      end
+      nil
+    end
+
+    def normalize_reference_samples(reference_samples)
+      Array(reference_samples).filter_map do |sample|
+        next unless sample.is_a?(Hash)
+
+        label = sample[:label].to_s.strip
+        pcm = sample[:pcm].to_s.b
+        next if label.blank? || pcm.bytesize < AUDIO_BYTES_PER_SECOND / 2
+
+        { label: label, pcm: pcm }
+      end.uniq { |item| item[:label].downcase }.first([ MAX_SPEAKERS - 1, 1 ].max)
+    end
 
     def build_prompt(language, samples, known_speakers: [])
       prompt = INSTRUCTION.dup
@@ -162,17 +221,15 @@ module SpeechService
 
       cleaned_speakers = Array(known_speakers).filter_map { |name| name.to_s.strip.presence }.uniq
       if cleaned_speakers.any?
-        prompt << "\nVerified meeting participants: #{cleaned_speakers.join(', ')}. Prefer these exact participant names over nicknames or Animal labels whenever a voice clearly matches or is addressed by that name."
+        prompt << "\nKnown participants: #{cleaned_speakers.join(', ')}. Prefer these exact participant names over nicknames or Animal labels whenever a voice matches by tone or is addressed by that name."
       end
 
       unless samples.blank?
         list = samples.each_with_index.map { |sample, index| "#{index + 1}: #{sample[:label]}" }.join(", ")
         prompt << "\n\n" << <<~CONTEXT
-          The clip begins with #{samples.length} reference samples of voices already heard in this
-          meeting, in this order - #{list}. DO NOT transcribe the reference samples.
-          In the rest of the clip, label each turn with the exact speaker name from the reference samples
-          whose voice matches; only pick a new Adjective + Animal name (or real heard name) not in
-          the reference list for a voice that matches none of the samples.
+          The clip begins with #{samples.length} reference voice samples in this order - #{list}. DO NOT transcribe the reference samples.
+          Compare vocal tone, pitch, and timbre in the meeting against those reference clips: label every matching turn with that exact reference speaker name.
+          Only pick a new Adjective + Animal name (or real heard name) not in the reference list for a voice that matches none of the reference samples.
         CONTEXT
       end
 
@@ -252,6 +309,7 @@ module SpeechService
 
     def capture_speaker_sample(label, samples, chunk, start_s, end_s)
       return if samples.length >= MAX_SPEAKERS
+      return if samples.any? { |sample| sample[:label].casecmp?(label) }
 
       from = (start_s.to_f * AUDIO_BYTES_PER_SECOND).round
       length = [

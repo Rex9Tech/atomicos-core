@@ -16,6 +16,9 @@ module Ai
     KEYWORDS_LINE = /\A\s*[*_`\s]*keywords[*_`\s]*:?[*_`\s]*(.+)\z/i
     ENTITIES_LINE = /\A\s*[*_`\s]*entities[*_`\s]*:?[*_`\s]*(.+)\z/i
     TOON_REMINDERS_BLOCK = /```toon\s*\n(.*?reminders\[\d+\].*?)\n```/mi
+    UNFENCED_REMINDERS_BLOCK = /^(reminders\[\d+\][^\n]*\n(?:[ \t]+[^\n]+\n?)+)/mi
+    MYANMAR_DIGIT_FROM = "၀၁၂၃၄၅၆၇၈၉".freeze
+    MYANMAR_DIGIT_TO   = "0123456789".freeze
 
     WEEKDAY_NAMES = {
       "sunday" => :sunday, "sun" => :sunday,
@@ -25,6 +28,16 @@ module Ai
       "thursday" => :thursday, "thu" => :thursday, "thur" => :thursday, "thurs" => :thursday,
       "friday" => :friday, "fri" => :friday,
       "saturday" => :saturday, "sat" => :saturday
+    }.freeze
+
+    MYANMAR_WEEKDAY_NAMES = {
+      "တနင်္ဂနွေ" => :sunday,
+      "တနင်္လာ" => :monday,
+      "အင်္ဂါ" => :tuesday,
+      "ဗုဒ္ဓဟူး" => :wednesday,
+      "ကြာသပတေး" => :thursday,
+      "သောကြာ" => :friday,
+      "စနေ" => :saturday
     }.freeze
 
     WEEKDAY_NUMBERS = {
@@ -79,10 +92,15 @@ module Ai
 
     def self.extract_reminders!(text, timezone:, meeting_lead_minutes:, reference_date:, rng:)
       match = text.match(TOON_REMINDERS_BLOCK)
-      return [] unless match
-
-      raw_toon = match[1].to_s.strip
-      text.sub!(TOON_REMINDERS_BLOCK, "")
+      if match
+        raw_toon = match[1].to_s.strip
+        text.sub!(TOON_REMINDERS_BLOCK, "")
+      elsif (unfenced = text.match(UNFENCED_REMINDERS_BLOCK))
+        raw_toon = unfenced[1].to_s.strip
+        text.sub!(UNFENCED_REMINDERS_BLOCK, "")
+      else
+        return []
+      end
 
       decoded = Ai::ToonService.decode(raw_toon)
       rows = decoded.is_a?(Hash) ? Array(decoded[AtomConstants::MetadataKey::REMINDERS]) : []
@@ -107,9 +125,9 @@ module Ai
 
     def self.build_reminder(row, index:, timezone:, tz_label:, meeting_lead_minutes:, reference_date:, rng:)
       title = row[AtomConstants::ReminderKey::TITLE].to_s.strip
-      raw_date = row[AtomConstants::ReminderKey::DATE].to_s.strip
-      raw_time = row[AtomConstants::ReminderKey::TIME].to_s.strip
-      raw_window = row[AtomConstants::ReminderKey::WINDOW].to_s.strip
+      raw_date = normalize_digits(row[AtomConstants::ReminderKey::DATE].to_s.strip)
+      raw_time = normalize_digits(row[AtomConstants::ReminderKey::TIME].to_s.strip)
+      raw_window = normalize_digits(row[AtomConstants::ReminderKey::WINDOW].to_s.strip)
       return nil if title.blank?
 
       date, inferred_window, inferred_time = resolve_date_context(
@@ -119,17 +137,16 @@ module Ai
       )
       return nil unless date
 
-      raw_kind = row[AtomConstants::ReminderKey::KIND].to_s.strip.downcase
-      kind = AtomConstants::ReminderKind::ALL.include?(raw_kind) ? raw_kind : AtomConstants::ReminderKind::TASK
+      kind = normalize_kind(row[AtomConstants::ReminderKey::KIND])
 
       exact_hour, exact_min = parse_clock_time(raw_time.presence || inferred_time.to_s)
       if exact_hour
-        window = "exact"
+        window = AtomConstants::ReminderWindow::EXACT
         hour = exact_hour
         minute = exact_min
         time_str = format("%02d:%02d", hour, minute)
       else
-        window = resolve_window(raw_window) || inferred_window || "morning"
+        window = resolve_window(raw_window) || inferred_window || AtomConstants::ReminderWindow::MORNING
         minute_of_day = pick_minute_in_window(window, date: date, timezone: timezone, rng: rng)
         hour = minute_of_day / 60
         minute = minute_of_day % 60
@@ -140,7 +157,7 @@ module Ai
       return nil unless due_utc
 
       remind_utc =
-        if window == "exact"
+        if window == AtomConstants::ReminderWindow::EXACT
           lead =
             if kind == AtomConstants::ReminderKind::MEETING
               meeting_lead_minutes.to_i.positive? ? meeting_lead_minutes.to_i : AiConstants::Summary::DEFAULT_MEETING_LEAD_MINUTES
@@ -161,7 +178,7 @@ module Ai
         AtomConstants::ReminderKey::DATE => date.iso8601,
         AtomConstants::ReminderKey::TIME => time_str,
         AtomConstants::ReminderKey::WINDOW => window,
-        "timezone" => tz_label,
+        AtomConstants::ReminderKey::TIMEZONE => tz_label,
         AtomConstants::ReminderKey::DUE_AT => due_utc.iso8601,
         AtomConstants::ReminderKey::REMIND_AT => remind_utc.iso8601
       }
@@ -185,7 +202,7 @@ module Ai
 
     def self.resolve_window(value)
       clean = value.to_s.strip.downcase
-      return nil if clean.blank? || clean == "exact"
+      return nil if clean.blank? || clean == AtomConstants::ReminderWindow::EXACT
       return clean if AiConstants::Summary::TIME_WINDOWS.key?(clean)
 
       AiConstants::Summary::WINDOW_ALIASES.each do |pattern, window|
@@ -208,8 +225,20 @@ module Ai
       rng.rand(range)
     end
 
+    def self.normalize_digits(str)
+      str.to_s.tr(MYANMAR_DIGIT_FROM, MYANMAR_DIGIT_TO)
+    end
+
+    def self.normalize_kind(raw_kind)
+      clean = raw_kind.to_s.strip.downcase
+      return clean if AtomConstants::ReminderKind::ALL.include?(clean)
+      return AtomConstants::ReminderKind::MEETING if clean.match?(/meeting|call|sync|အစည်းအဝေး/)
+
+      AtomConstants::ReminderKind::TASK
+    end
+
     def self.parse_iso_date(str)
-      match = str.to_s.strip.match(/\A(\d{4})[-\/](\d{2})[-\/](\d{2})\z/)
+      match = normalize_digits(str).strip.match(/\A(\d{4})[-\/](\d{2})[-\/](\d{2})\z/)
       return nil unless match
 
       Date.new(match[1].to_i, match[2].to_i, match[3].to_i)
@@ -218,12 +247,13 @@ module Ai
     end
 
     def self.parse_relative_date(str, ref)
-      clean = str.to_s.strip.downcase
+      clean = normalize_digits(str).strip.downcase
       return nil if clean.blank?
 
-      return ref + 2 if clean.match?(/\bday\s+after\s+tomorrow\b/)
-      return ref + 1 if clean.match?(/\b(?:tomorrow|tmr|tmrw)\b/)
-      return ref if clean.match?(/\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/)
+      return ref + 2 if clean.match?(/\bday\s+after\s+tomorrow\b/) || clean.include?("သန်ဘက်ခါ")
+      return ref + 1 if clean.match?(/\b(?:tomorrow|tmr|tmrw)\b/) || clean.include?("မနက်ဖြန်")
+      return ref if clean.match?(/\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/) ||
+                    clean.include?("ဒီနေ့") || clean.include?("ယနေ့") || clean.include?("ဒီည")
 
       if (m = clean.match(/\bin\s+(\d+)\s+days?\b/))
         return ref + m[1].to_i
@@ -231,10 +261,17 @@ module Ai
       if (m = clean.match(/\bin\s+(\d+)\s+weeks?\b/))
         return ref + (m[1].to_i * 7)
       end
-      return ref + 7 if clean.match?(/\b(?:in\s+a\s+week|next\s+week)\b/)
+      return ref + 7 if clean.match?(/\b(?:in\s+a\s+week|next\s+week)\b/) || clean.include?("နောက်တစ်ပတ်")
 
       if (m = clean.match(/\b(?:(this|next)\s+)?(#{WEEKDAY_ALTERNATION})\b/))
         return resolve_weekday(m[2], modifier: m[1], ref: ref)
+      end
+
+      MYANMAR_WEEKDAY_NAMES.each do |mm_day, sym|
+        next unless clean.include?(mm_day)
+
+        modifier = clean.include?("နောက်") ? "next" : nil
+        return resolve_weekday(sym.to_s, modifier: modifier, ref: ref)
       end
 
       nil

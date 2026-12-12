@@ -48,7 +48,9 @@ class AtomSerializer < ApplicationSerializer
         avatar_url: contact.resolved_avatar_url,
         source: atom_contact.source,
         rsvp_status: atom_contact.rsvp_status,
-        speaker_label: atom_contact.speaker_label
+        speaker_label: atom_contact.speaker_label,
+        linked: contact.linked?,
+        has_voice_profile: contact.has_voice_profile?
       }
     end
   end

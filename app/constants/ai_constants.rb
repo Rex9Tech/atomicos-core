@@ -10,17 +10,18 @@ module AiConstants
       Write ALL explanations, headings, and bullet points in %{language}, regardless of what language(s) were spoken in the meeting.
       Preserve important original-language technical terms, proper nouns, product/brand names, numbers, and key phrases accurately in their original language/script where helpful for the record (e.g., keep key English terms in a Burmese summary, or key original-language phrases in an English summary).
 
-      Today's date is %{today}. If the conversation mentions ANY future follow-up meetings, tasks, errands, or personal reminders (including relative expressions like "tomorrow morning", "next Tuesday evening", "tonight", "this Friday", or "Saturday at 4pm"), resolve each against today's date and append a TOON block:
+      Today's date is %{today}. Scan the ENTIRE conversation in ANY language spoken (including English, Burmese/Myanmar, or mixed languages) for ANY future follow-up meetings, schedules, deadlines, tasks, errands, or personal reminders, even when the spoken language differs from %{language}. Resolve every relative time expression in any language (such as "tomorrow morning", "next Tuesday evening", or Burmese "မနက်ဖြန်", "သန်ဘက်ခါ", "နောက်တစ်ပတ်") against today's date and append a TOON block:
       #{TOON_FENCE}toon
       reminders[2]{title,kind,date,time,window}:
         "Sweep the floor",task,2026-12-07,,morning
         "Pick up children",task,2026-12-07,16:00,exact
       #{TOON_FENCE}
       Rules for reminders:
-      - kind is meeting (follow-up call/sync) or task (errand, chore, action item);
-      - date is YYYY-MM-DD (or a relative phrase like "tomorrow morning" / "next Tuesday evening" if exact calendar arithmetic is uncertain);
-      - time is 24-hour HH:MM when an exact hour is spoken, otherwise leave blank;
-      - window is exact when time is given, otherwise one of morning, afternoon, evening, night;
+      - title must be concise and written in %{language};
+      - kind must ALWAYS be ASCII lowercase "meeting" (follow-up call/sync) or "task" (errand, chore, action item), never translated;
+      - date must ALWAYS use ASCII digits in ISO YYYY-MM-DD (never localized or Myanmar digits);
+      - time must ALWAYS use ASCII 24-hour HH:MM when a specific clock time is mentioned, otherwise leave blank;
+      - window must ALWAYS be ASCII lowercase "exact" when time is given, otherwise one of "morning", "afternoon", "evening", or "night";
       - omit the TOON block entirely if no future reminders or follow-ups are mentioned.
 
       Always append these two compact metadata lines at the very end for workspace recall:
@@ -337,11 +338,45 @@ module AiConstants
     ALL = [ CHAT, SUMMARIZE, PREP_BRIEF, FOLLOW_UP_DRAFT, TRANSLATE, ANALYZE, TRANSCRIBE ].freeze
   end
 
+  module RunFlow
+    AI_SUMMARIZE        = "ai_summarize".freeze
+    AI_TRANSLATE        = "ai_translate".freeze
+    AI_ANALYZE          = "ai_analyze".freeze
+    AI_DECISIONS        = "ai_decisions".freeze
+    AI_TASKS            = "ai_tasks".freeze
+    AI_REPORT           = "ai_report".freeze
+    AI_STRUCTURED       = "ai_structured".freeze
+    RECORDING_FINISH    = "recording_finish".freeze
+    ASSET_UPLOAD        = "asset_upload".freeze
+    URL_IMPORT          = "url_import".freeze
+    FOLLOW_UP_DRAFT     = "follow_up_draft".freeze
+    PREP_BRIEF          = "prep_brief".freeze
+    SPEAKER_SUGGESTIONS = "speaker_suggestions".freeze
+
+    ALL = [
+      AI_SUMMARIZE,
+      AI_TRANSLATE,
+      AI_ANALYZE,
+      AI_DECISIONS,
+      AI_TASKS,
+      AI_REPORT,
+      AI_STRUCTURED,
+      RECORDING_FINISH,
+      ASSET_UPLOAD,
+      URL_IMPORT,
+      FOLLOW_UP_DRAFT,
+      PREP_BRIEF,
+      SPEAKER_SUGGESTIONS
+    ].freeze
+  end
+
   module RequestMetadata
     ENDPOINT      = "endpoint".freeze
     ROOM_ID       = "room_id".freeze
     LANGUAGE      = "language".freeze
     ANALYSIS_TYPE = "analysis_type".freeze
+    FLOW          = "flow".freeze
+    ATOM_ID       = "atom_id".freeze
   end
 
   module RunStatus
@@ -548,23 +583,27 @@ module AiConstants
 
   module Summary
     TIME_WINDOWS = {
-      "morning"   => (8 * 60)...(10 * 60),           # 08:00 – 09:59 local
-      "afternoon" => (13 * 60)...(15 * 60 + 30),     # 13:00 – 15:29 local
-      "evening"   => (17 * 60 + 30)...(19 * 60 + 30), # 17:30 – 19:29 local
-      "night"     => (20 * 60)...(21 * 60 + 30)      # 20:00 – 21:29 local
+      AtomConstants::ReminderWindow::MORNING   => (8 * 60)...(10 * 60),           # 08:00 - 09:59 local
+      AtomConstants::ReminderWindow::AFTERNOON => (13 * 60)...(15 * 60 + 30),     # 13:00 - 15:29 local
+      AtomConstants::ReminderWindow::EVENING   => (17 * 60 + 30)...(19 * 60 + 30), # 17:30 - 19:29 local
+      AtomConstants::ReminderWindow::NIGHT     => (20 * 60)...(21 * 60 + 30)      # 20:00 - 21:29 local
     }.freeze
 
     WINDOW_ALIASES = {
-      /\bearly\s+morning\b/i   => "morning",
-      /\bmorning\b/i           => "morning",
-      /\b(?:midday|noon)\b/i   => "afternoon",
-      /\blate\s+afternoon\b/i  => "afternoon",
-      /\bafternoon\b/i         => "afternoon",
-      /\bearly\s+evening\b/i   => "evening",
-      /\bevening\b/i           => "evening",
-      /\btonight\b/i           => "night",
-      /\blate\s+night\b/i      => "night",
-      /\bnight\b/i             => "night"
+      /\bearly\s+morning\b/i   => AtomConstants::ReminderWindow::MORNING,
+      /\bmorning\b/i           => AtomConstants::ReminderWindow::MORNING,
+      /\b(?:midday|noon)\b/i   => AtomConstants::ReminderWindow::AFTERNOON,
+      /\blate\s+afternoon\b/i  => AtomConstants::ReminderWindow::AFTERNOON,
+      /\bafternoon\b/i         => AtomConstants::ReminderWindow::AFTERNOON,
+      /\bearly\s+evening\b/i   => AtomConstants::ReminderWindow::EVENING,
+      /\bevening\b/i           => AtomConstants::ReminderWindow::EVENING,
+      /\btonight\b/i           => AtomConstants::ReminderWindow::NIGHT,
+      /\blate\s+night\b/i      => AtomConstants::ReminderWindow::NIGHT,
+      /\bnight\b/i             => AtomConstants::ReminderWindow::NIGHT,
+      /မနက်/                  => AtomConstants::ReminderWindow::MORNING,
+      /နေ့လယ်|မွန်းလွဲ/         => AtomConstants::ReminderWindow::AFTERNOON,
+      /ညနေ/                   => AtomConstants::ReminderWindow::EVENING,
+      /ည(?!နေ)|ဒီည/          => AtomConstants::ReminderWindow::NIGHT
     }.freeze
 
     VALID_KINDS                = %w[meeting task].freeze

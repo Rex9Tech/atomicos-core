@@ -2,8 +2,8 @@
 class V1::AtomsController < V1::ApplicationController
   before_action :set_atom, only: [
     :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset,
-    :read_speaker_suggestions, :update_confirm_reminders, :update_reminder,
-    :create_follow_up_draft, :create_share, :destroy_share
+    :read_speaker_suggestions, :assign_speaker, :update_confirm_reminders,
+    :update_reminder, :create_follow_up_draft, :create_share, :destroy_share
   ]
 
   # GET /v1/atoms
@@ -507,6 +507,70 @@ class V1::AtomsController < V1::ApplicationController
     )
   end
 
+  # POST /v1/atoms/:id/speakers/assign
+  # Relabels a transcript speaker and binds them either to the account owner's
+  # voice profile or a workspace Contact (creating/updating AtomContact and
+  # enrolling their voice sample in the background).
+  def assign_speaker
+    args = assign_speaker_params
+    old_speaker = args[:old_speaker].to_s.strip
+    new_speaker = args[:new_speaker].to_s.strip
+    if old_speaker.blank? || new_speaker.blank?
+      return render_json_response(
+        status_code: 422,
+        message: atom_message(MessageService::Atom::UPDATE_FAILED),
+        error: atom_message(MessageService::Atom::UPDATE_FAILED)
+      )
+    end
+
+    apply_to_all = args.key?(:apply_to_all) ? ActiveModel::Type::Boolean.new.cast(args[:apply_to_all]) != false : true
+    segment_index = args[:segment_index].present? ? args[:segment_index].to_i : nil
+    is_owner = ActiveModel::Type::Boolean.new.cast(args[:is_owner]) == true ||
+               (current_user.name.present? && new_speaker.casecmp?(current_user.name.strip))
+
+    updated_segments = relabel_transcript_segments(
+      @atom.transcript_segments,
+      old_speaker: old_speaker,
+      new_speaker: new_speaker,
+      apply_to_all: apply_to_all,
+      segment_index: segment_index
+    )
+
+    @atom.update!(transcript_segments: updated_segments)
+
+    if is_owner
+      Atoms::LearnSpeakerVoiceJob.perform_later(
+        @atom.id,
+        new_speaker,
+        SpeechConstants::VoiceTarget::USER,
+        current_user.id
+      )
+    elsif !SpeechService::SpeakerNamer.placeholder?(new_speaker)
+      linked_contact = args[:contact_id].present? ? current_user.contacts.kept.find_by(id: args[:contact_id]) : nil
+      contact = Contacts::SyncService.upsert_from_speaker!(
+        atom: @atom,
+        display_name: linked_contact&.resolved_display_name.presence || new_speaker,
+        email: args[:email].presence || linked_contact&.email,
+        speaker_label: new_speaker,
+        source: ContactConstants::Source::MANUAL
+      )
+      if contact.present?
+        Atoms::LearnSpeakerVoiceJob.perform_later(
+          @atom.id,
+          new_speaker,
+          SpeechConstants::VoiceTarget::CONTACT,
+          contact.id
+        )
+      end
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: atom_message(MessageService::Atom::ATOM_UPDATED),
+      data: { atom: atom_payload(reload_atom_associations(@atom)) }
+    )
+  end
+
   # POST /v1/atoms/:id/assets (attach an existing uploaded asset)
   def create_asset
     asset = Asset.find_by(id: params.permit(:asset_id)[:asset_id])
@@ -708,7 +772,10 @@ class V1::AtomsController < V1::ApplicationController
       user: atom.user,
       text: text,
       locale: request_summary_locale,
-      metadata: { atom_id: atom.id, flow: "url_import" }
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::URL_IMPORT
+      }
     )
 
     return "" if result[:error].present?
@@ -819,7 +886,7 @@ class V1::AtomsController < V1::ApplicationController
       due_at: item[AtomConstants::ReminderKey::DUE_AT],
       remind_at: item[AtomConstants::ReminderKey::REMIND_AT],
       completed: item[AtomConstants::ReminderKey::COMPLETED] == true,
-      notified_at: item["notified_at"]
+      notified_at: item[AtomConstants::ReminderKey::NOTIFIED_AT]
     }
   end
 
@@ -849,6 +916,29 @@ class V1::AtomsController < V1::ApplicationController
 
   def reminder_confirm_params
     params.permit(confirm_ids: [], dismiss_ids: [])
+  end
+
+  def assign_speaker_params
+    params.permit(:old_speaker, :new_speaker, :is_owner, :email, :contact_id, :segment_index, :apply_to_all)
+  end
+
+  def relabel_transcript_segments(segments, old_speaker:, new_speaker:, apply_to_all:, segment_index:)
+    Array(segments).each_with_index.map do |raw, idx|
+      if raw.is_a?(Hash)
+        seg = raw.dup
+        current_label = seg["speaker"].to_s.strip
+        should_replace = apply_to_all ? current_label.casecmp?(old_speaker) : (idx == segment_index)
+        seg["speaker"] = new_speaker if should_replace
+        seg
+      elsif raw.is_a?(String)
+        {
+          "speaker" => (!apply_to_all && idx == segment_index) ? new_speaker : old_speaker,
+          "text" => raw
+        }
+      else
+        raw
+      end
+    end
   end
 
   def render_reminder_error(message)
@@ -911,7 +1001,7 @@ class V1::AtomsController < V1::ApplicationController
     if updates[:due_at]
       due_utc = updates[:due_at]
       item[AtomConstants::ReminderKey::DUE_AT] = due_utc.iso8601
-      item[AtomConstants::ReminderKey::WINDOW] = "exact"
+      item[AtomConstants::ReminderKey::WINDOW] = AtomConstants::ReminderWindow::EXACT
       unless updates[:remind_at]
         lead = reminder_lead_minutes_for(item)
         computed = due_utc - lead.minutes

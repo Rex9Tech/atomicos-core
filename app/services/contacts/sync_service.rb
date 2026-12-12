@@ -66,6 +66,57 @@ module Contacts
         attached
       end
 
+      def upsert_from_speaker!(atom:, display_name:, email: nil, speaker_label: nil, source: ContactConstants::Source::MANUAL)
+        return nil if atom.nil? || atom.user.nil?
+
+        clean_name = display_name.to_s.strip.first(ContactConstants::MAX_DISPLAY_NAME_LENGTH)
+        clean_email = email.to_s.strip.downcase.presence
+        clean_email = nil unless clean_email&.match?(URI::MailTo::EMAIL_REGEXP)
+
+        return nil if clean_name.blank? && clean_email.blank?
+        return nil if clean_name.present? && SpeechService::SpeakerNamer.placeholder?(clean_name)
+
+        owner = atom.user
+        return nil if clean_email.present? && clean_email == owner.email.to_s.strip.downcase
+        return nil if clean_email.blank? && owner.name.present? && clean_name.casecmp?(owner.name.strip)
+
+        matched_user = if clean_email.present?
+          User.kept.where.not(confirmed_at: nil).find_by("LOWER(email) = ?", clean_email)
+        end
+
+        contact = find_or_initialize_speaker_contact(owner: owner, email: clean_email, display_name: clean_name)
+        restore_discarded_contact(contact)
+        contact.email = clean_email if clean_email.present? && contact.email.blank?
+        if clean_name.present? && should_update_display_name?(contact.display_name, clean_name)
+          contact.display_name = clean_name
+        end
+        if matched_user && matched_user.id != owner.id && contact.linked_user_id.blank?
+          contact.linked_user_id = matched_user.id
+        end
+
+        met_at = atom.meeting_started_at || atom.created_at || Time.current
+        if contact.last_met_at.nil? || (met_at && met_at > contact.last_met_at)
+          contact.last_met_at = met_at
+        end
+        contact.save!
+
+        effective_source = ContactConstants::Source::ALL.include?(source.to_s) ? source.to_s : ContactConstants::Source::MANUAL
+        atom_contact = atom.atom_contacts.with_discarded.find_or_initialize_by(contact: contact)
+        atom_contact.undiscarded_at = Time.current if atom_contact.discarded?
+        atom_contact.discarded_at = nil
+        atom_contact.source = effective_source if atom_contact.new_record? || atom_contact.source.blank?
+        resolved_label = speaker_label.to_s.strip.presence || clean_name.presence || contact.resolved_display_name
+        atom_contact.speaker_label = resolved_label if resolved_label.present?
+        atom_contact.save!
+
+        total_contacts = atom.atom_contacts.kept.count + 1
+        if total_contacts > atom.participants_count.to_i
+          atom.update!(participants_count: total_contacts)
+        end
+
+        contact
+      end
+
       def link_user!(user)
         return 0 unless user.present? && user.kept? && user.confirmed? && user.email.present?
 
@@ -99,12 +150,44 @@ module Contacts
         }.symbolize_keys
       end
 
-      def upsert_contact!(owner:, entry:, matched_user:, met_at:)
-        contact = owner.contacts.with_discarded.find_or_initialize_by(email: entry[:email])
-        if contact.discarded?
-          contact.discarded_at = nil
-          contact.undiscarded_at = Time.current
+      def find_or_initialize_speaker_contact(owner:, email:, display_name:)
+        if email.present?
+          existing_by_email = owner.contacts.with_discarded.find_by("LOWER(email) = ?", email)
+          return existing_by_email if existing_by_email
         end
+
+        if display_name.present?
+          existing_without_email = owner.contacts.with_discarded
+                                        .where(email: nil)
+                                        .find_by("LOWER(display_name) = ?", display_name.downcase)
+          return existing_without_email if existing_without_email
+          if email.blank?
+            existing_named = owner.contacts.with_discarded
+                                  .find_by("LOWER(display_name) = ?", display_name.downcase)
+            return existing_named if existing_named
+          end
+        end
+
+        owner.contacts.new(email: email, display_name: display_name)
+      end
+
+      def restore_discarded_contact(contact)
+        return unless contact.discarded?
+
+        contact.discarded_at = nil
+        contact.undiscarded_at = Time.current
+      end
+
+      def upsert_contact!(owner:, entry:, matched_user:, met_at:)
+        contact = owner.contacts.with_discarded.find_by(email: entry[:email])
+        if contact.nil? && entry[:name].present?
+          contact = owner.contacts.with_discarded
+                         .where(email: nil)
+                         .find_by("LOWER(display_name) = ?", entry[:name].downcase)
+        end
+        contact ||= owner.contacts.new(email: entry[:email])
+        contact.email = entry[:email] if contact.email.blank?
+        restore_discarded_contact(contact)
 
         if entry[:name].present? && should_update_display_name?(contact.display_name, entry[:name])
           contact.display_name = entry[:name]

@@ -45,6 +45,9 @@ RSpec.describe Atoms::PrepBriefService do
     expect(brief[:bullets]).to eq([ "Agreed on Q2 pricing tiers", "Pending: send revised quote to Sarah" ])
     expect(brief[:open_actions].first[:title]).to eq("Send revised quote to Sarah")
     expect(brief[:related_atoms].first[:id]).to eq(atom.id)
+    expect(Ai::RunService).to have_received(:execute_prompt).with(
+      hash_including(profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF)
+    )
   end
 
   it "matches Burmese meeting titles without splitting combining marks" do

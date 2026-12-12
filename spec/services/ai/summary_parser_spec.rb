@@ -133,4 +133,35 @@ RSpec.describe Ai::SummaryParser do
     expect(r5["time"]).to eq("12:00")
     expect(r5["remind_at"]).to eq(Time.new(2026, 12, 7, 11, 30, 0, "+06:30").utc.iso8601)
   end
+
+  it "parses cross-language reminders with Myanmar digits, Burmese relative dates, and unfenced TOON blocks" do
+    summary = <<~TEXT
+      **Summary Title**
+      Discussed tomorrow's budget review in Burmese.
+
+      reminders[2]{title,kind,date,time,window}:
+        "Budget sync with finance",အစည်းအဝေး,မနက်ဖြန်,၁၄:၃၀,exact
+        "Call vendor",task,၂၀၂၆-၁၂-၀၉,,ညနေ
+    TEXT
+
+    result = described_class.parse(
+      summary,
+      timezone: "+06:30",
+      reference_date: Date.new(2026, 12, 6),
+      rng: Random.new(42)
+    )
+
+    expect(result.reminders.length).to eq(2)
+    r1, r2 = result.reminders
+
+    expect(r1["kind"]).to eq("meeting")
+    expect(r1["date"]).to eq("2026-12-07")
+    expect(r1["time"]).to eq("14:30")
+    expect(r1["window"]).to eq("exact")
+    expect(r1["due_at"]).to eq(Time.new(2026, 12, 7, 14, 30, 0, "+06:30").utc.iso8601)
+
+    expect(r2["kind"]).to eq("task")
+    expect(r2["date"]).to eq("2026-12-09")
+    expect(r2["window"]).to eq("evening")
+  end
 end

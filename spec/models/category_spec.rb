@@ -14,4 +14,22 @@ RSpec.describe Category, type: :model do
     expect(second.slug).to eq("projects-2")
     expect(burmese.slug).to be_present
   end
+
+  it "nullifies category_id on atoms and chat rooms on discard without deleting them" do
+    space = user.categories.create!(name: "Hysan")
+    atom = user.atoms.create!(
+      title: "Architecture Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      category: space
+    )
+    room = user.rooms.create!(title: "Hysan Sync", category: space)
+
+    space.discard!
+
+    expect(atom.reload.category_id).to be_nil
+    expect(atom.discarded?).to be(false)
+    expect(room.reload.category_id).to be_nil
+    expect(room.discarded?).to be(false)
+  end
 end

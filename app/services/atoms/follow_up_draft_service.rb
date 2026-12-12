@@ -17,9 +17,13 @@ module Atoms
         result = Ai::RunService.execute_prompt(
           user: user,
           feature: AiConstants::RunFeature::FOLLOW_UP_DRAFT,
+          profile_key: AiConstants::SlashPresetKey::FOLLOW_UP,
           system_prompt: prompt,
           user_content: content,
-          metadata: { atom_id: atom.id, flow: "follow_up_draft" }
+          metadata: {
+            AiConstants::RequestMetadata::ATOM_ID => atom.id,
+            AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::FOLLOW_UP_DRAFT
+          }
         )
 
         return fallback if result[:error].present?

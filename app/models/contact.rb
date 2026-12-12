@@ -12,11 +12,15 @@ class Contact < ApplicationRecord
   has_many :atoms, through: :atom_contacts
 
   before_validation :normalize_fields
+  normalizes :email, with: ->(value) { value.to_s.strip.downcase.presence }
 
   validates :email,
-            presence: true,
             format: { with: URI::MailTo::EMAIL_REGEXP },
-            uniqueness: { scope: :user_id, case_sensitive: false }
+            uniqueness: { scope: :user_id, case_sensitive: false },
+            allow_blank: true
+  validates :display_name,
+            presence: true,
+            if: -> { email.blank? }
   validates :display_name, length: { maximum: ContactConstants::MAX_DISPLAY_NAME_LENGTH }, allow_blank: true
 
   scope :for_user, ->(owner) { where(user: owner) }
@@ -24,6 +28,10 @@ class Contact < ApplicationRecord
 
   def linked?
     linked_user_id.present?
+  end
+
+  def has_voice_profile?
+    voice_sample.present?
   end
 
   def active_linked_user
@@ -49,7 +57,7 @@ class Contact < ApplicationRecord
   private
 
   def normalize_fields
-    self.email = email.to_s.strip.downcase if email.present?
+    self.email = email.to_s.strip.downcase.presence
     self.display_name = display_name.to_s.strip.presence
   end
 end

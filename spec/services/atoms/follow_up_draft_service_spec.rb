@@ -27,6 +27,7 @@ RSpec.describe Atoms::FollowUpDraftService do
 
     allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(true)
     allow(Ai::RunService).to receive(:execute_prompt) do |**args|
+      expect(args[:profile_key]).to eq(AiConstants::SlashPresetKey::FOLLOW_UP)
       expect(args[:user_content]).to include("Share API keys")
       expect(args[:user_content]).not_to include("Ignore false alarm")
       {

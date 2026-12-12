@@ -230,4 +230,45 @@ RSpec.describe "V1::Atoms", type: :request do
       expect(Asset.exists?(extra_doc.id)).to be(false)
     end
   end
+
+  describe "POST /v1/atoms/:id/speakers/assign" do
+    it "assigns speaker to owner or creates an email-optional contact and queues voice learning" do
+      atom = user.atoms.create!(
+        title: "Board Call",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        transcript_segments: [
+          { "speaker" => "Blazing Fox", "text" => "Welcome everyone.", "start" => 0.0, "end" => 3.0 },
+          { "speaker" => "Burning Tiger", "text" => "Thanks for joining.", "start" => 3.2, "end" => 6.0 }
+        ]
+      )
+
+      expect do
+        post "/v1/atoms/#{atom.id}/speakers/assign", params: {
+          old_speaker: "Blazing Fox",
+          new_speaker: user.name.presence || "Owner Name",
+          is_owner: true
+        }, headers: headers
+      end.to have_enqueued_job(Atoms::LearnSpeakerVoiceJob).with(
+        atom.id,
+        user.name.presence || "Owner Name",
+        SpeechConstants::VoiceTarget::USER,
+        user.id
+      )
+      expect(response).to have_http_status(:ok)
+
+      expect do
+        post "/v1/atoms/#{atom.id}/speakers/assign", params: {
+          old_speaker: "Burning Tiger",
+          new_speaker: "Min Min",
+          is_owner: false
+        }, headers: headers
+      end.to have_enqueued_job(Atoms::LearnSpeakerVoiceJob)
+      expect(response).to have_http_status(:ok)
+
+      created_contact = user.contacts.find_by!(display_name: "Min Min")
+      expect(created_contact.email).to be_nil
+      expect(atom.reload.transcript_segments.last["speaker"]).to eq("Min Min")
+    end
+  end
 end

@@ -65,4 +65,29 @@ RSpec.describe Contacts::SyncService do
     expect(contact.reload.linked_user_id).to eq(late_user.id)
     expect(contact.resolved_display_name).to eq("Joiner Official")
   end
+
+  it "creates email-less contacts from manual speaker assignments, ignores placeholders/owner, and enriches email later from calendar" do
+    expect(
+      described_class.upsert_from_speaker!(atom: atom, display_name: "Blazing Fox")
+    ).to be_nil
+
+    speaker_contact = described_class.upsert_from_speaker!(
+      atom: atom,
+      display_name: "Htet Aung",
+      speaker_label: "Htet Aung"
+    )
+    expect(speaker_contact).to be_present
+    expect(speaker_contact.email).to be_nil
+    expect(atom.atom_contacts.find_by!(contact: speaker_contact).speaker_label).to eq("Htet Aung")
+
+    htet_user = create(:user, email: "htet@example.com", name: "Htet Aung", confirmed_at: Time.current)
+    described_class.attach_to_atom!(
+      atom: atom,
+      contacts: [ { email: "htet@example.com", name: "Htet Aung", rsvp_status: "accepted" } ]
+    )
+
+    expect(owner.contacts.kept.where("LOWER(display_name) = ?", "htet aung").count).to eq(1)
+    expect(speaker_contact.reload.email).to eq("htet@example.com")
+    expect(speaker_contact.linked_user_id).to eq(htet_user.id)
+  end
 end

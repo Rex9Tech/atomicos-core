@@ -11,6 +11,8 @@ class ContactAdminSerializer < ApplicationSerializer
 
   attribute :linked, &:linked?
 
+  attribute :has_voice_profile, &:has_voice_profile?
+
   attribute :user_email do |record|
     record.user&.email
   end

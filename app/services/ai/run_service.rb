@@ -69,7 +69,7 @@ module Ai
         raise
       end
 
-      def execute_summarize(user:, text:, profile_key: nil, locale: nil, user_notes: nil, contacts: [], metadata: {})
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, timezone: nil, user_notes: nil, contacts: [], metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
         language = summary_language_for(locale)
         clean_text = text.to_s.strip
@@ -83,6 +83,7 @@ module Ai
             profile: profile,
             text: clean_text,
             language: language,
+            timezone: timezone,
             user_notes: clean_notes,
             contacts: clean_contacts,
             metadata: metadata
@@ -94,6 +95,7 @@ module Ai
           profile: profile,
           text: clean_text,
           language: language,
+          timezone: timezone,
           max_chars: max_chars,
           user_notes: clean_notes,
           contacts: clean_contacts,
@@ -168,10 +170,11 @@ module Ai
         SUMMARY_LANGUAGES.fetch(code, "English")
       end
 
-      def summarize_single_pass(user:, profile:, text:, language:, system_prompt: nil, user_notes: nil, contacts: [], metadata: {})
+      def summarize_single_pass(user:, profile:, text:, language:, timezone: nil, system_prompt: nil, user_notes: nil, contacts: [], metadata: {})
+        today_label = Ai::SummaryParser.current_local_time(timezone).to_date.strftime("%A, %Y-%m-%d")
         resolved_prompt = system_prompt || format(
           AiConstants::AiPrompt::SUMMARIZE_MARKDOWN,
-          today: Time.zone.today.strftime("%A, %Y-%m-%d"),
+          today: today_label,
           language: language
         )
         if system_prompt.nil? && user_notes.present?
@@ -234,10 +237,10 @@ module Ai
         raise
       end
 
-      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, user_notes: nil, contacts: [], metadata: {})
+      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, timezone: nil, user_notes: nil, contacts: [], metadata: {})
         chunks = split_text_for_summary(text, max_chars)
         total_chunks = chunks.size
-        today = Time.zone.today.strftime("%A, %Y-%m-%d")
+        today = Ai::SummaryParser.current_local_time(timezone).to_date.strftime("%A, %Y-%m-%d")
         base_meta = metadata.respond_to?(:to_h) ? metadata.to_h.dup : {}
 
         partial_summaries = []
@@ -254,6 +257,7 @@ module Ai
             profile: profile,
             text: chunk,
             language: language,
+            timezone: timezone,
             system_prompt: chunk_prompt,
             metadata: base_meta.merge("chunk_index" => idx, "total_chunks" => total_chunks)
           )
@@ -272,6 +276,7 @@ module Ai
             profile: profile,
             text: combined,
             language: language,
+            timezone: timezone,
             max_chars: max_chars,
             user_notes: user_notes,
             contacts: contacts,
@@ -284,6 +289,7 @@ module Ai
           profile: profile,
           text: combined,
           language: language,
+          timezone: timezone,
           user_notes: user_notes,
           contacts: contacts,
           metadata: base_meta.merge("total_chunks" => total_chunks)

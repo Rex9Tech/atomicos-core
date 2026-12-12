@@ -33,4 +33,40 @@ RSpec.describe SpeechService::Diarizer do
       expect(described_class::INSTRUCTION).not_to include("Return ONLY JSON")
     end
   end
+
+  describe "#consolidate_phantom_speakers and preloaded reference samples" do
+    it "collapses brief single-turn phantom placeholder speakers into adjacent real speakers" do
+      diarizer = described_class.new
+      segments = [
+        { speaker: "Rex", text: "Let's review the roadmap.", start_s: 0.0, end_s: 4.0 },
+        { speaker: "Swift Falcon", text: "Yeah.", start_s: 4.1, end_s: 4.7 },
+        { speaker: "Guts", text: "Sounds good to me.", start_s: 5.0, end_s: 7.5 }
+      ]
+
+      cleaned = diarizer.consolidate_phantom_speakers(segments)
+      expect(cleaned.map { |s| s[:speaker] }).to eq([ "Rex", "Rex", "Guts" ])
+    end
+
+    it "preloads reference voice samples ahead of the first chunk" do
+      diarizer = described_class.new
+      pcm = "\x01\x00".b * 32_000 # 2s PCM
+      ref_pcm = "\x02\x00".b * 16_000 # 1s ref sample
+
+      allow(diarizer).to receive(:normalize_to_pcm16).and_return(pcm)
+      received_samples = nil
+      allow(described_class).to receive(:diarize) do |args|
+        received_samples = args[:samples]
+        [ { speaker: "Rex", text: "Hello team", start_s: 1.2, end_s: 2.8 } ]
+      end
+
+      segments = diarizer.diarize_full_audio(
+        bytes: "WAV",
+        reference_samples: [ { label: "Rex", pcm: ref_pcm } ]
+      )
+
+      expect(received_samples.map { |s| s[:label] }).to eq([ "Rex" ])
+      expect(segments.first[:speaker]).to eq("Rex")
+      expect(segments.first[:start_s]).to be >= 0.0
+    end
+  end
 end

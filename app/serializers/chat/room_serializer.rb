@@ -3,6 +3,14 @@
 class Chat::RoomSerializer < ApplicationSerializer
   attributes :id, :title, :metadata, :created_at, :updated_at, :category_id
 
+  attribute :category_name do |room|
+    room.category&.kept? ? room.category.name : nil
+  end
+
+  attribute :topic_key do |room|
+    room.metadata&.dig("topic_key")
+  end
+
   attribute :user_id do |room|
     room.user_id
   end

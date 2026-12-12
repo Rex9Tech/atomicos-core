@@ -40,4 +40,17 @@ RSpec.describe Contact, type: :model do
     contact = described_class.create!(user: owner, email: "griffith.hawk@example.com")
     expect(contact.resolved_display_name).to eq("Griffith Hawk")
   end
+
+  it "allows email-less voice/speaker contacts when display_name is present and tracks voice profiles" do
+    voice_contact = described_class.create!(user: owner, display_name: "Kyaw Kyaw", voice_sample: "bXAz")
+    expect(voice_contact.email).to be_nil
+    expect(voice_contact.has_voice_profile?).to be(true)
+
+    second_voice = described_class.create!(user: owner, display_name: "Su Su")
+    expect(second_voice.email).to be_nil
+    expect(second_voice.has_voice_profile?).to be(false)
+
+    invalid = described_class.new(user: owner, email: nil, display_name: nil)
+    expect(invalid).not_to be_valid
+  end
 end

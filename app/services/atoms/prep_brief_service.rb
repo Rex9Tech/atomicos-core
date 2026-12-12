@@ -165,9 +165,13 @@ module Atoms
         result = Ai::RunService.execute_prompt(
           user: user,
           feature: AiConstants::RunFeature::PREP_BRIEF,
+          profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF,
           system_prompt: prompt,
           user_content: context,
-          metadata: { flow: "prep_brief", match_count: matches.size }
+          metadata: {
+            AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::PREP_BRIEF,
+            match_count: matches.size
+          }
         )
 
         return fallback if result[:error].present?

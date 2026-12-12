@@ -29,7 +29,10 @@ module Ai
           profile_key: AiConstants::ProfileKey::ANALYZE,
           system_prompt: AiConstants::AiPrompt::SPEAKER_SUGGESTIONS.strip,
           user_content: "Title: #{atom.title}\n\nTranscript:\n#{transcript_text}",
-          metadata: { atom_id: atom.id, flow: "speaker_suggestions" }
+          metadata: {
+            AiConstants::RequestMetadata::ATOM_ID => atom.id,
+            AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::SPEAKER_SUGGESTIONS
+          }
         )
         return verified.first(MAX_SUGGESTIONS) if result[:error].present?
 

@@ -122,6 +122,7 @@ erDiagram
 | `jti`                    | `string`   |    ❌    | -                   | Devise JWT revocation identifier         |
 | `stripe_customer_id`     | `string`   |    ✔️    | `NULL`              | Stripe Customer ID (`cus_...`)           |
 | `credits`                | `decimal`  |    ❌    | `0.0`               | Unified decimal credit balance `(14,4)`  |
+| `voice_sample`           | `text`     |    ✔️    | `NULL`              | Base64 MP3 owner voice reference clip for diarization |
 | `preferences`            | `jsonb`    |    ❌    | `{}`                | Typed `User::Preferences` (`alerts_enabled`, `alert_lead_minutes`) |
 | `provider`               | `string`   |    ✔️    | `NULL`              | Auth provider (e.g. OAuth)               |
 | `confirmation_token`     | `string`   |    ✔️    | `NULL`              | Devise confirmation token                |
@@ -645,8 +646,9 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | :------------------ | :--------- | :------: | :------------------- | :---------------------------------- |
 | `id`                | `uuid`     |    ❌    | `gen_random_uuid()`  | Primary Key                         |
 | `user_id`           | `uuid`     |    ❌    | -                    | FK to `users.id`                    |
+| `category_id`       | `uuid`     |    ✔️    | `NULL`               | Optional FK to `categories.id` (Space scope; multiple chat threads allowed per Space) |
 | `title`             | `string`   |    ✔️    | `"New Conversation"` | Conversation summary / thread title |
-| `metadata`          | `jsonb`    |    ✔️    | `{}`                 | Settings, system context            |
+| `metadata`          | `jsonb`    |    ✔️    | `{}`                 | Settings, system context, `topic_key` |
 | `created_by_id`     | `uuid`     |    ✔️    | `NULL`               | Auditing: Creator                   |
 | `updated_by_id`     | `uuid`     |    ✔️    | `NULL`               | Auditing: Modifier                  |
 | `discarded_by_id`   | `uuid`     |    ✔️    | `NULL`               | Auditing: Discarder                 |
@@ -659,9 +661,11 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 **Indexes & Foreign Keys**:
 
 - `index_chat_rooms_on_user_id_and_created_at` (`user_id`, `created_at`)
+- `index_chat_rooms_on_user_id_and_category_id` (`user_id`, `category_id`)
+- `index_chat_rooms_on_category_id` (`category_id`)
 - `index_chat_rooms_on_user_id` (`user_id`)
 - `index_chat_rooms_on_discarded_at` (`discarded_at`)
-- FK to `users(id)`.
+- FK to `users(id)`, FK to `categories(id)` (`on_delete: :nullify`).
 
 ---
 
@@ -1330,8 +1334,9 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `id`               | `uuid`     |    ❌    | `gen_random_uuid()` | Primary Key                                         |
 | `user_id`          | `uuid`     |    ❌    | -                   | Owner workspace FK to `users.id`                    |
 | `linked_user_id`   | `uuid`     |    ✔️    | `NULL`              | Optional FK to confirmed `users.id` matching `email`|
-| `email`            | `string`   |    ❌    | -                   | Normalized lowercase attendee email                 |
-| `display_name`     | `string`   |    ✔️    | `NULL`              | Invitee display name captured from calendar/manual  |
+| `email`            | `string`   |    ✔️    | `NULL`              | Normalized lowercase attendee email (optional when created from voice/speaker label) |
+| `display_name`     | `string`   |    ✔️    | `NULL`              | Invitee or speaker display name (required if `email` is blank) |
+| `voice_sample`     | `text`     |    ✔️    | `NULL`              | Base64 MP3 contact voice reference clip for diarization |
 | `last_met_at`      | `datetime` |    ✔️    | `NULL`              | Most recent meeting timestamp (UTC)                 |
 | `metadata`         | `jsonb`    |    ❌    | `{}`                | Typed `Contact::Metadata` (`notes`, `organization`) |
 | `created_by_id`    | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
@@ -1345,7 +1350,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 
 #### Constraints & Relationships (`contacts`)
 
-- Unique index on `(user_id, email)`.
+- Partial unique index on `(user_id, email)` where `email IS NOT NULL`.
 - Index on `email`, `linked_user_id`, and `(user_id, last_met_at)`.
 - FKs to `users(id)` (`user_id`, `linked_user_id`, audit columns).
 

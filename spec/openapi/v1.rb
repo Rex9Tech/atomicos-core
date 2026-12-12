@@ -1509,6 +1509,16 @@ module Openapi
           speaker_label: { type: :string, nullable: true }
         )
       ),
+      atom_assign_speaker_request: object(
+        required: %i[old_speaker new_speaker],
+        old_speaker: { type: :string },
+        new_speaker: { type: :string },
+        is_owner: { type: :boolean, nullable: true },
+        email: { type: :string, nullable: true },
+        contact_id: UUID.merge(nullable: true),
+        segment_index: { type: :integer, nullable: true },
+        apply_to_all: { type: :boolean, nullable: true }
+      ),
       recording_create_request: object(
         required: [ :title ],
         title: { type: :string },
@@ -2950,6 +2960,12 @@ module Openapi
         get: operation(tags: "Atoms", summary: "Suggest speaker names for an atom transcript",
                        parameters: [ path_parameter(:id), query_parameter(:refresh, type: :string) ],
                        errors: [ 401, 403, 404 ])
+      }
+      paths["/v1/atoms/{id}/speakers/assign"] = {
+        post: operation(tags: "Atoms", summary: "Assign a transcript speaker to the owner or a workspace contact and enroll voice profile",
+                        parameters: [ path_parameter(:id) ],
+                        body: ref(:atom_assign_speaker_request),
+                        errors: [ 401, 403, 404, 422 ])
       }
       paths["/v1/atoms/recap"] = {
         get: operation(tags: "Atoms", summary: "Get activity recap metrics (week, month, year)",

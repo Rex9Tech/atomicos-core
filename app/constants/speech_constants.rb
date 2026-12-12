@@ -109,4 +109,11 @@ module SpeechConstants
       Owl Dolphin Lion Koala Hawk Lynx Stag Heron
     ].freeze
   end
+
+  module VoiceTarget
+    USER    = "user".freeze
+    CONTACT = "contact".freeze
+
+    ALL = [ USER, CONTACT ].freeze
+  end
 end

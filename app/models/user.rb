@@ -109,6 +109,10 @@ class User < ApplicationRecord
     assets.find_by(type: AssetConstants::AssetType::AVATAR)&.url
   end
 
+  def has_voice_profile?
+    voice_sample.present?
+  end
+
   def stripe_customer
     result = Payment::Providers::Client.create_customer(user: self)
     result[:customer_id]

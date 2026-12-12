@@ -50,18 +50,30 @@ module AtomConstants
   end
 
   module ReminderKey
-    ID        = "id".freeze
-    TITLE     = "title".freeze
-    KIND      = "kind".freeze
-    STATUS    = "status".freeze
-    DATE      = "date".freeze
-    TIME      = "time".freeze
-    WINDOW    = "window".freeze
-    DUE_AT    = "due_at".freeze
-    REMIND_AT = "remind_at".freeze
-    COMPLETED = "completed".freeze
+    ID          = "id".freeze
+    TITLE       = "title".freeze
+    KIND        = "kind".freeze
+    STATUS      = "status".freeze
+    DATE        = "date".freeze
+    TIME        = "time".freeze
+    WINDOW      = "window".freeze
+    TIMEZONE    = "timezone".freeze
+    DUE_AT      = "due_at".freeze
+    REMIND_AT   = "remind_at".freeze
+    COMPLETED   = "completed".freeze
+    NOTIFIED_AT = "notified_at".freeze
 
-    ALL = [ ID, TITLE, KIND, STATUS, DATE, TIME, WINDOW, DUE_AT, REMIND_AT, COMPLETED ].freeze
+    ALL = [ ID, TITLE, KIND, STATUS, DATE, TIME, WINDOW, TIMEZONE, DUE_AT, REMIND_AT, COMPLETED, NOTIFIED_AT ].freeze
+  end
+
+  module ReminderWindow
+    EXACT     = "exact".freeze
+    MORNING   = "morning".freeze
+    AFTERNOON = "afternoon".freeze
+    EVENING   = "evening".freeze
+    NIGHT     = "night".freeze
+
+    ALL = [ EXACT, MORNING, AFTERNOON, EVENING, NIGHT ].freeze
   end
 
   module ReminderKind

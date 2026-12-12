@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_214000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "uuid-ossp"
@@ -301,7 +301,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
     t.index ["discarded_by_id"], name: "index_chat_rooms_on_discarded_by_id"
     t.index ["undiscarded_by_id"], name: "index_chat_rooms_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_chat_rooms_on_updated_by_id"
-    t.index ["user_id", "category_id"], name: "index_chat_rooms_on_user_and_category_unique", unique: true, where: "((category_id IS NOT NULL) AND (discarded_at IS NULL))"
+    t.index ["user_id", "category_id"], name: "index_chat_rooms_on_user_id_and_category_id"
     t.index ["user_id", "created_at"], name: "index_chat_rooms_on_user_id_and_created_at"
     t.index ["user_id"], name: "index_chat_rooms_on_user_id"
   end
@@ -415,7 +415,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
   create_table "contacts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "user_id", null: false
     t.uuid "linked_user_id"
-    t.string "email", null: false
+    t.string "email"
     t.string "display_name"
     t.datetime "last_met_at"
     t.jsonb "metadata", default: {}, null: false
@@ -427,6 +427,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
     t.datetime "undiscarded_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.text "voice_sample"
     t.index ["created_by_id"], name: "index_contacts_on_created_by_id"
     t.index ["discarded_at"], name: "index_contacts_on_discarded_at"
     t.index ["discarded_by_id"], name: "index_contacts_on_discarded_by_id"
@@ -434,7 +435,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
     t.index ["linked_user_id"], name: "index_contacts_on_linked_user_id"
     t.index ["undiscarded_by_id"], name: "index_contacts_on_undiscarded_by_id"
     t.index ["updated_by_id"], name: "index_contacts_on_updated_by_id"
-    t.index ["user_id", "email"], name: "index_contacts_on_user_id_and_email", unique: true
+    t.index ["user_id", "email"], name: "index_contacts_on_user_id_and_email", unique: true, where: "(email IS NOT NULL)"
     t.index ["user_id", "last_met_at"], name: "index_contacts_on_user_id_and_last_met_at"
     t.index ["user_id"], name: "index_contacts_on_user_id"
   end
@@ -1671,6 +1672,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_071419) do
     t.string "stripe_customer_id"
     t.decimal "credits", precision: 14, scale: 4, default: "0.0", null: false
     t.jsonb "preferences", default: {}, null: false
+    t.text "voice_sample"
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["created_by_id"], name: "index_users_on_created_by_id"
     t.index ["discarded_at"], name: "index_users_on_discarded_at"

@@ -83,4 +83,36 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
 
     expect(no_audio_atom.reload.metadata["diarization_queued"]).to be(false)
   end
+
+  it "auto-identifies solo owner voice and enrolls owner voice_sample when recording solo" do
+    user.update!(name: "Harris Owner", voice_sample: nil)
+    atom = user.atoms.create!(
+      title: "Solo Voice Note",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED
+    )
+    asset = atom.assets.create!(
+      name: "solo.wav",
+      title: "Solo Audio",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/solo.wav",
+      url: "https://storage.example.com/solo.wav"
+    )
+
+    job = described_class.new
+    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
+    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+      [ { speaker: "Blazing Fox", text: "Notes to myself.", start_s: 0.0, end_s: 3.0 } ]
+    )
+    allow(SpeechService::VoiceSampleService).to receive(:extract_from_audio_bytes)
+      .and_return("bXAzX3NhbXBsZQ==")
+    allow(SocketService::Client).to receive(:broadcast)
+
+    job.perform(atom.id)
+
+    expect(atom.reload.transcript_segments.first["speaker"]).to eq("Harris Owner")
+    expect(user.reload.voice_sample).to eq("bXAzX3NhbXBsZQ==")
+  end
 end

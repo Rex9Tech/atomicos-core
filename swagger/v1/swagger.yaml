@@ -3860,6 +3860,32 @@ components:
               nullable: true
           required: []
       required: []
+    atom_assign_speaker_request:
+      type: object
+      properties:
+        old_speaker:
+          type: string
+        new_speaker:
+          type: string
+        is_owner:
+          type: boolean
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        contact_id:
+          type: string
+          format: uuid
+          nullable: true
+        segment_index:
+          type: integer
+          nullable: true
+        apply_to_all:
+          type: boolean
+          nullable: true
+      required:
+        - old_speaker
+        - new_speaker
     recording_create_request:
       type: object
       properties:
@@ -21042,6 +21068,82 @@ paths:
                 "$ref": "#/components/schemas/error_response"
       security:
         - bearerAuth: []
+  "/v1/atoms/{id}/speakers/assign":
+    post:
+      tags:
+        - Atoms
+      summary:
+        Assign a transcript speaker to the owner or a workspace contact and
+        enroll voice profile
+      parameters:
+        - name: X-Locale
+          in: header
+          required: false
+          description:
+            Response language. Accepts en or my; Accept-Language is also
+            supported.
+          schema:
+            type: string
+            enum:
+              - en
+              - my
+        - name: X-Platform
+          in: header
+          required: false
+          description: Active-session namespace.
+          schema:
+            type: string
+            enum:
+              - web
+              - android
+              - ios
+              - mobile
+            default: web
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/response"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+        "422":
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/error_response"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/atom_assign_speaker_request"
   "/v1/atoms/recap":
     get:
       tags:

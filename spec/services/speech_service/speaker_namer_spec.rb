@@ -44,4 +44,14 @@ RSpec.describe SpeechService::SpeakerNamer do
       expect(described_class.resolve("Bro 1", fallback_index: 1)).to eq("Bro 1")
     end
   end
+
+  describe ".placeholder?" do
+    it "detects generic and Adjective + Animal placeholder labels while preserving real person names" do
+      expect(described_class.placeholder?("Speaker 1")).to be(true)
+      expect(described_class.placeholder?("Blazing Fox")).to be(true)
+      expect(described_class.placeholder?("blazing fox 2")).to be(true)
+      expect(described_class.placeholder?("Rex")).to be(false)
+      expect(described_class.placeholder?("Kyaw Kyaw")).to be(false)
+    end
+  end
 end

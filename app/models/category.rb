@@ -3,16 +3,23 @@
 class Category < ApplicationRecord
   belongs_to :user, optional: true # optional: admin-panel rows may be unscoped
   has_many :atoms, dependent: :nullify
+  has_many :rooms, class_name: "Chat::Room", dependent: :nullify
 
   validates :name, presence: true
   validates :slug, presence: true
 
   before_validation :ensure_slug
+  after_discard :detach_associations
 
   scope :ordered, -> { order(:position, :name) }
   scope :for_user, ->(user) { where(user: user) }
 
   private
+
+  def detach_associations
+    Atom.with_discarded.where(category_id: id).update_all(category_id: nil)
+    Chat::Room.with_discarded.where(category_id: id).update_all(category_id: nil)
+  end
 
   # Derives the slug from the name and keeps it unique WITHIN the owner's
   # list (discarded rows included, so a re-created name doesn't trip the
@@ -29,7 +36,7 @@ class Category < ApplicationRecord
                  .gsub(/[^\p{L}\p{M}\p{N}]+/, "-")
                  .gsub(/\A-+|-+\z/, "")
     end
-    base = "neuron" if base.blank?
+    base = "space" if base.blank?
 
     candidate = base
     suffix = 1

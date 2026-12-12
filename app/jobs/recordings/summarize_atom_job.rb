@@ -57,9 +57,13 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       user: atom.user,
       text: full_transcript,
       locale: locale,
+      timezone: atom.metadata.timezone,
       user_notes: atom.note,
       contacts: verified_contact_names(atom),
-      metadata: { atom_id: atom.id, flow: "recording_finish" }
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::RECORDING_FINISH
+      }
     )
     summary = Ai::Providers::Client.text_from(result)
     if summary.blank?

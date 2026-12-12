@@ -11,7 +11,7 @@ RSpec.describe "V1::AiController", type: :request do
     allow(CacheService).to receive(:read).and_return(token)
     allow(CacheService).to receive(:write)
     grant_permissions(user, IamConstants::Resource::CHAT_MESSAGES, :create, :read, :update, :delete)
-    AiConstants::ProfileKey::ALL.each do |key|
+    (AiConstants::ProfileKey::ALL + AiConstants::SlashPresetKey::ALL).each do |key|
       create(:ai_profile, key: key, name: key.capitalize)
     end
   end
@@ -190,6 +190,11 @@ RSpec.describe "V1::AiController", type: :request do
       post "/v1/ai/rooms", params: { category_id: category.id, title: "Ignored Title" }, headers: headers
       expect(response).to have_http_status(:created)
       expect(response_data.dig("room", "id")).to eq(first_cat_room_id)
+
+      post "/v1/ai/rooms", params: { category_id: category.id, title: "Second Thread", create_new: true }, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response_data.dig("room", "id")).not_to eq(first_cat_room_id)
+      expect(response_data.dig("room", "category_id")).to eq(category.id)
     end
 
     it "deletes own room, blocks busy room, and returns 404 for foreign room" do
@@ -298,6 +303,7 @@ RSpec.describe "V1::AiController", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response_data["decisions"]).to eq([ { "title" => "Ship v2", "detail" => "Approved for Friday release" } ])
       expect(response_data["markdown"]).to include("- **Ship v2**: Approved for Friday release")
+      expect(Ai::Run.order(:created_at).last.profile&.key).to eq(AiConstants::SlashPresetKey::DECISIONS)
     end
 
     it "extracts TOON tasks and formats checklist markdown" do
@@ -314,6 +320,7 @@ RSpec.describe "V1::AiController", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response_data["tasks"]).to eq([ { "title" => "Update changelog" } ])
       expect(response_data["markdown"]).to include("- [ ] Update changelog")
+      expect(Ai::Run.order(:created_at).last.profile&.key).to eq(AiConstants::SlashPresetKey::ACTION_PLAN)
     end
 
     it "builds TOON report and formats report markdown" do
@@ -332,6 +339,7 @@ RSpec.describe "V1::AiController", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response_data.dig("report", "summary")).to eq("Sprint completed on schedule.")
       expect(response_data["markdown"]).to include("### Key Points", "### Action Items", "### Risks")
+      expect(Ai::Run.order(:created_at).last.profile&.key).to eq(AiConstants::SlashPresetKey::EXEC_BRIEF)
     end
 
     it "returns 422 for blank text across structured endpoints" do

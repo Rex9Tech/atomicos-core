@@ -220,7 +220,10 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       user: atom.user,
       provider: route[:provider],
       model: route[:model],
-      metadata: { "atom_id" => atom.id, "flow" => "asset_upload" }
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ASSET_UPLOAD
+      }
     )
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
@@ -264,8 +267,12 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       user: atom.user,
       text: text,
       locale: locale,
+      timezone: atom.metadata.timezone,
       user_notes: atom.note,
-      metadata: { atom_id: atom.id, flow: "asset_upload" }
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ASSET_UPLOAD
+      }
     )
     raise "summarize error: #{result[:error]}" if result[:error].present?
 

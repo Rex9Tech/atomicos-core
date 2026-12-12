@@ -124,7 +124,8 @@ class V1::AiController < V1::ApplicationController
 
   # GET /ai/rooms?page=1&limit=10
   def read_rooms
-    rooms = current_user.rooms.recent.includes(:messages)
+    rooms = current_user.rooms.recent.includes(:messages, :category)
+    rooms = rooms.where(category_id: room_filter_params[:category_id]) if room_filter_params[:category_id].present?
     pagy, records = pagy(:offset, rooms, limit: pagination_params[:limit])
 
     render_json_response(
@@ -136,25 +137,21 @@ class V1::AiController < V1::ApplicationController
 
   # POST /ai/rooms
   #
-  # With a category_id the call is get-or-create: a molecule keeps ONE home
-  # room, so asking about it again reopens the same history. Without one it
-  # always creates a fresh room.
+  # Resolves a conversation thread via Chat::RoomResolver:
+  # - `create_new: true` starts a fresh thread (multiple threads allowed per Space)
+  # - `topic_key` reuses an existing topic thread or infers its Space
+  # - `category_id` resumes the Space's most recent thread or creates one
   def create_room
     permitted = room_create_params
-    category = current_user.categories.find_by(id: permitted[:category_id]) if permitted[:category_id].present?
-
-    room =
-      if category
-        Chat::Room.for_category(
-          user: current_user,
-          category: category,
-          title: permitted[:title].presence
-        )
-      else
-        current_user.rooms.create!(
-          title: permitted[:title].presence || ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
-        )
-      end
+    room = Chat::RoomResolver.resolve!(
+      user: current_user,
+      category_id: permitted[:category_id],
+      atom_id: permitted[:atom_id],
+      contact_name: permitted[:contact_name],
+      topic_key: permitted[:topic_key],
+      title: permitted[:title],
+      create_new: permitted[:create_new]
+    )
 
     render_json_response(
       status_code: 201,
@@ -200,7 +197,7 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::SUMMARIZE,
       messages: messages,
-      flow: "ai_summarize"
+      flow: AiConstants::RunFlow::AI_SUMMARIZE
     )
 
     if result[:error]
@@ -253,7 +250,7 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::TRANSLATE,
       messages: messages,
-      flow: "ai_translate"
+      flow: AiConstants::RunFlow::AI_TRANSLATE
     )
 
     if result[:error]
@@ -310,7 +307,7 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
-      flow: "ai_analyze"
+      flow: AiConstants::RunFlow::AI_ANALYZE
     )
 
     if result[:error]
@@ -338,7 +335,12 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::DECISIONS, text, flow: "ai_decisions")
+    result = run_structured_prompt(
+      AiConstants::AiPrompt::DECISIONS,
+      text,
+      flow: AiConstants::RunFlow::AI_DECISIONS,
+      profile_key: AiConstants::SlashPresetKey::DECISIONS
+    )
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -371,7 +373,12 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::TASKS, text, flow: "ai_tasks")
+    result = run_structured_prompt(
+      AiConstants::AiPrompt::TASKS,
+      text,
+      flow: AiConstants::RunFlow::AI_TASKS,
+      profile_key: AiConstants::SlashPresetKey::ACTION_PLAN
+    )
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -404,7 +411,12 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
-    result = run_structured_prompt(AiConstants::AiPrompt::REPORT, text, flow: "ai_report")
+    result = run_structured_prompt(
+      AiConstants::AiPrompt::REPORT,
+      text,
+      flow: AiConstants::RunFlow::AI_REPORT,
+      profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF
+    )
     if result[:error]
       render_json_response(
         status_code: 500,
@@ -492,7 +504,7 @@ class V1::AiController < V1::ApplicationController
     atoms = category.atoms.kept.includes(:assets).order(created_at: :desc).limit(30)
     return nil if atoms.empty?
 
-    sections = [ "Neuron: #{category.name} (#{atoms.size} atoms)" ]
+    sections = [ "Space: #{category.name} (#{atoms.size} atoms)" ]
     char_budget = 24_000
     used = sections.first.length
 
@@ -535,20 +547,20 @@ class V1::AiController < V1::ApplicationController
     false
   end
 
-  def run_metered_ai_chat(feature:, messages:, flow:)
+  def run_metered_ai_chat(feature:, messages:, flow:, profile_key: nil)
     system_message = messages.find { |msg| msg[:role] == AiConstants::ChatRole::SYSTEM }
     user_message = messages.find { |msg| msg[:role] == AiConstants::ChatRole::USER }
     Ai::RunService.execute_prompt(
       user: current_user,
       feature: feature,
-      profile_key: feature,
+      profile_key: profile_key.presence || feature,
       system_prompt: system_message&.dig(:content).to_s,
       user_content: user_message&.dig(:content).to_s,
       metadata: { flow: flow }
     )
   end
 
-  def run_structured_prompt(prompt, text, flow: "ai_structured")
+  def run_structured_prompt(prompt, text, flow: AiConstants::RunFlow::AI_STRUCTURED, profile_key: nil)
     messages = [
       { role: AiConstants::ChatRole::SYSTEM, content: prompt },
       { role: AiConstants::ChatRole::USER, content: text }
@@ -556,7 +568,8 @@ class V1::AiController < V1::ApplicationController
     result = run_metered_ai_chat(
       feature: AiConstants::RunFeature::ANALYZE,
       messages: messages,
-      flow: flow
+      flow: flow,
+      profile_key: profile_key
     )
     return { error: result[:error] } if result[:error]
 
@@ -589,6 +602,16 @@ class V1::AiController < V1::ApplicationController
 
     if room_id.present?
       @room = current_user.rooms.find(room_id)
+    elsif action_name == "create_chat" && smart_room_context_present?
+      permitted = chat_params
+      @room = Chat::RoomResolver.resolve!(
+        user: current_user,
+        category_id: permitted[:category_id],
+        atom_id: permitted[:atom_id],
+        contact_name: permitted[:contact_name],
+        topic_key: permitted[:topic_key],
+        title: permitted[:room_title].presence || permitted[:atom_title].presence
+      )
     else
       @room = current_user.rooms.first_or_create(
         title: ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
@@ -600,6 +623,14 @@ class V1::AiController < V1::ApplicationController
       message: ai_message(MessageService::Ai::NOT_FOUND),
       error: ai_message(MessageService::Ai::NOT_FOUND)
     )
+  end
+
+  def smart_room_context_present?
+    permitted = chat_params
+    permitted[:topic_key].present? ||
+      permitted[:atom_id].present? ||
+      permitted[:contact_name].present? ||
+      permitted[:category_id].present?
   end
 
   def render_room_busy
@@ -648,11 +679,15 @@ class V1::AiController < V1::ApplicationController
   end
 
   def chat_params
-    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title, :profile_key)
+    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title, :profile_key, :category_id, :topic_key, :contact_name, :room_title)
   end
 
   def pagination_params
     params.permit(:limit)
+  end
+
+  def room_filter_params
+    params.permit(:category_id)
   end
 
   def rename_params
@@ -660,7 +695,7 @@ class V1::AiController < V1::ApplicationController
   end
 
   def room_create_params
-    params.permit(:category_id, :title)
+    params.permit(:category_id, :title, :create_new, :topic_key, :atom_id, :contact_name)
   end
 
   def room_id_param

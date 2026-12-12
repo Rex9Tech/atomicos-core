@@ -24,11 +24,28 @@ module SpeechService
         clean.empty? || clean.match?(SpeechConstants::Speaker::GENERIC_PATTERN)
       end
 
+      def placeholder?(label)
+        clean = label.to_s.strip
+        return true if generic?(clean)
+
+        clean.match?(placeholder_pattern)
+      end
+
       def resolve(label, fallback_index: 1)
         clean = label.to_s.strip
         return for_index(fallback_index) if generic?(clean)
 
         clean
+      end
+
+      private
+
+      def placeholder_pattern
+        @placeholder_pattern ||= begin
+          adjs = SpeechConstants::Speaker::ADJECTIVES.map { |w| Regexp.escape(w) }.join("|")
+          animals = SpeechConstants::Speaker::ANIMALS.map { |w| Regexp.escape(w) }.join("|")
+          /\A(?:#{adjs})\s+(?:#{animals})(?:\s+\d+)?\z/i
+        end
       end
     end
   end
