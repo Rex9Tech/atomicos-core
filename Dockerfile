@@ -86,7 +86,8 @@ RUN groupadd --system --gid 1000 rails && \
       --gid 1000 \
       --create-home \
       --shell /bin/bash && \
-    chown -R rails:rails db log storage tmp
+    mkdir -p public/assets && \
+    chown -R rails:rails db log storage tmp public/assets
 
 USER 1000:1000
 
