@@ -3,7 +3,6 @@
 #
 # Based on administrate/application/_navigation.html.erb with:
 # - an AtomicOS brand mark at the top
-# - a "Sign out" link for the session-based admin login
 # - "Back to app" kept for quick access to the user-facing app
 %>
 
@@ -19,10 +18,6 @@
       class: "navigation__link navigation__link--#{nav_link_state(resource)}"
     ) if accessible_action?(model_from_resource(resource), :index) %>
   <% end %>
-
-  <% if defined?(admin_signed_in?) && admin_signed_in? %>
-    <%= link_to("Sign out", admin_signout_path, class: "button button--alt button--nav navigation__signout") %>
-  <% end %>
 </nav>
 
 <style>
@@ -37,5 +32,4 @@
     color: #ffffff;
   }
   .navigation__brand span { color: #22C55E; }
-  .navigation__signout { margin-top: 12px; opacity: 0.92; }
 </style>
