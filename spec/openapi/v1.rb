@@ -1547,6 +1547,12 @@ module Openapi
         segments: { type: :array, items: { type: :object } },
         contacts: { type: :array, items: ref(:contact_input), nullable: true }
       ),
+      recording_upload_failed_request: object(
+        reason: { type: :string, nullable: true },
+        status_code: { type: :integer, nullable: true },
+        file_size_bytes: { type: :integer, nullable: true },
+        duration_secs: { type: :integer, nullable: true }
+      ),
       user_preferences_request: object(
         alerts_enabled: { type: :boolean },
         alert_lead_minutes: { type: :integer, minimum: 1, maximum: 1440 }
@@ -3072,6 +3078,11 @@ module Openapi
       paths["/v1/recordings/{id}/reprocess"] = {
         post: operation(tags: "Recordings", summary: "Retry summary generation for a recording",
                         parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404, 422 ])
+      }
+      paths["/v1/recordings/{id}/upload-failed"] = {
+        post: operation(tags: "Recordings", summary: "Report a client audio upload failure and alert admins",
+                        parameters: [ path_parameter(:id) ], body: ref(:recording_upload_failed_request),
+                        errors: [ 401, 403, 404 ])
       }
 
       # ===== AI SURFACE =====

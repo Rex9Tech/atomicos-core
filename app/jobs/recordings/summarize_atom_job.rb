@@ -16,6 +16,14 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     if atom
       atom.update(status: AtomConstants::Status::FAILED)
       job.send(:notify_failed, atom)
+      NotificationService::Center.recording_failure_alert(
+        user: atom.user,
+        stage: "summarization",
+        reason: error.message,
+        atom: atom,
+        recording: atom.recording,
+        notify_user: false
+      )
     end
     Rails.logger.error(
       "[RECORDING-SUMMARY] gave up on atom #{job.arguments.first}: #{error.message}"

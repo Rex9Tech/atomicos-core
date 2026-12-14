@@ -101,7 +101,8 @@ class V1::Payment::PaymentsController < V1::ApplicationController
       return
     end
 
-    provider_name = selected_checkout_provider(product)
+    zero_discounted_recurring = product.recurring? && coupon.present? && validation[:final_amount].to_i.zero?
+    provider_name = selected_checkout_provider(product, force_stripe: zero_discounted_recurring)
 
     checkout_kwargs = {
       user_id: current_user.id,
@@ -251,7 +252,9 @@ class V1::Payment::PaymentsController < V1::ApplicationController
 
   # Flagged MMPay products default to the MMQR rail when MyanMyanPay is
   # enabled in settings; an explicit `provider` param can override.
-  def selected_checkout_provider(product)
+  def selected_checkout_provider(product, force_stripe: false)
+    return PaymentConstants::Provider::STRIPE if force_stripe
+
     requested = payment_params[:provider].to_s.downcase.presence
     mmpay_on = SettingService.get(SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED)
 

@@ -141,19 +141,21 @@ module SpeechService
       delete_file(uploaded) if uploaded.present?
     end
 
-    # Bounded slices, joined in order - keeps every provider call well under
-    # the read timeout for long meetings. The first slice that succeeds
-    # pins the working model for the rest.
+    # Bounded slices on disk, joined in order - keeps every provider call well
+    # under the read timeout and avoids loading all chunks into RAM at once.
     def transcribe_in_chunks(bytes, filename, language)
-      chunks = split_audio(bytes, CHUNK_SECONDS)
+      dir = Dir.mktmpdir("atomicos_stt_chunks")
+      chunk_paths = split_audio_to_dir(bytes, CHUNK_SECONDS, dir)
       # Couldn't split (ffmpeg missing/failed) - behave like before.
-      return transcribe_single(bytes, "audio/wav", filename, language) if chunks.blank?
+      return transcribe_single(bytes, "audio/wav", filename, language) if chunk_paths.blank?
 
-      Rails.logger.info("#{LOG_PREFIX} long audio → transcribing in #{chunks.length} chunks")
+      Rails.logger.info("#{LOG_PREFIX} long audio -> transcribing in #{chunk_paths.length} chunks")
       resolved_model = nil
       texts = []
+      failed_chunks = 0
 
-      chunks.each do |chunk|
+      chunk_paths.each_with_index do |chunk_path, chunk_idx|
+        chunk = File.binread(chunk_path)
         order = if resolved_model
           [ resolved_model, alternate_model(resolved_model) ].compact
         else
@@ -168,19 +170,24 @@ module SpeechService
             resolved_model = model
             break
           end
-          Rails.logger.warn("#{LOG_PREFIX} chunk #{texts.length + 1}/#{chunks.length} empty on #{model}")
+          Rails.logger.warn("#{LOG_PREFIX} chunk #{chunk_idx + 1}/#{chunk_paths.length} empty on #{model}")
         end
 
         if text.blank?
-          Rails.logger.error("#{LOG_PREFIX} chunk #{texts.length + 1}/#{chunks.length} failed on every model")
-          return { error: provider_error_message }
+          failed_chunks += 1
+          Rails.logger.warn("#{LOG_PREFIX} chunk #{chunk_idx + 1}/#{chunk_paths.length} failed on every model")
+          next
         end
 
         texts << text
       end
 
+      return { error: provider_error_message } if texts.empty? || failed_chunks > (chunk_paths.length / 2.0)
+
       joined = texts.join(" ").strip
       joined.present? ? { text: joined } : { error: provider_error_message }
+    ensure
+      remove_entry_quietly(dir)
     end
 
     def build_audio_part(bytes, mime_type)
@@ -233,8 +240,7 @@ module SpeechService
       remove_entry_quietly(dir)
     end
 
-    def split_audio(bytes, segment_seconds)
-      dir = Dir.mktmpdir("atomicos_stt_chunks")
+    def split_audio_to_dir(bytes, segment_seconds, dir)
       input = File.join(dir, "input.audio")
       File.binwrite(input, bytes)
 
@@ -246,12 +252,10 @@ module SpeechService
         out: File::NULL, err: File::NULL
       )
 
-      Dir.glob(File.join(dir, "chunk_*.wav")).sort.map { |path| File.binread(path) }
+      Dir.glob(File.join(dir, "chunk_*.wav")).sort
     rescue => e
       Rails.logger.error("#{LOG_PREFIX} Chunking failed: #{e.message}")
       []
-    ensure
-      remove_entry_quietly(dir)
     end
 
     def remove_entry_quietly(dir)

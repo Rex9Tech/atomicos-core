@@ -10,3 +10,4 @@ en:
     update_failed: "Could not update recording"
     reprocess_started: "Summary is being generated again"
     reprocess_not_available: "Nothing to reprocess for this recording"
+    upload_failure_recorded: "Upload failure recorded and team alerted"

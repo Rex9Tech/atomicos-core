@@ -20,6 +20,8 @@ module NotificationConstants
     PAYMENT = "/payment".freeze
     AI = "/ai".freeze
     ADMIN_AI_PROFILES = "/admin/ai/profiles".freeze
+    ADMIN_RECORDINGS = "/admin/recordings".freeze
+    ADMIN_ATOMS = "/admin/atoms".freeze
     ADMIN_PREFIX = "/admin".freeze
     HTTPS_PREFIX = "https://".freeze
 
@@ -94,6 +96,8 @@ module NotificationConstants
     ASSET_PROCESSED         = "asset_processed".freeze
     MEETING_REMINDER        = "meeting_reminder".freeze
     AI_MODEL_DEPRECATED     = "ai_model_deprecated".freeze
+    RECORDING_UPLOAD_FAILED = "recording_upload_failed".freeze
+    RECORDING_PROCESSING_FAILED = "recording_processing_failed".freeze
   end
 
   module DefaultNotifications

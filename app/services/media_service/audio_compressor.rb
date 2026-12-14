@@ -54,17 +54,52 @@ module MediaService
     end
 
     def build_ffmpeg_command
+      channels, sample_rate, bitrate = voice_safe_encoding_profile
       cmd = [
         "ffmpeg",
         "-i", @input_path,
         "-vn",
         "-acodec", audio_codec,
-        "-b:a", MediaConstants.audio_bitrate,
-        "-ar", "44100",
-        "-ac", "2"
+        "-b:a", bitrate,
+        "-ar", sample_rate.to_s,
+        "-ac", channels.to_s
       ]
       cmd += [ "-movflags", "+faststart" ] if m4a_output?
       cmd + [ "-y", @output_path ]
+    end
+
+    def voice_safe_encoding_profile
+      stream_info = probe_audio_stream
+      src_channels = stream_info[:channels]
+      src_rate = stream_info[:sample_rate]
+
+      # Mono low-rate voice recordings (e.g. 16 kHz meeting audio) should never
+      # be upsampled to 44.1 kHz stereo 128k, which wastes storage and upload time.
+      if src_channels == 1 && src_rate&.positive? && src_rate <= 24_000
+        return [ 1, src_rate, "48k" ]
+      end
+
+      channels = src_channels&.positive? ? [ src_channels, 2 ].min : 2
+      sample_rate = src_rate&.positive? ? [ src_rate, 44_100 ].min : 44_100
+      [ channels, sample_rate, MediaConstants.audio_bitrate ]
+    end
+
+    def probe_audio_stream
+      stdout, _stderr, status = Open3.capture3(
+        "ffprobe", "-v", "error",
+        "-select_streams", "a:0",
+        "-show_entries", "stream=channels,sample_rate",
+        "-of", "csv=p=0",
+        @input_path.to_s
+      )
+      return {} unless status.success?
+
+      parts = stdout.to_s.strip.split(",")
+      channels = parts[0].to_i if parts[0].present?
+      sample_rate = parts[1].to_i if parts[1].present?
+      { channels: channels, sample_rate: sample_rate }
+    rescue StandardError
+      {}
     end
 
     def audio_codec

@@ -81,5 +81,23 @@ class UserNotification
 
     # Due timestamp in ISO8601 format for meeting reminders.
     attribute :start_at, :string
+
+    # Correlated recording UUID for upload and transcription failure alerts.
+    attribute :recording_id, :string
+
+    # Failure pipeline stage ('upload' or 'processing').
+    attribute :stage, :string
+
+    # HTTP status code captured during a failed client media upload.
+    attribute :status_code, :integer
+
+    # Byte size of the recording file that failed to upload.
+    attribute :file_size_bytes, :integer
+
+    # Concise failure summary stored on failure alerts.
+    attribute :reason, :string
+
+    # Owner email included on super-admin failure alert notifications.
+    attribute :owner_email, :string
   end
 end

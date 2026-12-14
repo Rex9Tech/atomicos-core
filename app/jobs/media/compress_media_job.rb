@@ -44,6 +44,16 @@ module Media
     def compress_asset
       return if @asset.optimal? || @asset.max_compressed?
       return unless @asset.compressible?
+      if defer_for_active_diarization?
+        self.class.set(wait: 2.minutes).perform_later(
+          asset_id: @asset.id,
+          operation: @operation,
+          notification_user_id: @notification_user_id,
+          operation_id: @operation_id
+        )
+        Rails.logger.info("#{LOG_PREFIX} Deferred compression for asset #{@asset.id} while diarization is queued")
+        return
+      end
 
       @asset.mark_processing!
       broadcast_status_change(MediaConstants::Status::PROCESSING)
@@ -275,6 +285,17 @@ module Media
 
     def cleanup_temp_files
       FileUtils.rm_rf(@temp_dir) if @temp_dir && Dir.exist?(@temp_dir)
+    end
+
+    def defer_for_active_diarization?
+      return false unless @asset.format == AssetConstants::AssetFormat::AUDIO
+      return false unless @asset.created_at && @asset.created_at > 15.minutes.ago
+      return false unless @asset.assetable_type == "Atom" && @asset.assetable_id.present?
+
+      atom = Atom.kept.find_by(id: @asset.assetable_id)
+      atom.present? &&
+        atom.source == AtomConstants::Source::MEETING &&
+        atom.metadata.diarization_queued == true
     end
   end
 end

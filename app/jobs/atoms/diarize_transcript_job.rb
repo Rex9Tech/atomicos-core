@@ -24,6 +24,14 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       else
         job.send(:broadcast, atom)
       end
+      NotificationService::Center.recording_failure_alert(
+        user: atom.user,
+        stage: "diarization",
+        reason: error.message,
+        atom: atom,
+        recording: atom.recording,
+        notify_user: false
+      )
     end
     Rails.logger.error(
       "#{LOG_PREFIX} gave up on atom #{job.arguments.first}: #{error.message}"
@@ -51,58 +59,63 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       return
     end
 
-    bytes = download(asset.url)
-    raise "download failed for #{asset.url}" if bytes.blank?
+    segments = nil
+    Dir.mktmpdir("atom-diarize-") do |dir|
+      ext = asset.extension.presence || "wav"
+      local_path = File.join(dir, "source.#{ext}")
+      downloaded = download_to_file(asset, local_path)
+      raise "download failed for #{asset.storage_key.presence || asset.url}" unless downloaded
 
-    segments = SpeechService::Diarizer.diarize_full_audio(
-      bytes: bytes,
-      language: atom.metadata.stt_language,
-      known_speakers: known_speakers_for(atom),
-      reference_samples: reference_samples_for(atom)
-    )
-    raise "diarization produced no segments" if segments.blank?
+      segments = SpeechService::Diarizer.diarize_audio_file(
+        path: local_path,
+        language: atom.metadata.stt_language,
+        known_speakers: known_speakers_for(atom),
+        reference_samples: reference_samples_for(atom)
+      )
+      raise "diarization produced no segments" if segments.blank?
 
-    segments = apply_solo_owner_identity(atom, segments)
-    speaker_count = segments.map { |segment| segment[:speaker] }.uniq.length
-    formatted_segments = segments.map do |segment|
-      {
-        "speaker" => segment[:speaker],
-        "text" => segment[:text],
-        "start" => segment[:start_s],
-        "end" => segment[:end_s]
-      }
-    end
-
-    already_diarized = false
-    atom.reload.with_lock do
-      if atom.metadata.diarized
-        already_diarized = true
-        next
+      segments = apply_solo_owner_identity(atom, segments)
+      speaker_count = segments.map { |segment| segment[:speaker] }.uniq.length
+      formatted_segments = segments.map do |segment|
+        {
+          "speaker" => segment[:speaker],
+          "text" => segment[:text],
+          "start" => segment[:start_s],
+          "end" => segment[:end_s]
+        }
       end
 
-      atom.metadata.diarized = true
-      atom.metadata.diarization_queued = false
-      verified_count = atom.atom_contacts.kept.count
-      best_count = [
-        atom.participants_count.to_i,
-        (verified_count.positive? ? verified_count + 1 : 0),
-        speaker_count
-      ].max
-      updates = {
-        transcript_segments: formatted_segments,
-        metadata: atom.metadata
-      }
-      updates[:participants_count] = best_count if best_count > 1
-      atom.update!(updates)
-    end
+      already_diarized = false
+      atom.reload.with_lock do
+        if atom.metadata.diarized
+          already_diarized = true
+          next
+        end
 
-    unless already_diarized
-      sync_speaker_labels!(atom, formatted_segments)
-      auto_enroll_voices!(atom, bytes, formatted_segments)
+        atom.metadata.diarized = true
+        atom.metadata.diarization_queued = false
+        verified_count = atom.atom_contacts.kept.count
+        best_count = [
+          atom.participants_count.to_i,
+          (verified_count.positive? ? verified_count + 1 : 0),
+          speaker_count
+        ].max
+        updates = {
+          transcript_segments: formatted_segments,
+          metadata: atom.metadata
+        }
+        updates[:participants_count] = best_count if best_count > 1
+        atom.update!(updates)
+      end
 
-      Rails.logger.info(
-        "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
-      )
+      unless already_diarized
+        sync_speaker_labels!(atom, formatted_segments)
+        auto_enroll_voices!(atom, local_path, formatted_segments)
+
+        Rails.logger.info(
+          "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
+        )
+      end
     end
 
     if atom.summary_blocks.blank?
@@ -253,13 +266,13 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     Rails.logger.warn("#{LOG_PREFIX} speaker_label sync skipped for #{atom.id}: #{e.message}")
   end
 
-  def auto_enroll_voices!(atom, bytes, formatted_segments)
+  def auto_enroll_voices!(atom, audio_path, formatted_segments)
     owner = atom.user
     owner_name = owner_display_name(owner)
     if owner&.voice_sample.blank? && owner_name.present?
       if formatted_segments.any? { |seg| seg["speaker"].to_s.strip.casecmp?(owner_name) }
-        sample = SpeechService::VoiceSampleService.extract_from_audio_bytes(
-          bytes: bytes,
+        sample = SpeechService::VoiceSampleService.extract_from_audio_file(
+          path: audio_path,
           segments: formatted_segments,
           speaker: owner_name
         )
@@ -275,8 +288,8 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       next if target_label.blank?
       next unless formatted_segments.any? { |seg| seg["speaker"].to_s.strip.casecmp?(target_label) }
 
-      sample = SpeechService::VoiceSampleService.extract_from_audio_bytes(
-        bytes: bytes,
+      sample = SpeechService::VoiceSampleService.extract_from_audio_file(
+        path: audio_path,
         segments: formatted_segments,
         speaker: target_label
       )
@@ -298,18 +311,33 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     end
   end
 
-  def download(url)
-    uri = URI.parse(url.to_s)
+  def download_to_file(asset, destination_path)
+    if asset.storage_key.present?
+      StorageService::Client.download(asset.storage_key, destination_path)
+      return File.exist?(destination_path) && File.size(destination_path).positive?
+    end
+
+    return false if asset.url.blank?
+
+    uri = URI.parse(asset.url.to_s)
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = uri.scheme == "https"
     http.open_timeout = 20
-    http.read_timeout = 180
+    http.read_timeout = 300
 
-    response = http.request(Net::HTTP::Get.new(uri.request_uri))
-    response.code.to_i == 200 ? response.body.to_s.b : nil
+    success = false
+    http.request_get(uri.request_uri) do |response|
+      if response.code.to_i == 200
+        File.open(destination_path, "wb") do |file|
+          response.read_body { |chunk| file.write(chunk) }
+        end
+        success = File.exist?(destination_path) && File.size(destination_path).positive?
+      end
+    end
+    success
   rescue => e
     Rails.logger.error("#{LOG_PREFIX} download error: #{e.message}")
-    nil
+    false
   end
 
   def broadcast(atom)

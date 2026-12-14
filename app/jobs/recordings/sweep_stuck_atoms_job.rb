@@ -61,6 +61,15 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
       Rails.logger.info("#{LOG_PREFIX} Enqueued audio asset recovery for atom #{atom.id}")
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      if atom.duration_secs.to_i.positive?
+        NotificationService::Center.recording_failure_alert(
+          user: atom.user,
+          stage: "empty_recording",
+          reason: "No transcript or audio arrived within grace window (#{atom.duration_secs}s meeting)",
+          atom: atom,
+          recording: atom.recording
+        )
+      end
       Rails.logger.info("#{LOG_PREFIX} Completed empty stuck atom #{atom.id}")
     end
   end

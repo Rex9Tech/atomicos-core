@@ -105,4 +105,49 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(contacts.find { |entry| entry["email"] == "guts@example.com" }["display_name"]).to eq("Guts")
     expect(response_data.dig("atom", "participants_count")).to eq(3)
   end
+
+  it "records client upload failures, alerts user and super admins, and recovers saved transcripts" do
+    super_admin_role = Iam::Role.find_or_create_by!(name: IamConstants::Role::SUPER_ADMIN) do |role|
+      role.description = "Super Administrator"
+      role.system = true
+    end
+    admin = create(:user, email: "ops_admin@example.com")
+    Iam::UserRole.find_or_create_by!(user: admin, role: super_admin_role)
+
+    post "/v1/recordings", params: { title: "Sai Long Sync" }, headers: headers
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    post "/v1/recordings/#{recording_id}/transcripts", params: {
+      sequence_index: 0,
+      text: "Important quarterly planning transcript."
+    }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    post "/v1/recordings/#{recording_id}/finish", params: { duration_secs: 6274, has_audio: true }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    allow(NotificationService::Center).to receive(:notify).and_call_original
+
+    expect do
+      post "/v1/recordings/#{recording_id}/upload-failed", params: {
+        reason: "Payload Too Large",
+        status_code: 413,
+        file_size_bytes: 200_768_000,
+        duration_secs: 6274
+      }, headers: headers
+    end.to have_enqueued_job(Recordings::SummarizeAtomJob)
+
+    expect(response).to have_http_status(:ok)
+    recording = Recording.find(recording_id)
+    expect(recording.metadata.upload_failure_status).to eq(413)
+    expect(recording.metadata.upload_failure_reason).to eq("Payload Too Large")
+    expect(recording.atom.reload.metadata.diarization_queued).to be(false)
+
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(user_id: user.id, send_push: true, send_socket: true)
+    )
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(user_id: admin.id, send_email: true, send_push: true, send_socket: true)
+    )
+  end
 end

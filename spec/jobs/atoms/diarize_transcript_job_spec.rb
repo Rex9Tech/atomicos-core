@@ -22,8 +22,11 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     )
 
     job = described_class.new
-    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
       [
         { speaker: "Rex", text: "Hello", start_s: 0.0, end_s: 1.0 },
         { speaker: "Burning Tiger", text: "Hi Rex", start_s: 1.1, end_s: 2.0 }
@@ -57,8 +60,11 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     )
 
     job = described_class.new
-    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
       [ { speaker: "Rex", text: "Ship tomorrow", start_s: 0.0, end_s: 1.5 } ]
     )
 
@@ -102,11 +108,14 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     )
 
     job = described_class.new
-    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
       [ { speaker: "Blazing Fox", text: "Notes to myself.", start_s: 0.0, end_s: 3.0 } ]
     )
-    allow(SpeechService::VoiceSampleService).to receive(:extract_from_audio_bytes)
+    allow(SpeechService::VoiceSampleService).to receive(:extract_from_audio_file)
       .and_return("bXAzX3NhbXBsZQ==")
     allow(SocketService::Client).to receive(:broadcast)
 
@@ -140,13 +149,16 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     )
 
     job = described_class.new
-    allow(job).to receive(:download).with(asset.url).and_return("RIFFDATA".b)
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
     allow(SpeechService::VoiceSampleService).to receive(:decode_to_pcm)
       .with("dXNlcl92b2ljZQ==")
       .and_return("PCM_GUTS")
 
     captured_refs = nil
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio) do |args|
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file) do |args|
       captured_refs = args[:reference_samples]
       [ { speaker: "Guts Official", text: "Let's ship.", start_s: 0.0, end_s: 2.0 } ]
     end

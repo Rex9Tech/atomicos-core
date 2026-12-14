@@ -23,6 +23,14 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     if atom
       atom.update(status: AtomConstants::Status::FAILED)
       broadcast_failed(atom)
+      NotificationService::Center.recording_failure_alert(
+        user: atom.user,
+        stage: "asset_processing",
+        reason: error.message,
+        atom: atom,
+        recording: atom.recording,
+        notify_user: false
+      )
     end
     Rails.logger.error(
       "#{LOG_PREFIX} Gave up on atom #{job.arguments.first}: #{error.message}"
@@ -155,19 +163,19 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def diarize_audio(asset, atom)
-    bytes = if asset.storage_key.present?
-      Dir.mktmpdir("atom-diarize-") do |dir|
-        local_path = File.join(dir, "source.bin")
-        StorageService::Client.download(asset.storage_key, local_path)
-        File.binread(local_path)
-      end
-    end
-    return nil if bytes.blank?
+    return nil unless asset.storage_key.present?
 
-    SpeechService::Diarizer.diarize_full_audio(
-      bytes: bytes,
-      language: atom.metadata.stt_language.presence
-    )
+    ext = asset.extension.presence || "bin"
+    Dir.mktmpdir("atom-diarize-") do |dir|
+      local_path = File.join(dir, "source.#{ext}")
+      StorageService::Client.download(asset.storage_key, local_path)
+      return nil unless File.exist?(local_path) && File.size(local_path).positive?
+
+      SpeechService::Diarizer.diarize_audio_file(
+        path: local_path,
+        language: atom.metadata.stt_language.presence
+      )
+    end
   rescue StandardError => e
     Rails.logger.warn("#{LOG_PREFIX} Inline audio diarization fell back to STT for atom #{atom.id}: #{e.message}")
     nil

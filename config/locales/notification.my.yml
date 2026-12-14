@@ -61,3 +61,12 @@ my:
       title: "AI Model သက်တမ်းကုန်၍ အလိုအလျောက် ပြောင်းလဲပြီး"
       migrated_body: "%{provider} ၏ '%{deprecated_model}' model သည် '%{profile}' တွင် သက်တမ်းကုန်သွားသဖြင့် '%{replacement_model}' သို့ အလိုအလျောက် ပြောင်းလဲပြီးပါပြီ။"
       no_fallback_body: "%{provider} ၏ '%{deprecated_model}' model သည် '%{profile}' တွင် သက်တမ်းကုန်သွားပြီး အစားထိုး model မရှိပါ။"
+    recording_upload_failed:
+      user_title: "အသံဖိုင် ပေးပို့မှု မအောင်မြင်ပါ"
+      user_body: "\"%{title}\" ၏ အသံဖိုင် ပေးပို့မှု မအောင်မြင်ပါ (%{reason})။ ဤဖုန်းပေါ်မှ ထပ်မံကြိုးစားနိုင်ပြီး သိမ်းထားသော စာသားကို အနှစ်ချုပ်ပေးပါမည်။"
+    recording_processing_failed:
+      user_title: "အစည်းအဝေး စီမံဆောင်ရွက်မှု မအောင်မြင်ပါ"
+      user_body: "\"%{title}\" တွင် စီမံဆောင်ရွက်မှု ပြဿနာ ဖြစ်ပွားပါသည် (%{reason})။ ပြန်လည်ကြိုးစားရန် ဖွင့်ကြည့်ပါ။"
+    recording_failure_admin:
+      title: "Recording %{stage} မအောင်မြင်ပါ (%{user_email})"
+      body: "အသုံးပြုသူ %{user_email} ၏ \"%{title}\" တွင် %{stage} မအောင်မြင်ပါ (%{details})။"

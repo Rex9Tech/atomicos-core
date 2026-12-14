@@ -1046,7 +1046,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `message`           | `text`     |    ❌    | -                   | Immutable rendered body message                                       |
 | `link`              | `string`   |    ✔️    | `NULL`              | Deep link target URL or app route                                     |
 | `clients`           | `string[]` |    ❌    | `["web", "mobile"]` | Target client channels (`web`, `mobile`)                              |
-| `metadata`          | `jsonb`    |    ❌    | `{}`                | Custom payload / metadata (`UserNotification::Metadata`)              |
+| `metadata`          | `jsonb`    |    ❌    | `{}`                | Custom payload / metadata (`UserNotification::Metadata`, including `recording_id`, `stage`, `status_code`, `file_size_bytes`, `reason`, `owner_email`) |
 | `operation_id`      | `string`   |    ✔️    | `NULL`              | Idempotent operation key scoped to `user_id`                          |
 | `operation_type`    | `string`   |    ✔️    | `NULL`              | Operation classification (`NotificationConstants::OperationType`)     |
 | `operation_status`  | `string`   |    ✔️    | `NULL`              | Lifecycle status (`NotificationConstants::OperationStatus`)           |
@@ -1312,7 +1312,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
 | `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
 | `ended_at`        | `datetime` |    ✔️    | `NULL`              | Session finish timestamp (UTC)                      |
-| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`) |
+| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`, `upload_failure_reason`, `upload_failure_status`, `upload_failed_at`, `upload_file_size_bytes`) |
 | `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
 | `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
 | `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |

@@ -76,6 +76,17 @@ module SpeechService
       )
     end
 
+    # Streams 5-minute PCM slices directly from an audio file on disk so
+    # multi-hour recordings never exhaust worker RAM.
+    def self.diarize_audio_file(path:, language: nil, known_speakers: [], reference_samples: [])
+      new.diarize_audio_file(
+        path: path,
+        language: language,
+        known_speakers: known_speakers,
+        reference_samples: reference_samples
+      )
+    end
+
     def initialize
       primary = AppConfig::GEMINI_DIARIZATION_MODEL.to_s.strip
       fallback = AppConfig::GEMINI_DIARIZATION_FALLBACK_MODEL.to_s.strip
@@ -103,7 +114,6 @@ module SpeechService
 
     AUDIO_BYTES_PER_SECOND = 32_000
     FULL_AUDIO_CHUNK_SECONDS = 300
-    FULL_AUDIO_MAX_SECONDS = 90 * 60
     MAX_SPEAKERS = 6
     SAMPLE_SECONDS = 3
     PHANTOM_MAX_DURATION_SECONDS = 1.5
@@ -113,49 +123,68 @@ module SpeechService
       pcm = normalize_to_pcm16(bytes)
       return nil if pcm.blank?
 
-      total_seconds = pcm.bytesize / AUDIO_BYTES_PER_SECOND.to_f
-      return nil if total_seconds > FULL_AUDIO_MAX_SECONDS
-
       samples = normalize_reference_samples(reference_samples)
       segments = []
       offset = 0.0
 
       each_chunk(pcm) do |chunk|
-        prefix = samples.sum { |sample| sample[:pcm].bytesize } / AUDIO_BYTES_PER_SECOND.to_f
-        result = self.class.diarize(
-          pcm: chunk,
-          language: language,
+        status = process_chunk_pcm(
+          chunk: chunk,
           samples: samples,
-          known_speakers: known_speakers
+          language: language,
+          known_speakers: known_speakers,
+          offset: offset,
+          segments: segments
         )
-        if result.blank?
-          # First chunk failing is a real failure; a later one keeps what we
-          # have - a partially labelled transcript beats none.
-          return consolidate_phantom_speakers(segments).presence if offset.positive?
+        return consolidate_phantom_speakers(segments).presence if status == :stop_with_partial
+        return nil if status == :abort
+
+        offset += chunk.bytesize / AUDIO_BYTES_PER_SECOND.to_f
+      end
+
+      consolidate_phantom_speakers(segments).presence
+    end
+
+    def diarize_audio_file(path:, language: nil, known_speakers: [], reference_samples: [])
+      return nil if path.blank? || !File.exist?(path) || File.zero?(path)
+
+      total_seconds = probe_duration_seconds(path)
+      samples = normalize_reference_samples(reference_samples)
+      segments = []
+      offset = 0.0
+
+      loop do
+        break if total_seconds&.positive? && offset >= total_seconds
+
+        chunk = extract_pcm_slice(path, offset, FULL_AUDIO_CHUNK_SECONDS)
+        if chunk.blank? && offset.zero?
+          fallback_pcm = strip_wav_header(File.binread(path))
+          return diarize_pcm_chunks(
+            pcm: fallback_pcm,
+            samples: samples,
+            language: language,
+            known_speakers: known_speakers
+          ) if fallback_pcm.present?
 
           return nil
         end
+        break if chunk.blank?
 
-        new_labels = {}
-        result.each do |segment|
-          text = segment[:text].to_s.strip
-          next if text.empty?
-          next if segment[:end_s].to_f <= prefix + 0.3 # reference-sample leak
+        status = process_chunk_pcm(
+          chunk: chunk,
+          samples: samples,
+          language: language,
+          known_speakers: known_speakers,
+          offset: offset,
+          segments: segments
+        )
+        return consolidate_phantom_speakers(segments).presence if status == :stop_with_partial
+        return nil if status == :abort
 
-          label, is_new = speaker_label_for(segment[:speaker], samples, new_labels)
-          capture_speaker_sample(label, samples, chunk, segment[:start_s], segment[:end_s]) if is_new
+        chunk_seconds = chunk.bytesize / AUDIO_BYTES_PER_SECOND.to_f
+        break if chunk_seconds <= 0.0
 
-          start_s = [ segment[:start_s].to_f - prefix, 0.0 ].max
-          end_s = [ segment[:end_s].to_f - prefix, start_s + 0.2 ].max
-          segments << {
-            speaker: label,
-            text: text,
-            start_s: (offset + start_s).round(2),
-            end_s: (offset + end_s).round(2)
-          }
-        end
-
-        offset += chunk.bytesize / AUDIO_BYTES_PER_SECOND.to_f
+        offset += chunk_seconds
       end
 
       consolidate_phantom_speakers(segments).presence
@@ -237,6 +266,100 @@ module SpeechService
     end
 
     # --- full-recording mode helpers -----------------------------------------
+
+    def diarize_pcm_chunks(pcm:, samples:, language:, known_speakers:)
+      segments = []
+      offset = 0.0
+
+      each_chunk(pcm) do |chunk|
+        status = process_chunk_pcm(
+          chunk: chunk,
+          samples: samples,
+          language: language,
+          known_speakers: known_speakers,
+          offset: offset,
+          segments: segments
+        )
+        return consolidate_phantom_speakers(segments).presence if status == :stop_with_partial
+        return nil if status == :abort
+
+        offset += chunk.bytesize / AUDIO_BYTES_PER_SECOND.to_f
+      end
+
+      consolidate_phantom_speakers(segments).presence
+    end
+
+    def process_chunk_pcm(chunk:, samples:, language:, known_speakers:, offset:, segments:)
+      prefix = samples.sum { |sample| sample[:pcm].bytesize } / AUDIO_BYTES_PER_SECOND.to_f
+      result = self.class.diarize(
+        pcm: chunk,
+        language: language,
+        samples: samples,
+        known_speakers: known_speakers
+      )
+      if result.blank?
+        return offset.positive? ? :stop_with_partial : :abort
+      end
+
+      new_labels = {}
+      result.each do |segment|
+        text = segment[:text].to_s.strip
+        next if text.empty?
+        next if segment[:end_s].to_f <= prefix + 0.3 # reference-sample leak
+
+        label, is_new = speaker_label_for(segment[:speaker], samples, new_labels)
+        capture_speaker_sample(label, samples, chunk, segment[:start_s], segment[:end_s]) if is_new
+
+        start_s = [ segment[:start_s].to_f - prefix, 0.0 ].max
+        end_s = [ segment[:end_s].to_f - prefix, start_s + 0.2 ].max
+        segments << {
+          speaker: label,
+          text: text,
+          start_s: (offset + start_s).round(2),
+          end_s: (offset + end_s).round(2)
+        }
+      end
+
+      :ok
+    end
+
+    def probe_duration_seconds(path)
+      require "open3"
+
+      stdout, _stderr, status = Open3.capture3(
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        path.to_s
+      )
+      return nil unless status.success?
+
+      duration = stdout.to_s.strip.to_f
+      duration.positive? ? duration : nil
+    rescue StandardError => e
+      Rails.logger.warn("#{LOG_PREFIX} duration probe failed: #{e.message}")
+      nil
+    end
+
+    def extract_pcm_slice(path, offset_seconds, duration_seconds)
+      require "open3"
+
+      stdout, _stderr, status = Open3.capture3(
+        "ffmpeg", "-v", "error",
+        "-ss", format("%.2f", offset_seconds),
+        "-t", duration_seconds.to_s,
+        "-i", path.to_s,
+        "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+        binmode: true
+      )
+      return nil unless status.success?
+
+      pcm = stdout.to_s.b
+      pcm.presence
+    rescue StandardError => e
+      Rails.logger.warn("#{LOG_PREFIX} slice extraction failed at #{offset_seconds}s: #{e.message}")
+      nil
+    end
 
     def each_chunk(pcm)
       chunk_bytes = FULL_AUDIO_CHUNK_SECONDS * AUDIO_BYTES_PER_SECOND

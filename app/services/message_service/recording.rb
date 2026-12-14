@@ -10,5 +10,6 @@ module MessageService
     UPDATE_FAILED = "recording.update_failed"
     REPROCESS_STARTED = "recording.reprocess_started"
     REPROCESS_NOT_AVAILABLE = "recording.reprocess_not_available"
+    UPLOAD_FAILURE_RECORDED = "recording.upload_failure_recorded"
   end
 end

@@ -61,3 +61,12 @@ en:
       title: "AI Model Deprecated & Auto-Switched"
       migrated_body: "%{provider} model '%{deprecated_model}' was deprecated upstream while running '%{profile}'. Switched affected profiles automatically to '%{replacement_model}'."
       no_fallback_body: "%{provider} model '%{deprecated_model}' was deprecated upstream while running '%{profile}', and no fallback model is available."
+    recording_upload_failed:
+      user_title: "Recording audio upload failed"
+      user_body: "Audio upload failed for \"%{title}\" (%{reason}). Keep this device nearby to retry; any saved transcript will still summarize."
+    recording_processing_failed:
+      user_title: "Meeting processing issue"
+      user_body: "\"%{title}\" hit a processing issue (%{reason}). Open the note to retry."
+    recording_failure_admin:
+      title: "Recording %{stage} failure (%{user_email})"
+      body: "User %{user_email} hit a %{stage} failure on \"%{title}\" (%{details})."

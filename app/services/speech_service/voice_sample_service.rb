@@ -82,10 +82,9 @@ module SpeechService
         output&.close!
       end
 
-      def extract_from_audio_bytes(bytes:, segments:, speaker:)
-        raw = bytes.to_s.b
+      def extract_from_audio_file(path:, segments:, speaker:)
         target = speaker.to_s.strip
-        return nil if raw.blank? || target.blank?
+        return nil if path.blank? || !File.exist?(path) || target.blank?
 
         chosen = best_segment_for(segments, target)
         return nil if chosen.nil?
@@ -94,17 +93,12 @@ module SpeechService
         duration_s = [ chosen[:duration_s].to_f, MAX_SAMPLE_SECONDS ].min
         return nil if duration_s < MIN_SAMPLE_SECONDS
 
-        input = Tempfile.new([ "voice_src", ".audio" ])
         output = Tempfile.new([ "voice_clip", ".mp3" ])
-        input.binmode
-        input.write(raw)
-        input.flush
-
         _stdout, _stderr, status = Open3.capture3(
           "ffmpeg", "-v", "error", "-y",
           "-ss", format("%.2f", start_s),
           "-t", format("%.2f", duration_s),
-          "-i", input.path,
+          "-i", path.to_s,
           "-ac", "1", "-ar", SAMPLE_RATE.to_s, "-b:a", BITRATE, "-f", "mp3", output.path
         )
         return nil unless status.success?
@@ -113,11 +107,27 @@ module SpeechService
         mp3 = output.read
         mp3.present? ? Base64.strict_encode64(mp3) : nil
       rescue StandardError => e
+        Rails.logger.warn("#{LOG_PREFIX} extract_from_audio_file failed: #{e.message}")
+        nil
+      ensure
+        output&.close!
+      end
+
+      def extract_from_audio_bytes(bytes:, segments:, speaker:)
+        raw = bytes.to_s.b
+        return nil if raw.blank? || speaker.to_s.strip.blank?
+
+        input = Tempfile.new([ "voice_src", ".audio" ])
+        input.binmode
+        input.write(raw)
+        input.flush
+
+        extract_from_audio_file(path: input.path, segments: segments, speaker: speaker)
+      rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} extract_from_audio_bytes failed: #{e.message}")
         nil
       ensure
         input&.close!
-        output&.close!
       end
 
       private

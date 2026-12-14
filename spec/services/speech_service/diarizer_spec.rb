@@ -68,5 +68,30 @@ RSpec.describe SpeechService::Diarizer do
       expect(segments.first[:speaker]).to eq("Rex")
       expect(segments.first[:start_s]).to be >= 0.0
     end
+
+    it "streams multi-hour recordings beyond 90 minutes without dropping them" do
+      diarizer = described_class.new
+      Tempfile.create([ "long_meeting", ".m4a" ]) do |file|
+        file.binmode
+        file.write("M4ADATA")
+        file.flush
+
+        chunk_pcm = "\x01\x00".b * (described_class::FULL_AUDIO_CHUNK_SECONDS * described_class::AUDIO_BYTES_PER_SECOND / 2)
+        offsets = []
+        allow(diarizer).to receive(:probe_duration_seconds).with(file.path).and_return(6274.0)
+        allow(diarizer).to receive(:extract_pcm_slice) do |_path, offset, _duration|
+          offsets << offset
+          offset < 6274.0 ? chunk_pcm : nil
+        end
+        allow(described_class).to receive(:diarize) do |args|
+          [ { speaker: "Rex", text: "Continuing discussion", start_s: args[:samples].sum { |s| s[:pcm].bytesize } / 32_000.0 + 1.0, end_s: 12.0 } ]
+        end
+
+        segments = diarizer.diarize_audio_file(path: file.path, language: "en")
+        expect(offsets.length).to be > 18 # > 90 minutes (18 x 300s)
+        expect(segments).not_to be_nil
+        expect(segments.last[:start_s]).to be > 5400.0
+      end
+    end
   end
 end

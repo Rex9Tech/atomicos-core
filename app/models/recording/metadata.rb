@@ -6,5 +6,9 @@ class Recording
   class Metadata < ApplicationMetadata
     attribute :client_platform, :string
     attribute :contacts, default: -> { [] }
+    attribute :upload_failure_reason, :string
+    attribute :upload_failure_status, :integer
+    attribute :upload_failed_at, :string
+    attribute :upload_file_size_bytes, :integer
   end
 end

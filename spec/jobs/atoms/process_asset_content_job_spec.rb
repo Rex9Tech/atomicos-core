@@ -90,7 +90,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       File.binwrite(path, "RIFFDATA")
       path
     end
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
       [
         { speaker: "Rex", text: "Let us review the Q2 plan.", start_s: 0.0, end_s: 2.0 },
         { speaker: "Mina", text: "Budget is approved.", start_s: 2.1, end_s: 4.0 }
@@ -186,7 +186,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       File.binwrite(path, "RIFFDATA")
       path
     end
-    allow(SpeechService::Diarizer).to receive(:diarize_full_audio).and_return(
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
       [
         { speaker: "Rex", text: "Let us review the Q2 plan.", start_s: 0.0, end_s: 2.0 },
         { speaker: "Mina", text: "Budget is approved.", start_s: 2.1, end_s: 4.0 }

@@ -321,12 +321,13 @@ module NotificationService
         )
       end
 
-      def payment_failed(user, product, subscription, **kwargs)
+      def payment_failed(user, product, subscription = nil, **kwargs)
+        due_date = subscription&.current_period_end ? format_date(subscription.current_period_end) : nil
         template = template_for(NotificationConstants::NotificationType::PAYMENT_FAILED)
         context = {
           product_name: product.name,
           amount: product.display_price,
-          due_date: format_date(subscription.current_period_end)
+          due_date: due_date
         }
 
         title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_FAILED_TITLE)
@@ -353,7 +354,7 @@ module NotificationService
           email_template_data: {
             user_name: user.name || user.username,
             product_name: product.name,
-            due_date: format_date(subscription.current_period_end)
+            due_date: due_date
           },
           **kwargs
         )
@@ -481,6 +482,99 @@ module NotificationService
           send_push: true,
           send_email: true
         )
+      end
+
+      def recording_failure_alert(user:, stage:, reason:, atom: nil, recording: nil, status_code: nil, file_size_bytes: nil, notify_user: true)
+        return if user.nil?
+
+        target_id = recording&.id || atom&.id || user.id
+        cache_key = "recording:failure_alert:#{stage}:#{target_id}"
+        return unless Rails.cache.write(cache_key, true, expires_in: 15.minutes, unless_exist: true)
+
+        title = atom&.title.presence || recording&.title.presence || "Recording"
+        clean_reason = reason.to_s.strip.truncate(180).presence || "unknown error"
+        is_upload = stage.to_s == "upload"
+        event_type = is_upload ? NotificationConstants::NotificationType::RECORDING_UPLOAD_FAILED : NotificationConstants::NotificationType::RECORDING_PROCESSING_FAILED
+
+        details_parts = [ clean_reason ]
+        details_parts << "HTTP #{status_code}" if status_code.present?
+        details_parts << "#{(file_size_bytes.to_f / 1.megabyte).round(1)} MB" if file_size_bytes.to_i.positive?
+        details = details_parts.join(" | ")
+
+        payload_data = {
+          type: event_type,
+          stage: stage.to_s,
+          atom_id: atom&.id,
+          recording_id: recording&.id,
+          status_code: status_code,
+          file_size_bytes: file_size_bytes,
+          reason: clean_reason
+        }.compact
+
+        if notify_user
+          user_title = notification_message(
+            is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_TITLE : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_TITLE
+          )
+          user_body = notification_message(
+            is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_BODY : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_BODY,
+            title: title,
+            reason: clean_reason
+          )
+          notify(
+            user_id: user.id,
+            user_email: user.email,
+            title: user_title,
+            message: user_body,
+            push_title: user_title,
+            push_body: user_body,
+            link: atom.present? ? "/atoms/#{atom.id}" : NotificationConstants::Link::HOME,
+            clients: NotificationConstants::Client::DEFAULT,
+            data: payload_data,
+            send_socket: true,
+            send_push: true,
+            send_email: false
+          )
+        end
+
+        admin_title = notification_message(
+          MessageService::Notification::RECORDING_FAILURE_ADMIN_TITLE,
+          stage: stage.to_s,
+          user_email: user.email
+        )
+        admin_body = notification_message(
+          MessageService::Notification::RECORDING_FAILURE_ADMIN_BODY,
+          user_email: user.email,
+          stage: stage.to_s,
+          title: title,
+          details: details
+        )
+        admin_link = if atom.present?
+          "#{NotificationConstants::Link::ADMIN_ATOMS}/#{atom.id}"
+        elsif recording.present?
+          "#{NotificationConstants::Link::ADMIN_RECORDINGS}/#{recording.id}"
+        else
+          NotificationConstants::Link::ADMIN_RECORDINGS
+        end
+
+        super_admins = User.kept.joins(:roles).where(iam_roles: { name: IamConstants::Role::SUPER_ADMIN }).distinct
+        super_admins.find_each do |admin|
+          notify(
+            user_id: admin.id,
+            user_email: admin.email,
+            title: admin_title,
+            message: admin_body,
+            push_title: admin_title,
+            push_body: admin_body,
+            link: admin_link,
+            clients: NotificationConstants::Client::DEFAULT,
+            data: payload_data.merge(owner_email: user.email),
+            send_socket: true,
+            send_push: true,
+            send_email: true
+          )
+        end
+      rescue StandardError => error
+        Rails.logger.warn("#{LOG_PREFIX} recording_failure_alert failed: #{error.message}")
       end
 
       # ===== EMAIL ONLY =====

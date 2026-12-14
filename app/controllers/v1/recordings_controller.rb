@@ -1,6 +1,6 @@
 # app/controllers/v1/recordings_controller.rb
 class V1::RecordingsController < V1::ApplicationController
-  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :create_reprocess ]
+  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :create_reprocess, :create_upload_failed ]
 
   # POST /v1/recordings - start a recording session
   def create
@@ -229,6 +229,48 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
+  # POST /v1/recordings/:id/upload-failed - reports a client audio upload
+  # failure (e.g. Cloudflare 413, 422 size/format rejection, or exhausted retries)
+  # so admins + owner are alerted and saved transcripts can still summarize.
+  def create_upload_failed
+    permitted = upload_failed_params
+    reason = permitted[:reason].to_s.strip.truncate(240).presence || "Upload failed on device"
+    status_code = permitted[:status_code].presence&.to_i
+    file_size_bytes = permitted[:file_size_bytes].presence&.to_i
+
+    @recording.metadata.upload_failure_reason = reason
+    @recording.metadata.upload_failure_status = status_code
+    @recording.metadata.upload_failed_at = Time.current.iso8601
+    @recording.metadata.upload_file_size_bytes = file_size_bytes
+    @recording.save!
+
+    atom = @recording.atom
+    NotificationService::Center.recording_failure_alert(
+      user: current_user,
+      stage: "upload",
+      reason: reason,
+      atom: atom,
+      recording: @recording,
+      status_code: status_code,
+      file_size_bytes: file_size_bytes
+    )
+
+    if atom.present? &&
+        atom.status == AtomConstants::Status::PROCESSING &&
+        atom.summary_blocks.blank? &&
+        transcript_text_for(atom).present?
+      atom.metadata.diarization_queued = false
+      atom.update!(metadata: atom.metadata)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_summary_locale)
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: recording_message(MessageService::Recording::UPLOAD_FAILURE_RECORDED),
+      data: { recording: recording_payload(@recording) }
+    )
+  end
+
   private
 
   SEGMENT_COVERAGE_TOLERANCE_SECONDS = 20
@@ -397,6 +439,10 @@ class V1::RecordingsController < V1::ApplicationController
       segments: [ :speaker, :text, :start, :end ],
       contacts: [ :email, :name, :rsvp_status, :is_current_user ]
     )
+  end
+
+  def upload_failed_params
+    params.permit(:reason, :status_code, :file_size_bytes, :duration_secs)
   end
 
   def recording_params
