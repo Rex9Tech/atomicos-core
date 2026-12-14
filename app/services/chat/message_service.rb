@@ -127,6 +127,7 @@ module Chat
               metadata["context"] = context.presence
               metadata["atom_id"] = atom_id.presence
               metadata["atom_title"] = atom_title.presence&.to_s&.truncate(120)
+              metadata["timezone"] = Current.timezone.presence
 
               message = room.messages.create!(
                 role: AiConstants::ChatRole::USER,
@@ -287,7 +288,12 @@ module Chat
         context = message.ai_context.presence
         server_context = server_note_context_for(message, client_context: context)
 
-        combined_system = [ system_prompt, context, server_context ].compact_blank.join("\n\n")
+        combined_system = [
+          system_prompt,
+          AiConstants::Defaults::RESPONSE_SAFETY_GUARD,
+          context,
+          server_context
+        ].compact_blank.join("\n\n")
         payload.unshift(role: AiConstants::ChatRole::SYSTEM, content: combined_system) if combined_system.present?
 
         payload
@@ -298,7 +304,8 @@ module Chat
       end
 
       def persist_response!(user_message, response_text, result)
-        chunks = Chat::TextService.chunk(response_text)
+        cleaned_text = sanitize_assistant_response(response_text)
+        chunks = Chat::TextService.chunk(cleaned_text)
         split_id = chunks.size > 1 ? SecureRandom.uuid : nil
         assistant_messages = []
         usage = result["usage"] || {}
@@ -395,16 +402,27 @@ module Chat
         return nil if user.nil?
 
         atom_id = message.metadata&.dig("atom_id").presence
+        timezone = message.metadata&.dig("timezone").presence || Current.timezone.presence || "UTC"
 
         Ai::ContextPipeline.build_context(
           user: user,
           query: message.content,
           room: message.room,
-          atom_id: atom_id
+          atom_id: atom_id,
+          timezone: timezone
         )
       rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} server_note_context_for skipped: #{e.message}")
         nil
+      end
+
+      def sanitize_assistant_response(text)
+        cleaned = text.to_s.dup
+        cleaned.gsub!(/\s*\(\`?(?:memory_stats|memory_scope|total_matching_atoms|total_workspace_atoms|shown_atoms)\`?\)/i, "")
+        cleaned.gsub!(/\s*\(\`?(?:id:\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\`?\)/i, "")
+        cleaned.gsub!(/\s*\(\`?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\`?\)/, "")
+        cleaned.gsub!(/ {2,}([.,;:!?])/, '\1')
+        cleaned.strip
       end
     end
   end

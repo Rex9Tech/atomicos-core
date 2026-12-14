@@ -59,7 +59,10 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
                 .where(format: PROCESSABLE_FORMATS)
                 .order(created_at: :desc)
                 .first
-    return if asset.blank?
+    if asset.blank?
+      recover_missing_asset(atom, locale)
+      return
+    end
 
     unless CreditsService.sufficient_credits?(atom.user)
       atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
@@ -77,6 +80,24 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   private
+
+  def recover_missing_asset(atom, locale)
+    return if atom.status != AtomConstants::Status::PROCESSING
+
+    if atom.metadata.diarization_queued
+      atom.metadata.diarization_queued = false
+    end
+
+    has_transcript = Recording::TranscriptService.full_text_for(atom).present? ||
+      Array(atom.transcript_segments).any? { |segment| segment.is_a?(Hash) && segment["text"].present? }
+
+    if has_transcript && atom.summary_blocks.blank?
+      atom.update!(metadata: atom.metadata)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+    else
+      atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+    end
+  end
 
   def process_audio(atom, asset, locale: nil)
     diarized_segments = if atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized

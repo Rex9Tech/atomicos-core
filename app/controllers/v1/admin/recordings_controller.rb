@@ -81,6 +81,7 @@ class V1::Admin::RecordingsController < V1::ApplicationController
     end
 
     atom.metadata.failure_reason = nil
+    atom.metadata.diarization_queued = false
     atom.update!(status: AtomConstants::Status::PROCESSING, metadata: atom.metadata)
     Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, I18n.locale.to_s)
 

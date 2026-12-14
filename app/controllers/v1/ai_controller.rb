@@ -122,16 +122,17 @@ class V1::AiController < V1::ApplicationController
     )
   end
 
-  # GET /ai/rooms?page=1&limit=10
+  # GET /ai/rooms?page=1&limit=25&search=&scope=general&category_id=
   def read_rooms
-    rooms = current_user.rooms.recent.includes(:messages, :category)
-    rooms = rooms.where(category_id: room_filter_params[:category_id]) if room_filter_params[:category_id].present?
-    pagy, records = pagy(:offset, rooms, limit: pagination_params[:limit])
+    rooms = Chat::RoomService.list(current_user, room_filter_params)
+    limit = Chat::RoomService.bounded_limit(pagination_params[:limit])
+    pagy, records = pagy(:offset, rooms, limit: limit)
+    preload = Chat::RoomService.preload_summary_stats(records)
 
     render_json_response(
       status_code: 200,
       message: ai_message(MessageService::Ai::ROOMS_FETCHED),
-      **Chat::RoomSerializer.collection_pagy(records, pagy)
+      **Chat::RoomSerializer.collection_pagy(records, pagy, params: preload)
     )
   end
 
@@ -454,17 +455,17 @@ class V1::AiController < V1::ApplicationController
   end
 
   # Resolve the input text for AI command endpoints:
-  # 1. Whole Neuron (category) context when `category_id` is passed OR the
-  #    active `room_id` belongs to a Neuron - includes all kept atoms inside
-  #    that Neuron plus any explicit conversation `text`.
+  # 1. Whole specific Space (category) context when a non-General `category_id`
+  #    is passed OR the active `room_id` belongs to a specific Space.
   # 2. Single Atom context when `atom_id` is passed (+ optional `text`).
-  # 3. Plain `params[:text]` fallback.
+  # 3. Plain `params[:text]` fallback, or full workspace context when General
+  #    Space is explicitly selected without explicit text.
   def resolve_ai_text
     permitted = ai_context_params
     explicit_text = permitted[:text].to_s.strip
 
     category = resolve_ai_category
-    if category.present?
+    if category.present? && !category.general?
       neuron_context = build_category_context(category)
       parts = [ neuron_context ]
       parts << "Current conversation focus:\n#{explicit_text}" if explicit_text.present?
@@ -482,7 +483,13 @@ class V1::AiController < V1::ApplicationController
       end
     end
 
-    explicit_text.presence
+    return explicit_text if explicit_text.present?
+
+    if category&.general?
+      return build_workspace_context
+    end
+
+    nil
   end
 
   def resolve_ai_category
@@ -498,6 +505,26 @@ class V1::AiController < V1::ApplicationController
     end
 
     nil
+  end
+
+  def build_workspace_context
+    atoms = current_user.atoms.kept.includes(:assets).order(created_at: :desc).limit(30)
+    return nil if atoms.empty?
+
+    sections = [ "Workspace: All Spaces (#{atoms.size} notes)" ]
+    char_budget = 24_000
+    used = sections.first.length
+
+    atoms.each_with_index do |atom, idx|
+      chunk = "## Note #{idx + 1}: #{atom.title}\n#{build_atom_context(atom)}"
+      next if chunk.blank?
+      break if used + chunk.length > char_budget && sections.size > 1
+
+      sections << chunk
+      used += chunk.length
+    end
+
+    sections.join("\n\n")
   end
 
   def build_category_context(category)
@@ -613,9 +640,7 @@ class V1::AiController < V1::ApplicationController
         title: permitted[:room_title].presence || permitted[:atom_title].presence
       )
     else
-      @room = current_user.rooms.first_or_create(
-        title: ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
-      )
+      @room = Chat::RoomService.default_general_room!(current_user)
     end
   rescue ActiveRecord::RecordNotFound
     render_json_response(
@@ -687,7 +712,7 @@ class V1::AiController < V1::ApplicationController
   end
 
   def room_filter_params
-    params.permit(:category_id)
+    params.permit(:category_id, :scope, :search)
   end
 
   def rename_params

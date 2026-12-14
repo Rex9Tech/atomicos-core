@@ -53,7 +53,8 @@ RSpec.describe "V1::Recordings", type: :request do
 
     expect do
       post "/v1/recordings/#{recording_id}/finish", params: { duration_secs: 10, has_audio: true }, headers: headers
-    end.not_to have_enqueued_job(Recordings::SummarizeAtomJob)
+    end.to have_enqueued_job(Recordings::SummarizeFallbackJob)
+       .and have_enqueued_job(Recordings::SummarizeAtomJob).exactly(0).times
 
     expect(response).to have_http_status(:ok)
     atom = Recording.find(recording_id).atom

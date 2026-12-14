@@ -20,11 +20,11 @@ module Ai
         default_providers << provider
       end
 
-      def build_context(user:, query:, room: nil, atom_id: nil, providers: default_providers)
+      def build_context(user:, query:, room: nil, atom_id: nil, timezone: nil, providers: default_providers)
         return nil if user.nil?
 
         sections = Array(providers).filter_map do |provider|
-          fetch_from_provider(provider, user: user, query: query, room: room, atom_id: atom_id)
+          fetch_from_provider(provider, user: user, query: query, room: room, atom_id: atom_id, timezone: timezone)
         end
 
         sections.compact_blank.join("\n\n").presence
@@ -32,8 +32,10 @@ module Ai
 
       private
 
-      def fetch_from_provider(provider, user:, query:, room:, atom_id:)
-        provider.fetch(user: user, query: query, room: room, atom_id: atom_id)
+      def fetch_from_provider(provider, user:, query:, room:, atom_id:, timezone: nil)
+        kwargs = { user: user, query: query, room: room, atom_id: atom_id }
+        kwargs[:timezone] = timezone if provider == Ai::MemoryRetriever
+        provider.fetch(**kwargs)
       rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} #{provider} skipped: #{e.message}")
         nil

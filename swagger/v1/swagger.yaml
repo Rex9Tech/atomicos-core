@@ -1473,8 +1473,12 @@ components:
         title:
           type: string
           minLength: 1
-      required:
-        - title
+        category_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Space UUID or null/General to move the chat room.
+      required: []
     ai_message_update_request:
       type: object
       properties:
@@ -1490,6 +1494,13 @@ components:
           type: string
           minLength: 1
           description: Omit to use the translated default room title.
+        category_id:
+          type: string
+          format: uuid
+          nullable: true
+          description:
+            Optional Space UUID. Omit or use General for workspace-wide
+            chats.
       required: []
     ai_profile_create_request:
       type: object
@@ -18683,6 +18694,26 @@ paths:
           required: false
           schema:
             type: integer
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - general
+        - name: category_id
+          in: query
+          required: false
+          schema:
+            type: string
+            schema:
+              type: string
+              format: uuid
       responses:
         "200":
           description: Successful response
@@ -21813,7 +21844,7 @@ paths:
     get:
       tags:
         - Categories
-      summary: List user categories
+      summary: List user spaces (categories)
       parameters:
         - name: X-Locale
           in: header
@@ -21838,6 +21869,21 @@ paths:
               - ios
               - mobile
             default: web
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
       responses:
         "200":
           description: Successful response
@@ -22777,6 +22823,36 @@ paths:
               - ios
               - mobile
             default: web
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - general
+        - name: category_id
+          in: query
+          required: false
+          schema:
+            type: string
+            schema:
+              type: string
+              format: uuid
       responses:
         "200":
           description: Successful response

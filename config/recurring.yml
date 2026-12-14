@@ -66,6 +66,12 @@ production:
     class: Ai::SyncModelPricesJob
     schedule: at 4:30am every day
 
+  # Heal meeting atoms stranded in processing after lost queues or audio uploads
+  sweep_stuck_atoms:
+    class: Recordings::SweepStuckAtomsJob
+    queue: ai
+    schedule: every 5 minutes
+
   # Example: Send weekly reports
   # weekly_report:
   #   class: WeeklyReportJob
@@ -121,6 +127,11 @@ development:
   sync_ai_model_prices:
     class: Ai::SyncModelPricesJob
     schedule: at 4:30am every day
+
+  sweep_stuck_atoms:
+    class: Recordings::SweepStuckAtomsJob
+    queue: ai
+    schedule: every 5 minutes
 
 test:
   # No recurring jobs in test

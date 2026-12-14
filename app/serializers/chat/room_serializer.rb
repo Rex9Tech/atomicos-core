@@ -7,6 +7,10 @@ class Chat::RoomSerializer < ApplicationSerializer
     room.category&.kept? ? room.category.name : nil
   end
 
+  attribute :is_general do |room|
+    room.category_id.nil? || room.category&.general? == true
+  end
+
   attribute :topic_key do |room|
     room.metadata&.dig("topic_key")
   end
@@ -15,16 +19,19 @@ class Chat::RoomSerializer < ApplicationSerializer
     room.user_id
   end
 
-  attribute :message_count do |room|
-    room.messages.count
+  attribute :message_count do |room, params|
+    counts = params && params[:message_counts]
+    counts ? counts.fetch(room.id, 0) : room.message_count
   end
 
-  attribute :last_message do |room|
-    room.last_message&.content
+  attribute :last_message do |room, params|
+    last_messages = params && params[:last_messages]
+    last_messages ? last_messages[room.id] : room.last_message&.content
   end
 
-  attribute :processing do |room|
-    room.processing?
+  attribute :processing do |room, params|
+    processing_ids = params && params[:processing_ids]
+    processing_ids ? processing_ids.include?(room.id) : room.processing?
   end
 
   belongs_to :user, serializer: UserSerializer

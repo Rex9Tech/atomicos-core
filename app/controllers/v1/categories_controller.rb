@@ -7,13 +7,40 @@ class V1::CategoriesController < V1::ApplicationController
 
   # GET /v1/categories
   def index
+    filters = index_params
     categories = current_user.categories.ordered
-    atom_counts = Atom.where(category_id: categories.select(:id)).group(:category_id).count
+    if filters[:search].present?
+      pattern = "%#{ActiveRecord::Base.sanitize_sql_like(filters[:search].to_s.strip)}%"
+      categories = categories.where("categories.name ILIKE ?", pattern)
+    end
+
+    general_id = current_user.general_category&.id
+    raw_room_counts = Chat::Room.kept.where(user_id: current_user.id).group(:category_id).count
+    room_counts = raw_room_counts.dup
+    if general_id.present?
+      room_counts[general_id] = room_counts.fetch(general_id, 0) + room_counts.fetch(nil, 0)
+    end
+
+    if filters[:page].present? || filters[:limit].present?
+      pagy, records = pagy(:offset, categories, limit: filters[:limit])
+      atom_counts = Atom.kept.where(category_id: records.map(&:id)).group(:category_id).count
+      render_json_response(
+        status_code: 200,
+        message: category_message(MessageService::Category::CATEGORIES_FETCHED),
+        **CategorySerializer.collection_pagy(records, pagy, params: { atom_counts: atom_counts, room_counts: room_counts })
+      )
+      return
+    end
+
+    atom_counts = Atom.kept.where(category_id: categories.select(:id)).group(:category_id).count
 
     render_json_response(
       status_code: 200,
       message: category_message(MessageService::Category::CATEGORIES_FETCHED),
-      data: CategorySerializer.new(categories, params: { atom_counts: atom_counts }).serializable_hash[:data]
+      data: CategorySerializer.new(
+        categories,
+        params: { atom_counts: atom_counts, room_counts: room_counts }
+      ).serializable_hash[:data]
     )
   end
 
@@ -72,6 +99,10 @@ class V1::CategoriesController < V1::ApplicationController
       status_code: 404,
       message: category_message(MessageService::Category::CATEGORY_NOT_FOUND)
     )
+  end
+
+  def index_params
+    params.permit(:search, :page, :limit)
   end
 
   def category_identifier_param

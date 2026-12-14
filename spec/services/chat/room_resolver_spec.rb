@@ -61,4 +61,14 @@ RSpec.describe Chat::RoomResolver do
     expect(room.category_id).to eq(space.id)
     expect(room.title).to eq("Roadmap Review")
   end
+
+  it "routes General Space threads with nil category_id and resumes General rooms seamlessly" do
+    general = user.general_category || user.categories.create!(name: "General", slug: "general")
+    room = described_class.resolve!(user: user, category_id: general.id, title: "General Scratch", create_new: true)
+
+    expect(room.category_id).to be_nil
+
+    resumed = described_class.resolve!(user: user, category_id: general.id)
+    expect(resumed.id).to eq(room.id)
+  end
 end

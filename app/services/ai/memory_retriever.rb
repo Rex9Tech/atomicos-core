@@ -23,15 +23,16 @@ module Ai
 
     class << self
       # ContextPipeline provider interface
-      def fetch(user:, query:, room: nil, atom_id: nil)
-        build_toon_context(user: user, query: query, room: room, atom_id: atom_id)
+      def fetch(user:, query:, room: nil, atom_id: nil, timezone: nil)
+        build_toon_context(user: user, query: query, room: room, atom_id: atom_id, timezone: timezone)
       end
 
-      def build_toon_context(user:, query:, room: nil, atom_id: nil)
+      def build_toon_context(user:, query:, room: nil, atom_id: nil, timezone: nil)
         return nil if user.nil?
 
+        zone_name = resolve_timezone(timezone)
         normalized_query = query.to_s.strip
-        date_range = extract_date_range(normalized_query)
+        date_range = extract_date_range(normalized_query, timezone: zone_name)
         outcome = collect_records(
           user: user,
           query: normalized_query,
@@ -42,22 +43,24 @@ module Ai
         records = outcome[:records]
         return nil if records.empty? && outcome[:total_workspace_atoms].zero?
 
-        stats = {
-          AiConstants::Memory::StatField::TOTAL_MATCHING_ATOMS => outcome[:total_matching_atoms],
-          AiConstants::Memory::StatField::SHOWN_ATOMS => records.size,
-          AiConstants::Memory::StatField::TOTAL_WORKSPACE_ATOMS => outcome[:total_workspace_atoms]
+        counts = {
+          AiConstants::Memory::StatField::MATCHING => outcome[:total_matching_atoms],
+          AiConstants::Memory::StatField::SHOWN => records.size,
+          AiConstants::Memory::StatField::TOTAL => outcome[:total_workspace_atoms]
         }
         if date_range
-          stats[AiConstants::Memory::StatField::DATE_RANGE] = "#{date_range.begin.to_date.iso8601}..#{date_range.end.to_date.iso8601}"
+          counts[AiConstants::Memory::StatField::DATE_RANGE] =
+            "#{date_range.begin.to_date.strftime('%b %-d, %Y')} to #{date_range.end.to_date.strftime('%b %-d, %Y')}"
         end
 
-        meetings = fit_within_budget(records.map { |atom| serialize_atom(atom, query: normalized_query) })
-        stats[AiConstants::Memory::StatField::SHOWN_ATOMS] = meetings.size
+        serialized = records.map { |atom| serialize_atom(atom, query: normalized_query, timezone: zone_name) }
+        meetings = fit_within_budget(serialized)
+        counts[AiConstants::Memory::StatField::SHOWN] = meetings.size
 
         payload = {
-          AiConstants::Memory::PayloadKey::MEMORY_SCOPE => outcome[:scope_name],
-          AiConstants::Memory::PayloadKey::STATS => stats,
-          AiConstants::Memory::PayloadKey::MEETINGS => meetings
+          AiConstants::Memory::PayloadKey::SCOPE => outcome[:scope_name],
+          AiConstants::Memory::PayloadKey::COUNTS => counts,
+          AiConstants::Memory::PayloadKey::RECORDS => meetings
         }
 
         toon = Ai::ToonService.encode(payload)
@@ -67,11 +70,11 @@ module Ai
         nil
       end
 
-      def extract_date_range(query, reference_time: Time.current)
+      def extract_date_range(query, reference_time: Time.current, timezone: nil)
         text = query.to_s.downcase
         return nil if text.blank?
 
-        zone_now = reference_time.in_time_zone(Current.timezone.presence || "UTC")
+        zone_now = reference_time.in_time_zone(resolve_timezone(timezone))
 
         if text.match?(/\btoday\b/)
           return zone_now.beginning_of_day..zone_now.end_of_day
@@ -124,9 +127,10 @@ module Ai
       def collect_records(user:, query:, room:, atom_id:, date_range:)
         base_scope = user.atoms.kept.includes(:transcripts, :category, atom_contacts: { contact: :linked_user })
         total_workspace_atoms = user.atoms.kept.count
-        scoped_to_neuron = room&.category_id.present?
-        scope_name = scoped_to_neuron ? AiConstants::Memory::Scope::NEURON : AiConstants::Memory::Scope::WORKSPACE
-        scope = scoped_to_neuron ? base_scope.in_category(room.category_id) : base_scope
+        room_category = room&.category
+        scoped_to_space = room_category.present? && room_category.kept? && !room_category.general?
+        scope_name = scoped_to_space ? AiConstants::Memory::Scope::SPACE : AiConstants::Memory::Scope::WORKSPACE
+        scope = scoped_to_space ? base_scope.in_category(room_category.id) : base_scope
 
         pinned = nil
         if atom_id.present?
@@ -136,9 +140,9 @@ module Ai
         search_terms = extract_search_terms(query)
         candidates = run_filtered_query(scope, search_terms: search_terms, date_range: date_range)
 
-        # Fallback from empty neuron slice to full workspace so cross-neuron
-        # CEO questions ("meetings with Guts last month") never dead-end.
-        if scoped_to_neuron && candidates[:records].empty? && atom_id.blank? && (search_terms.any? || date_range.present?)
+        # Fallback from empty space slice to full workspace so cross-space
+        # executive questions ("meetings with Guts last month") never dead-end.
+        if scoped_to_space && candidates[:records].empty? && atom_id.blank? && (search_terms.any? || date_range.present?)
           candidates = run_filtered_query(base_scope, search_terms: search_terms, date_range: date_range)
           scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK if candidates[:records].any?
         end
@@ -317,7 +321,7 @@ module Ai
         score
       end
 
-      def serialize_atom(atom, query:)
+      def serialize_atom(atom, query:, timezone: nil)
         summary = Array(atom.summary_blocks).filter_map do |block|
           block["text"].presence || block["content"].presence
         end.join("\n").strip
@@ -325,20 +329,39 @@ module Ai
         max_summary = AiConstants::Memory::MAX_SUMMARY_CHARS
         fields = AiConstants::Memory::AtomField
         speakers = speaker_names_for(atom)
+        timestamp = (atom.meeting_started_at || atom.created_at)&.in_time_zone(resolve_timezone(timezone))
+        space = atom.category if atom.category&.kept?
+        space_link = (space && !space.general?) ? "atomicos://spaces/#{space.id}" : nil
+        contact_links = atom.atom_contacts.filter_map do |atom_contact|
+          contact = atom_contact.contact
+          next if contact.nil? || contact.discarded?
+
+          {
+            "name" => contact.resolved_display_name,
+            "link" => "atomicos://contacts/#{contact.id}"
+          }
+        end
 
         {
-          fields::ID                 => atom.id,
+          fields::LINK               => "atomicos://atoms/#{atom.id}",
           fields::TITLE              => atom.title,
           fields::SOURCE             => atom.source,
-          fields::NEURON             => atom.category&.name,
-          fields::DATE               => (atom.meeting_started_at || atom.created_at)&.utc&.iso8601,
+          fields::SPACE              => space&.name,
+          fields::SPACE_LINK         => space_link,
+          fields::DATE               => timestamp&.strftime("%b %-d, %Y, %-I:%M %p"),
           fields::KEYWORDS           => Array(atom.keywords).join(", "),
           fields::ENTITIES           => atom.entities.presence,
+          fields::CONTACTS           => contact_links.presence,
           fields::SPEAKERS           => speakers.join(", ").presence,
           fields::NOTE               => atom.note.to_s.strip.truncate(max_summary),
           fields::SUMMARY            => summary.truncate(max_summary),
           fields::TRANSCRIPT_EXCERPT => excerpt
         }.compact_blank
+      end
+
+      def resolve_timezone(timezone)
+        candidate = timezone.to_s.strip.presence || Current.timezone.to_s.strip.presence || "UTC"
+        ActiveSupport::TimeZone[candidate] ? candidate : "UTC"
       end
 
       def fit_within_budget(serialized_atoms)

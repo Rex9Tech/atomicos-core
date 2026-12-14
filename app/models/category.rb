@@ -1,6 +1,8 @@
 # app/models/category.rb
 
 class Category < ApplicationRecord
+  GENERAL_SLUG = "general".freeze
+
   belongs_to :user, optional: true # optional: admin-panel rows may be unscoped
   has_many :atoms, dependent: :nullify
   has_many :rooms, class_name: "Chat::Room", dependent: :nullify
@@ -13,6 +15,10 @@ class Category < ApplicationRecord
 
   scope :ordered, -> { order(:position, :name) }
   scope :for_user, ->(user) { where(user: user) }
+
+  def general?
+    slug.to_s.downcase == GENERAL_SLUG
+  end
 
   private
 

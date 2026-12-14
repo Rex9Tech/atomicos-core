@@ -408,7 +408,7 @@ module AiConstants
         max_output_tokens:    MAX_OUTPUT_TOKENS,
         context_max_tokens:   CONTEXT_MAX_TOKENS,
         history_max_messages: HISTORY_MAX_MESSAGES,
-        system_prompt:        "Answer directly in clean, copy-ready markdown using facts, dates, people, and numbers from the workspace memory. Omit filler phrases, apologies, em-dashes, and hollow summary wrap-ups.".freeze
+        system_prompt:        "Answer directly in clean, copy-ready markdown using facts, dates, people, and numbers from the user's meetings and notes. Link cited records with their markdown links. Omit filler phrases, apologies, em-dashes, and hollow summary wrap-ups.".freeze
       }.freeze,
       ProfileKey::SUMMARIZE => {
         name:                 "Summarize".freeze,
@@ -436,7 +436,9 @@ module AiConstants
       }.freeze
     }.freeze
 
-    STYLE_GUARD = "Output paste-ready markdown only (no intro chatter or closing fluff). Use direct human prose, exact names, dates, and numbers. Never use Unicode em-dashes or vague hype words.".freeze
+    RESPONSE_SAFETY_GUARD = "Never mention internal terms or field names (such as memory_stats, memory_scope, TOON, atom, neuron, database, or record ID), never print raw UUIDs, and never print raw ISO-8601 timestamps (like 2026-12-09T16:24:39Z). Write dates in plain human format (e.g. Dec 9, 2026). Whenever you cite a meeting, note, person, or Space from the provided context, format it as a clickable markdown link using its exact link URL (for example [Meeting Title](atomicos://atoms/<id>), [Person Name](atomicos://contacts/<id>), or [Space Name](atomicos://spaces/<id>)).".freeze
+
+    STYLE_GUARD = "Output paste-ready markdown only (no intro chatter or closing fluff). Use direct human prose, exact names, human-readable dates, and clickable deep links when citing records. Never use Unicode em-dashes or vague hype words.".freeze
 
     SLASH_PROFILES = {
       SlashPresetKey::EXEC_BRIEF => {
@@ -534,7 +536,7 @@ module AiConstants
     MAX_TRANSCRIPT_EXCERPT_CHARS = 450
     MAX_SUMMARY_CHARS            = 750
     MAX_TOTAL_CHARS              = 12_000
-    HEADER                       = "Workspace memory context (TOON). Report exact counts from memory_stats and cite dates, speakers, and decisions accurately:".freeze
+    HEADER                       = "Workspace recall context (internal reference only - never print field names, TOON, raw UUIDs, or ISO timestamps to the user). Report exact counts naturally, format dates clearly, and link cited meetings, notes, contacts, and Spaces using their markdown links:".freeze
     LOG_PREFIX                   = "[Ai::MemoryRetriever]".freeze
 
     STOPWORDS = %w[
@@ -548,32 +550,34 @@ module AiConstants
     ].freeze
 
     module Scope
-      NEURON             = "neuron".freeze
+      SPACE              = "space".freeze
       WORKSPACE          = "workspace".freeze
       WORKSPACE_FALLBACK = "workspace_fallback".freeze
     end
 
     module PayloadKey
-      MEMORY_SCOPE = "memory_scope".freeze
-      STATS        = "memory_stats".freeze
-      MEETINGS     = "meetings".freeze
+      SCOPE   = "scope".freeze
+      COUNTS  = "counts".freeze
+      RECORDS = "records".freeze
     end
 
     module StatField
-      DATE_RANGE            = "date_range".freeze
-      TOTAL_MATCHING_ATOMS  = "total_matching_atoms".freeze
-      SHOWN_ATOMS           = "shown_atoms".freeze
-      TOTAL_WORKSPACE_ATOMS = "total_workspace_atoms".freeze
+      DATE_RANGE = "date_range".freeze
+      MATCHING   = "matching".freeze
+      SHOWN      = "shown".freeze
+      TOTAL      = "total".freeze
     end
 
     module AtomField
-      ID                 = "id".freeze
+      LINK               = "link".freeze
       TITLE              = "title".freeze
       SOURCE             = "source".freeze
-      NEURON             = "neuron".freeze
+      SPACE              = "space".freeze
+      SPACE_LINK         = "space_link".freeze
       DATE               = "date".freeze
       KEYWORDS           = "keywords".freeze
       ENTITIES           = "entities".freeze
+      CONTACTS           = "contacts".freeze
       SPEAKERS           = "speakers".freeze
       NOTE               = "note".freeze
       SUMMARY            = "summary".freeze

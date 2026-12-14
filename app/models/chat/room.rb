@@ -19,7 +19,7 @@ module Chat
 
     validates :title, presence: true
 
-    scope :recent, -> { order(SortConstants::Columns::CHAT_ROOM.first => SortConstants::Order::DESC) }
+    scope :recent, -> { order(updated_at: :desc, created_at: :desc) }
     scope :for_user, ->(user) { where(user: user) }
 
     def last_message

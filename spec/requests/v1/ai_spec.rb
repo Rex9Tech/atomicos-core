@@ -167,14 +167,29 @@ RSpec.describe "V1::AiController", type: :request do
   end
 
   describe "GET /v1/ai/rooms, POST /v1/ai/rooms, and DELETE /v1/ai/rooms/:id" do
-    it "lists only current user's rooms and isolates others" do
-      own_room = create(:chat_room, user: user, title: "Mine")
+    it "lists only current user's rooms, isolates others, and filters by scope, category, and search" do
+      general = user.general_category || user.categories.create!(name: "General", slug: "general")
+      product = user.categories.create!(name: "Product")
+      general_room = create(:chat_room, user: user, title: "General Sync", category: nil, updated_at: 2.minutes.ago)
+      product_room = create(:chat_room, user: user, title: "Roadmap Chat", category: product, updated_at: 1.minute.ago)
       create(:chat_room, title: "Theirs")
 
       get "/v1/ai/rooms", headers: headers
 
       expect(response).to have_http_status(:ok)
-      expect(response_data.map { |r| r["id"] }).to eq([ own_room.id ])
+      expect(response_data.map { |r| r["id"] }).to eq([ product_room.id, general_room.id ])
+
+      get "/v1/ai/rooms", params: { scope: "general" }, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data.map { |r| r["id"] }).to eq([ general_room.id ])
+
+      get "/v1/ai/rooms", params: { category_id: general.id }, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data.map { |r| r["id"] }).to eq([ general_room.id ])
+
+      get "/v1/ai/rooms", params: { category_id: product.id, search: "Roadmap" }, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data.map { |r| r["id"] }).to eq([ product_room.id ])
     end
 
     it "creates fresh room or reuses a category room" do

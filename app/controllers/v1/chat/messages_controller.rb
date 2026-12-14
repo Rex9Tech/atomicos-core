@@ -162,9 +162,7 @@ class V1::Chat::MessagesController < V1::ApplicationController
     if room_id.present?
       @room = current_user.rooms.kept.find(room_id)
     else
-      @room = current_user.rooms.kept.first_or_create!(
-        title: ai_message(MessageService::Ai::DEFAULT_ROOM_TITLE)
-      )
+      @room = Chat::RoomService.default_general_room!(current_user)
     end
   rescue ActiveRecord::RecordNotFound
     render_json_response(

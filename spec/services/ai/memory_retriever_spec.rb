@@ -103,10 +103,42 @@ RSpec.describe Ai::MemoryRetriever do
         query: "How many meetings did I have with Guts last month?"
       )
 
-      expect(context).to include("total_matching_atoms: 2")
-      expect(context).to include(guts_oct_one.id)
-      expect(context).to include(guts_oct_two.id)
+      expect(context).to include("matching: 2")
+      expect(context).to include("atomicos://atoms/#{guts_oct_one.id}")
+      expect(context).to include("atomicos://atoms/#{guts_oct_two.id}")
+      expect(context).not_to include("memory_stats")
+      expect(context).not_to include("memory_scope")
       expect(context).not_to include("Sync with Guts Today")
+    end
+
+    it "treats General Space rooms as full workspace scope across all Spaces and formats dates in user timezone" do
+      general = user.general_category || user.categories.create!(name: "General", slug: "general")
+      engineering = user.categories.create!(name: "Engineering")
+      general_room = create(:chat_room, user: user, category: general, title: "General Chat")
+
+      meeting_time = Time.utc(2026, 12, 9, 16, 24, 39)
+      atom = Atom.create!(
+        user: user,
+        category: engineering,
+        title: "HJ Hangout",
+        source: AtomConstants::Source::NOTE,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: meeting_time,
+        note: "HJ had the most fun."
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "Do you know about HJ?",
+        room: general_room,
+        timezone: "Asia/Bangkok"
+      )
+
+      expect(context).to include("scope: workspace")
+      expect(context).to include("atomicos://atoms/#{atom.id}")
+      expect(context).to include("atomicos://spaces/#{engineering.id}")
+      expect(context).to include("Dec 9, 2026, 11:24 PM")
+      expect(context).not_to include("2026-12-09T16:24:39Z")
     end
 
     it "matches meetings by verified participant email and displays resolved participant names" do

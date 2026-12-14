@@ -13,11 +13,12 @@ module Chat
     class << self
       def resolve!(user:, category_id: nil, atom_id: nil, contact_name: nil, topic_key: nil, title: nil, create_new: false)
         explicit_category = category_id.present? ? user.categories.kept.find_by(id: category_id) : nil
+        target_category = explicit_category&.general? ? nil : explicit_category
 
         if ActiveModel::Type::Boolean.new.cast(create_new)
           return create_room!(
             user: user,
-            category: explicit_category,
+            category: target_category,
             title: title,
             topic_key: topic_key
           )
@@ -27,11 +28,11 @@ module Chat
         if normalized_topic.present?
           existing = user.rooms.kept
                          .where("metadata ->> 'topic_key' = ?", normalized_topic)
-                         .order(updated_at: :desc)
+                         .recent
                          .first
           return existing if existing.present?
 
-          inferred_category = explicit_category || infer_category(user: user, atom_id: atom_id, contact_name: contact_name)
+          inferred_category = target_category || (explicit_category&.general? ? nil : infer_category(user: user, atom_id: atom_id, contact_name: contact_name))
           return create_room!(
             user: user,
             category: inferred_category,
@@ -41,15 +42,16 @@ module Chat
         end
 
         if explicit_category.present?
+          scope = explicit_category.general? ? [ nil, explicit_category.id ] : explicit_category.id
           existing = user.rooms.kept
-                         .where(category: explicit_category)
-                         .order(updated_at: :desc)
+                         .where(category_id: scope)
+                         .recent
                          .first
           return existing if existing.present?
 
           return create_room!(
             user: user,
-            category: explicit_category,
+            category: target_category,
             title: title
           )
         end
@@ -83,7 +85,8 @@ module Chat
       def infer_category(user:, atom_id:, contact_name:)
         if atom_id.present?
           atom = user.atoms.kept.find_by(id: atom_id)
-          return atom.category if atom&.category&.kept?
+          cat = atom&.category
+          return cat if cat&.kept? && !cat.general?
         end
 
         clean_name = contact_name.to_s.strip.downcase
@@ -93,6 +96,7 @@ module Chat
                                   .where.not(category_id: nil)
                                   .joins(:category)
                                   .merge(Category.kept)
+                                  .where.not(categories: { slug: Category::GENERAL_SLUG })
                                   .joins(atom_contacts: :contact)
                                   .where("LOWER(contacts.display_name) = :q OR LOWER(contacts.email) = :q", q: clean_name)
                                   .group(:category_id)
@@ -103,6 +107,7 @@ module Chat
                                     .where.not(category_id: nil)
                                     .joins(:category)
                                     .merge(Category.kept)
+                                    .where.not(categories: { slug: Category::GENERAL_SLUG })
                                     .where(
                                       "EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(atoms.entities -> 'people', '[]'::jsonb)) AS person WHERE LOWER(person) = ?)",
                                       clean_name

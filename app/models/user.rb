@@ -190,6 +190,10 @@ class User < ApplicationRecord
     roles.pluck(:name)
   end
 
+  def general_category
+    categories.kept.find_by(slug: Category::GENERAL_SLUG)
+  end
+
   private
 
   def assign_default_user_role

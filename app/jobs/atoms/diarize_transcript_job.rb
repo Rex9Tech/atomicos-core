@@ -73,8 +73,12 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       }
     end
 
+    already_diarized = false
     atom.reload.with_lock do
-      return if atom.metadata.diarized
+      if atom.metadata.diarized
+        already_diarized = true
+        next
+      end
 
       atom.metadata.diarized = true
       atom.metadata.diarization_queued = false
@@ -92,12 +96,15 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       atom.update!(updates)
     end
 
-    sync_speaker_labels!(atom, formatted_segments)
-    auto_enroll_voices!(atom, bytes, formatted_segments)
+    unless already_diarized
+      sync_speaker_labels!(atom, formatted_segments)
+      auto_enroll_voices!(atom, bytes, formatted_segments)
 
-    Rails.logger.info(
-      "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
-    )
+      Rails.logger.info(
+        "#{LOG_PREFIX} atom #{atom.id}: #{segments.length} segments, #{speaker_count} speakers"
+      )
+    end
+
     if atom.summary_blocks.blank?
       Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
     else

@@ -6,13 +6,15 @@ class V1::Chat::RoomsController < V1::ApplicationController
 
   # GET /v1/chat/rooms
   def index
-    rooms = Chat::RoomService.list(current_user)
-    pagy, records = pagy(:offset, rooms, limit: index_params[:limit])
+    rooms = Chat::RoomService.list(current_user, index_params)
+    limit = Chat::RoomService.bounded_limit(index_params[:limit])
+    pagy, records = pagy(:offset, rooms, limit: limit)
+    preload = Chat::RoomService.preload_summary_stats(records)
 
     render_json_response(
       status_code: 200,
       message: ai_message(MessageService::Ai::ROOMS_FETCHED),
-      **Chat::RoomSerializer.collection_pagy(records, pagy)
+      **Chat::RoomSerializer.collection_pagy(records, pagy, params: preload)
     )
   end
 
@@ -27,20 +29,29 @@ class V1::Chat::RoomsController < V1::ApplicationController
 
   # POST /v1/chat/rooms
   def create
-    title = room_params[:title]
-    room = Chat::RoomService.create!(current_user, title: title)
+    room = Chat::RoomService.create!(
+      current_user,
+      title: room_params[:title],
+      category_id: room_params[:category_id]
+    )
 
     render_json_response(
       status_code: 201,
       message: ai_message(MessageService::Ai::ROOM_CREATED),
       data: Chat::RoomSerializer.record(room)
     )
+  rescue ActiveRecord::RecordNotFound
+    render_not_found
   end
 
   # PUT /v1/chat/rooms/:id
   def update
-    title = room_params[:title]
-    if title.blank?
+    permitted = room_params
+    has_title = permitted.key?(:title)
+    has_category = permitted.key?(:category_id)
+    title = permitted[:title]
+
+    if (has_title && title.blank?) || (!has_title && !has_category)
       render_json_response(
         status_code: 422,
         message: ai_message(MessageService::Ai::TITLE_REQUIRED),
@@ -49,13 +60,19 @@ class V1::Chat::RoomsController < V1::ApplicationController
       return
     end
 
-    room = Chat::RoomService.update!(@room, title: title)
+    room = Chat::RoomService.update!(
+      @room,
+      title: has_title ? title : nil,
+      category_id: has_category ? permitted[:category_id] : :unmodified
+    )
 
     render_json_response(
       status_code: 200,
       message: ai_message(MessageService::Ai::ROOM_RENAMED),
       data: Chat::RoomSerializer.record(room)
     )
+  rescue ActiveRecord::RecordNotFound
+    render_not_found
   end
 
   # DELETE /v1/chat/rooms/:id
@@ -77,12 +94,16 @@ class V1::Chat::RoomsController < V1::ApplicationController
   private
 
   def index_params
-    params.permit(:limit, :page)
+    params.permit(:limit, :page, :category_id, :scope, :search)
   end
 
   def set_room
     @room = Chat::RoomService.find(current_user, params.permit(:id)[:id])
   rescue ActiveRecord::RecordNotFound
+    render_not_found
+  end
+
+  def render_not_found
     render_json_response(
       status_code: 404,
       message: ai_message(MessageService::Ai::NOT_FOUND),
@@ -91,7 +112,7 @@ class V1::Chat::RoomsController < V1::ApplicationController
   end
 
   def room_params
-    params.permit(:title)
+    params.permit(:title, :category_id)
   end
 
   def permission_resource_name

@@ -1,0 +1,72 @@
+# frozen_string_literal: true
+
+# app/jobs/recordings/sweep_stuck_atoms_job.rb
+#
+# Recurring sweeper (every 5 minutes) that recovers meeting atoms stranded in
+# `processing` after recording completion (e.g. lost Sidekiq/SolidQueue enqueues
+# or failed background audio uploads).
+class Recordings::SweepStuckAtomsJob < ApplicationJob
+  LOG_PREFIX = "[STUCK-ATOM-SWEEPER]".freeze
+  STUCK_AFTER = 5.minutes
+  AUDIO_DIARIZATION_GRACE = 15.minutes
+
+  queue_as :ai
+
+  def perform
+    Atom.kept
+        .where(
+          status: AtomConstants::Status::PROCESSING,
+          recording_status: AtomConstants::RecordingStatus::COMPLETED
+        )
+        .where("updated_at < ?", STUCK_AFTER.ago)
+        .find_each do |atom|
+      recover!(atom)
+    rescue StandardError => e
+      Rails.logger.warn("#{LOG_PREFIX} Failed recovery for atom #{atom.id}: #{e.message}")
+    end
+  end
+
+  private
+
+  def recover!(atom)
+    if atom.summary_blocks.present?
+      atom.metadata.diarization_queued = false
+      atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      Rails.logger.info("#{LOG_PREFIX} Finalized atom #{atom.id} with existing summary")
+      return
+    end
+
+    audio_asset = atom.assets
+                      .where(format: AssetConstants::AssetFormat::AUDIO)
+                      .where.not(type: AssetConstants::AssetType::ATTACHMENT)
+                      .order(created_at: :desc)
+                      .first
+
+    if audio_asset.present? && !atom.metadata.diarized && audio_asset.created_at > AUDIO_DIARIZATION_GRACE.ago
+      atom.touch
+      Atoms::DiarizeTranscriptJob.perform_later(atom.id)
+      Rails.logger.info("#{LOG_PREFIX} Re-enqueued diarization for atom #{atom.id}")
+      return
+    end
+
+    atom.metadata.diarization_queued = false
+
+    if transcript_present?(atom)
+      atom.update!(metadata: atom.metadata, updated_at: Time.current)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil)
+      Rails.logger.info("#{LOG_PREFIX} Enqueued summarize recovery for atom #{atom.id}")
+    elsif audio_asset.present?
+      atom.update!(metadata: atom.metadata, updated_at: Time.current)
+      Atoms::ProcessAssetContentJob.perform_later(atom.id)
+      Rails.logger.info("#{LOG_PREFIX} Enqueued audio asset recovery for atom #{atom.id}")
+    else
+      atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      Rails.logger.info("#{LOG_PREFIX} Completed empty stuck atom #{atom.id}")
+    end
+  end
+
+  def transcript_present?(atom)
+    Recording::TranscriptService.full_text_for(atom).present? ||
+      Array(atom.transcript_segments).any? { |segment| segment.is_a?(Hash) && segment["text"].present? }
+  end
+end

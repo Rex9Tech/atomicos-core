@@ -140,6 +140,14 @@ class V1::RecordingsController < V1::ApplicationController
     end
 
     if already_finished
+      if atom.status == AtomConstants::Status::PROCESSING &&
+          atom.summary_blocks.blank? &&
+          !atom.metadata.diarization_queued &&
+          transcript_text_for(atom).present? &&
+          atom.updated_at < 1.minute.ago
+        Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_summary_locale)
+      end
+
       loaded_atom = preload_atom_for_response(atom)
       render_json_response(
         status_code: 200,
@@ -291,11 +299,19 @@ class V1::RecordingsController < V1::ApplicationController
 
     atom.update!(updates) if updates.present?
 
-    if full_transcript.present? && !defer_summary_for_audio
-      job_transcript = atom.transcripts.exists? ? nil : full_transcript
-      Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)
+    if full_transcript.present?
+      if defer_summary_for_audio
+        Recordings::SummarizeFallbackJob.set(wait: 3.minutes).perform_later(atom.id, request_summary_locale)
+      else
+        job_transcript = atom.transcripts.exists? ? nil : full_transcript
+        Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)
+      end
     end
   rescue StandardError => e
+    if atom&.metadata&.diarization_queued
+      atom.metadata.diarization_queued = false
+      atom.update(metadata: atom.metadata)
+    end
     Rails.logger.error("[ATOM-RECORDING] Failed to process recording atom #{atom.id}: #{e.message}")
   end
 

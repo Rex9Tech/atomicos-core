@@ -654,15 +654,16 @@ module Openapi
         room_id: UUID.merge(description: "Owned room UUID. Omit to use the current room.")
       ),
       ai_room_update_request: object(
-        required: [ :title ],
-        title: { type: :string, minLength: 1 }
+        title: { type: :string, minLength: 1 },
+        category_id: UUID.merge(nullable: true, description: "Space UUID or null/General to move the chat room.")
       ),
       ai_message_update_request: object(
         required: [ :content ],
         content: { type: :string, minLength: 1 }
       ),
       ai_room_request: object(
-        title: { type: :string, minLength: 1, description: "Omit to use the translated default room title." }
+        title: { type: :string, minLength: 1, description: "Omit to use the translated default room title." },
+        category_id: UUID.merge(nullable: true, description: "Optional Space UUID. Omit or use General for workspace-wide chats.")
       ),
       ai_profile_create_request: object(
         required: [ :profile ],
@@ -2778,7 +2779,10 @@ module Openapi
         get: operation(tags: "Chat", summary: "List chat rooms",
                        parameters: [
                          query_parameter(:page, type: :integer),
-                         query_parameter(:limit, type: :integer)
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:scope, enum: %w[general]),
+                         query_parameter(:category_id, schema: UUID)
                        ], errors: [ 401 ]),
         post: operation(tags: "Chat", summary: "Create a chat room", success: 201,
                         body: ref(:ai_room_request), errors: [ 401, 422 ])
@@ -3026,7 +3030,12 @@ module Openapi
 
       # ===== CATEGORIES =====
       paths["/v1/categories"] = {
-        get: operation(tags: "Categories", summary: "List user categories", errors: [ 401, 403 ]),
+        get: operation(tags: "Categories", summary: "List user spaces (categories)",
+                       parameters: [
+                         query_parameter(:search, type: :string),
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer)
+                       ], errors: [ 401, 403 ]),
         post: operation(tags: "Categories", summary: "Create a category", success: 201,
                         body: ref(:category_request), errors: [ 401, 403, 422 ])
       }
@@ -3084,7 +3093,14 @@ module Openapi
                        body: ref(:ai_room_rename_request), errors: [ 401, 403, 404, 422 ])
       }
       paths["/v1/ai/rooms"] = {
-        get: operation(tags: "AI", summary: "List AI rooms", errors: [ 401, 403 ]),
+        get: operation(tags: "AI", summary: "List AI rooms",
+                       parameters: [
+                         query_parameter(:page, type: :integer),
+                         query_parameter(:limit, type: :integer),
+                         query_parameter(:search, type: :string),
+                         query_parameter(:scope, enum: %w[general]),
+                         query_parameter(:category_id, schema: UUID)
+                       ], errors: [ 401, 403 ]),
         post: operation(tags: "AI", summary: "Create an AI room", success: 201,
                         body: ref(:ai_room_create_request), errors: [ 401, 403, 422 ])
       }

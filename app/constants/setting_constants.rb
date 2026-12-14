@@ -571,7 +571,7 @@ module SettingConstants
       label: "Max Audio Upload Size (MB)",
       description: "Maximum allowed audio file size in megabytes during upload.",
       value_type: ValueType::INTEGER,
-      default_value: "100",
+      default_value: "500",
       required: true,
       min: 1
     },

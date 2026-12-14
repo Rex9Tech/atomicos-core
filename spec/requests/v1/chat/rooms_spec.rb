@@ -40,6 +40,20 @@ RSpec.describe "V1 Chat Rooms API", type: :request do
       expect(response).to have_http_status(:created)
       expect(response_data.dig("attributes", "title")).to be_present
     end
+    it "creates a new room assigned to a non-General Space or normalizes General to nil" do
+      space = user.categories.create!(name: "Finance")
+      general = user.general_category || user.categories.create!(name: "General", slug: "general")
+
+      post "/v1/chat/rooms", params: { title: "Budget Chat", category_id: space.id }, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response_data.dig("attributes", "category_id")).to eq(space.id)
+      expect(response_data.dig("attributes", "is_general")).to be(false)
+
+      post "/v1/chat/rooms", params: { title: "General Chat", category_id: general.id }, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response_data.dig("attributes", "category_id")).to be_nil
+      expect(response_data.dig("attributes", "is_general")).to be(true)
+    end
   end
 
   describe "GET /v1/chat/rooms/:id" do
