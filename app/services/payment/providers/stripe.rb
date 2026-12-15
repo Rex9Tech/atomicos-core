@@ -8,6 +8,7 @@ module Payment
     class Stripe < Base
       Stripe = ::Stripe
       STRIPE_LOG_PREFIX = "[Stripe]".freeze
+      MOBILE_RETURN_PATH = "/payment/mobile-return".freeze
       SUPPORTED_WEBHOOK_EVENT_TYPES = PaymentConstants::StripeEvent::ALL
 
       def initialize
@@ -34,7 +35,14 @@ module Payment
       end
 
       # ===== SESSION =====
-      def create_checkout_session(user_id:, product_id:, success_url: nil, cancel_url: nil, coupon: nil)
+      def create_checkout_session(
+        user_id:,
+        product_id:,
+        success_url: nil,
+        cancel_url: nil,
+        coupon: nil,
+        platform: AuthConstants::Platform::WEB
+      )
         with_stripe_error("Create Checkout Session") do
           user = User.find(user_id)
           product = Payment::Product.find(product_id)
@@ -44,9 +52,8 @@ module Payment
             product_id: product.id
           }
 
-          resolved_success_url = success_url || client_redirect_url(
-            SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_SUCCESS_PATH)
-          )
+          default_success_url, default_cancel_url = default_checkout_urls(platform)
+          resolved_success_url = success_url.presence || default_success_url
           unless resolved_success_url.include?("{CHECKOUT_SESSION_ID}")
             delimiter = resolved_success_url.include?("?") ? "&" : "?"
             resolved_success_url = "#{resolved_success_url}#{delimiter}session_id={CHECKOUT_SESSION_ID}"
@@ -60,9 +67,7 @@ module Payment
             } ],
             mode: product.recurring? ? PaymentConstants::StripeMode::SUBSCRIPTION : PaymentConstants::StripeMode::PAYMENT,
             success_url: resolved_success_url,
-            cancel_url: cancel_url || client_redirect_url(
-              SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_CANCEL_PATH)
-            ),
+            cancel_url: cancel_url.presence || default_cancel_url,
             metadata: meta
           }
 
@@ -1169,6 +1174,20 @@ module Payment
           canceled_at: subscription.canceled_at || Time.current,
           ended_at: subscription.ended_at || Time.current
         )
+      end
+
+      def default_checkout_urls(platform)
+        if platform.to_s != AuthConstants::Platform::WEB
+          return [
+            client_redirect_url("#{MOBILE_RETURN_PATH}?status=success&session_id={CHECKOUT_SESSION_ID}"),
+            client_redirect_url("#{MOBILE_RETURN_PATH}?status=cancel")
+          ]
+        end
+
+        [
+          client_redirect_url(SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_SUCCESS_PATH)),
+          client_redirect_url(SettingService.get(SettingConstants::Keys::PAYMENT_STRIPE_CANCEL_PATH))
+        ]
       end
 
       def client_redirect_url(path)

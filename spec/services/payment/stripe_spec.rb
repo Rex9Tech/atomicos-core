@@ -88,6 +88,30 @@ RSpec.describe Payment::Providers::Stripe do
         )
       )
     end
+
+    it "defaults mobile platform checkout URLs to Web /payment/mobile-return" do
+      service = described_class.new
+      user = create(:user, stripe_customer_id: "cus_mobile")
+      product = create(:payment_product, unit_amount: 1_500, interval: nil)
+      session = instance_double("Stripe::Checkout::Session", url: "https://checkout.stripe.test/mobile", id: "cs_mobile")
+      base = AppConfig::CLIENT_BASE_URL.to_s.chomp("/")
+
+      allow(Stripe::Checkout::Session).to receive(:create).and_return(session)
+
+      result = service.create_checkout_session(
+        user_id: user.id,
+        product_id: product.id,
+        platform: AuthConstants::Platform::IOS
+      )
+
+      expect(result).to eq(checkout_url: "https://checkout.stripe.test/mobile", session_id: "cs_mobile")
+      expect(Stripe::Checkout::Session).to have_received(:create).with(
+        hash_including(
+          success_url: "#{base}/payment/mobile-return?status=success&session_id={CHECKOUT_SESSION_ID}",
+          cancel_url: "#{base}/payment/mobile-return?status=cancel"
+        )
+      )
+    end
   end
 
   describe "#create_product" do

@@ -114,6 +114,8 @@ class V1::Payment::PaymentsController < V1::ApplicationController
       checkout_kwargs[:provider] = provider_name
       final_amount = validation&.dig(:final_amount)
       checkout_kwargs[:final_amount] = final_amount if final_amount.present?
+    else
+      checkout_kwargs[:platform] = platform_session
     end
 
     result = Payment::Providers::Client.create_checkout_session(**checkout_kwargs)

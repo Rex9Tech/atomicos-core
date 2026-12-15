@@ -601,7 +601,8 @@ _Version resolution_: Core maps `app_version` to a matching `Client::Version` re
   - **Progressive Cooldown Ladder**: 3 attempts $\rightarrow$ 30s, 6 attempts $\rightarrow$ 60s, 9 attempts $\rightarrow$ 120s, 12+ attempts $\rightarrow$ 300s cooldown.
   - **Reset**: Successful redemption or checkout immediately clears attempt and cooldown counters.
 - **Checkout Integration (`POST /v1/payment/session`, `GET /v1/payment/session/:session_id`)**:
-  - `POST /v1/payment/session`: If `final_amount > 0`: Creates Stripe Checkout Session with `discounts: [{ coupon: provider_coupon_id }]`, appending `session_id={CHECKOUT_SESSION_ID}` to `success_url`, returning `{ "checkout_url": "...", "session_id": "..." }`.
+  - `POST /v1/payment/session`: If `final_amount > 0`: Creates Stripe Checkout Session with `discounts: [{ coupon: provider_coupon_id }]`, appending `session_id={CHECKOUT_SESSION_ID}` to `success_url`, returning `{ "checkout_url": "...", "session_id": "..." }`. When mobile clients (`X-Platform: ios` or `android`) omit `success_url`/`cancel_url`, Core automatically resolves `CLIENT_BASE_URL/payment/mobile-return`.
+  - Web `GET /payment/mobile-return`: Public Web HTTPS bounce target for native SFSafariViewController / Chrome Custom Tabs checkout that redirects to `<app_scheme>://payment?status=...&session_id=...`.
   - If `final_amount == 0`: Bypasses Stripe, records `Payment::Purchase` (with `unit_amount: product.unit_amount, amount_received: 0`), creates `Payment::UserCoupon`, and grants access via `AccessService.grant(...)`.
   - `GET /v1/payment/session/:session_id`: Immediate client fulfillment upon reaching the success return URL. Inspects session status and immediately provisions subscription/purchase records and entitlement grants (`AccessService.grant(...)`) without waiting for background webhook delivery.
 - **Referral Coupons**:
