@@ -93,7 +93,42 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
     Atoms::AutoCategorizer.assign!(atom)
-    notify_completed(atom)
+    self.class.notify_completed(atom)
+  end
+
+  def self.notify_completed(atom)
+    title = atom.title.presence || "your recording"
+    notify_summary_status(
+      atom,
+      title: "Summary ready",
+      message: "Your summary for \"#{title}\" is ready to view or share.",
+      push_title: "Summary ready",
+      push_body: "Your summary for \"#{title}\" is ready to view or share.",
+      status: NotificationConstants::OperationStatus::COMPLETED
+    )
+  end
+
+  def self.notify_summary_status(atom, title:, message:, push_title:, push_body:, status:)
+    NotificationService::Center.notify(
+      user_id: atom.user_id,
+      title: title,
+      message: message,
+      push_title: push_title,
+      push_body: push_body,
+      link: "/atoms/#{atom.id}",
+      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+      operation_id: "atom_summary:#{atom.id}",
+      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+      operation_status: status,
+      data: {
+        type: NotificationConstants::NotificationType::ATOM_UPDATED,
+        atom_id: atom.id
+      },
+      send_socket: true,
+      send_push: true
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[SUMMARIZE-ATOM] notify failed for atom #{atom.id}: #{e.message}")
   end
 
   private
@@ -136,21 +171,9 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     )
   end
 
-  def notify_completed(atom)
-    title = atom.title.presence || "your recording"
-    notify_summary_status(
-      atom,
-      title: "Summary ready",
-      message: "Your AI summary for \"#{title}\" is ready to view.",
-      push_title: "Summary ready",
-      push_body: "Your AI summary for \"#{title}\" is ready to view.",
-      status: NotificationConstants::OperationStatus::COMPLETED
-    )
-  end
-
   def notify_insufficient_credits(atom)
     title = atom.title.presence || "your recording"
-    notify_summary_status(
+    self.class.notify_summary_status(
       atom,
       title: "Not enough credits",
       message: "Add credits to generate the AI summary for \"#{title}\".",
@@ -162,7 +185,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
 
   def notify_failed(atom)
     title = atom.title.presence || "your recording"
-    notify_summary_status(
+    self.class.notify_summary_status(
       atom,
       title: "Summary failed",
       message: "Could not summarize \"#{title}\". Open it to retry.",
@@ -170,28 +193,5 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       push_body: "Could not summarize \"#{title}\". Tap to retry.",
       status: NotificationConstants::OperationStatus::FAILED
     )
-  end
-
-  def notify_summary_status(atom, title:, message:, push_title:, push_body:, status:)
-    NotificationService::Center.notify(
-      user_id: atom.user_id,
-      title: title,
-      message: message,
-      push_title: push_title,
-      push_body: push_body,
-      link: "/atoms/#{atom.id}",
-      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
-      operation_id: "atom_summary:#{atom.id}",
-      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
-      operation_status: status,
-      data: {
-        type: NotificationConstants::NotificationType::ATOM_UPDATED,
-        atom_id: atom.id
-      },
-      send_socket: true,
-      send_push: true
-    )
-  rescue StandardError => e
-    Rails.logger.warn("[SUMMARIZE-ATOM] notify failed for atom #{atom.id}: #{e.message}")
   end
 end

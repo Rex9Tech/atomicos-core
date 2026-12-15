@@ -294,6 +294,10 @@ Rails.application.routes.draw do
       end
 
       resources :settings, only: %i[index show update] do
+        collection do
+          post :update_sync, path: "sync"
+        end
+
         member do
           post :update_reset, path: "reset"
         end

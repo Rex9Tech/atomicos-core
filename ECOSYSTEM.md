@@ -255,7 +255,7 @@ Permissions follow a clean, four-level administrative model:
 - **Asset Control Center (`/admin/assets`)**: Live VPS and Garage storage dashboard, multi-file batch uploads with optimistic progress, searchable parent asset picker (`AdminParentAssetSelect`), real-time compression badges, and secondary compression triggers.
 - **Admin AI Control Panel (`/admin/ai`)**: Profiles management (`AdminAiProfileCreatePage`, `AdminAiProfileEditPage`) with provider/model selectors, per-1M token pricing columns (`Input / Cached / Output`), temperature/token boundaries, and prompt editors; AI execution audit log (`AdminAiRunsPage`, `AdminAiRunDetailPage`) with latency, explicit sortable `Input` (`HIT` / `MISS` badge and Cache Hit vs. Cache Miss token breakdown), `Output`, and `Total` token columns, and dynamic cost calculation display ($USD).
 - **AI Discovery & SEO/GEO**: SaaS Boilerplate Master Comparison page (`/vs`), standardized `/llms.txt`, `/llms-full.txt` (llmstxt.org standard), comprehensive crawler rules in `robots.txt`, and Schema.org `SoftwareApplication` rich results in `index.html`.
-- **Admin Portal Governance & Settings (`/admin/settings`)**: Route guard (`AdminRootRoute`), client-side permission checks (`usePermissions`), confirmation status badges (`confirmed` / `unconfirmed`), operational KPI navigation, and dedicated Control Center Settings (`AdminSettingsPage`) with Appearance preferences and dynamic Runtime Settings (`RuntimeSettingsPanel`, managing `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media` configuration backed by `GET/PUT /v1/admin/settings/:id` & `POST /v1/admin/settings/:id/reset`, plus public runtime values on `GET /v1/settings/public`).
+- **Admin Portal Governance & Settings (`/admin/settings`)**: Route guard (`AdminRootRoute`), client-side permission checks (`usePermissions`), confirmation status badges (`confirmed` / `unconfirmed`), operational KPI navigation, and dedicated Control Center Settings (`AdminSettingsPage`) with Appearance preferences and dynamic Runtime Settings (`RuntimeSettingsPanel`, managing `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media` configuration backed by `GET/PUT /v1/admin/settings/:id`, `POST /v1/admin/settings/:id/reset`, and `POST /v1/admin/settings/sync` to sync registry defaults without overwriting customized values, plus public runtime values on `GET /v1/settings/public`).
 - **Public Shared Atom View (`/shared/:token`)**: Read-only dark-neumorphic viewer backed by unauthenticated `GET /v1/shared-atoms/:token` (`SharedAtomSerializer`), rendering an atom's sanitized title, duration, Markdown summary blocks, keywords, and action items without exposing account, note, or transcript data.
 - **Granola-Inspired Capture & Post-Meeting Workflows (`atomicos-core` + `atomicos_mobile`)**: Live scratchpad notes (`atoms.note`) prioritized during summarization, zero-AI UTC activity recaps (`GET /v1/atoms/recap`), pre-meeting prep briefs (`POST /v1/atoms/prep-brief`), checkable action items (`PUT /v1/atoms/:id/reminders/:reminder_id`), follow-up drafts (`POST /v1/atoms/:id/follow-up-draft`), and share-link lifecycle management (`POST/DELETE /v1/atoms/:id/share`).
 
@@ -449,8 +449,8 @@ Broadcasts async processing events, payment confirmations, and in-app inbox item
 
 | Event Type                  | Payload Attributes                                                                               | Description                                                                  |
 | :-------------------------- | :----------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `ai_response_ready`         | `room_id`, `message_id`                                                                          | AI message generation finished.                                              |
-| `ai_response_failed`        | `room_id`, `error`                                                                               | AI generation failed.                                                        |
+| `ai_response_ready`         | `room_id`, `message_id`                                                                          | AI message generation finished (sent with socket and push; no queued pre-notification). |
+| `ai_response_failed`        | `room_id`, `error`                                                                               | AI generation failed (sent with socket and push).                            |
 | `tts_ready`                 | `message_id`, `asset_id`                                                                         | TTS audio synthesis completed.                                               |
 | `tts_failed`                | `message_id`, `error`                                                                            | TTS audio synthesis failed.                                                  |
 | `asset_updated`             | `id`, `status`, `size_bytes`, `compressed_size_bytes`, `compression_ratio`, `compression_passes` | Real-time compression status updates.                                        |
@@ -475,11 +475,11 @@ Broadcasts async processing events, payment confirmations, and in-app inbox item
 
 _Navigation targets_: `link` represents the destination. Common internal destinations: `/home`, `/profile`, `/payment`, `/ai`. External URLs (`https://`) open in a new tab on Web and request user confirmation before opening the system browser on Mobile.
 
-#### `SpeechLiveChannel` (`speech_live_{user_id}`)
+#### `SpeechLiveChannel` (`speech_live_user_{user_id}[_{session_id}]`)
 
 Provides bidirectional streaming for real-time speech recognition:
 
-- **Subscription Params**: `{ "channel": "SpeechLiveChannel", "language": "en-US" }`
+- **Subscription Params**: `{ "channel": "SpeechLiveChannel", "language": "en-US", "session_id": "<optional_session_id>" }`
 - **Client RPC Actions**:
   - `audio`: Streams 16-bit 16kHz mono base64 PCM audio chunk: `{ "action": "audio", "chunk": "<base64_pcm>" }`
   - `stop`: Concludes stream and requests final transcription: `{ "action": "stop" }`
@@ -600,11 +600,11 @@ _Version resolution_: Core maps `app_version` to a matching `Client::Version` re
   - **Uniform Error Masking**: Non-existent, expired, maxed-out, or user-restricted coupons all return the identical message `"Coupon is invalid."` to prevent code probing.
   - **Progressive Cooldown Ladder**: 3 attempts $\rightarrow$ 30s, 6 attempts $\rightarrow$ 60s, 9 attempts $\rightarrow$ 120s, 12+ attempts $\rightarrow$ 300s cooldown.
   - **Reset**: Successful redemption or checkout immediately clears attempt and cooldown counters.
-- **Checkout Integration (`POST /v1/payment/session`, `GET /v1/payment/session/:session_id`, `GET /payment/mobile-return`)**:
-  - `POST /v1/payment/session`: If `final_amount > 0` (or recurring plan with coupon): Creates Stripe Checkout Session with `discounts: [{ coupon: provider_coupon_id }]`, setting `payment_method_collection: "if_required"` when a 100% discount coupon reduces recurring initial due to `0`, appending `session_id={CHECKOUT_SESSION_ID}` to `success_url`, returning `{ "checkout_url": "...", "session_id": "..." }`. Stale `stripe_customer_id` or `provider_coupon_id` errors self-heal automatically with one recreate/retry pass.
-  - If `final_amount == 0` on free or one-time products: Bypasses Stripe, records `Payment::Purchase` (with `unit_amount: product.unit_amount, amount_received: 0`), creates `Payment::UserCoupon`, and grants access via `AccessService.grant(...)`.
+- **Checkout Integration (`POST /v1/payment/session`, `GET /v1/payment/session/:session_id`)**:
+  - `POST /v1/payment/session`: If `final_amount > 0` (or recurring plan with coupon): Creates Stripe Checkout Session with `discounts: [{ coupon: provider_coupon_id }]`, setting `payment_method_collection: "if_required"` when a 100% discount coupon reduces recurring initial due to `0`, appending `session_id={CHECKOUT_SESSION_ID}` to `success_url`, returning `{ "checkout_url": "...", "session_id": "..." }`. Stale `stripe_customer_id` or `provider_coupon_id` errors self-heal automatically with one recreate/retry pass. When mobile clients (`X-Platform: ios` or `android`) omit `success_url`/`cancel_url`, Core automatically resolves `CLIENT_BASE_URL/payment/mobile-return`.
+  - Web `GET /payment/mobile-return`: Public Web HTTPS bounce target for native SFSafariViewController / Chrome Custom Tabs checkout that redirects cleanly back into `<app_scheme>://payment?status=success|cancel&session_id=...`.
+  - If `final_amount == 0` on a free or one-time product: Bypasses Stripe, records `Payment::Purchase` (with `unit_amount: product.unit_amount, amount_received: 0`), creates `Payment::UserCoupon`, and grants access via `AccessService.grant(...)`.
   - `GET /v1/payment/session/:session_id`: Immediate client fulfillment upon reaching the success return URL (with idempotent coupon redemption). Inspects session status and immediately provisions subscription/purchase records and entitlement grants (`AccessService.grant(...)`) without waiting for background webhook delivery.
-  - `GET /payment/mobile-return`: Public HTTPS bounce endpoint for mobile in-app browser checkout (`SFSafariViewController` / Chrome Custom Tabs), redirecting cleanly back into `<scheme>://payment?status=success|cancel&session_id=...` with strict `session_id` sanitization.
 - **Referral Coupons**:
   - Every user signup automatically generates a unique referral code (`REF` + 6 random uppercase alphanumeric characters, e.g. `REF7K9M2P`) offering a 20% discount with `max_usage_per_user: 1`.
 - **Canonical Stripe Minimum Limits**:

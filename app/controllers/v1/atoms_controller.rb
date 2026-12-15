@@ -681,6 +681,7 @@ class V1::AtomsController < V1::ApplicationController
         Rails.logger.info("[CREDITS] skipping server STT for atom #{@atom.id}: insufficient credits")
         @atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
         @atom.update!(status: AtomConstants::Status::FAILED, metadata: @atom.metadata)
+        Atoms::ProcessAssetContentJob.notify_insufficient_credits(@atom)
         return
       end
 

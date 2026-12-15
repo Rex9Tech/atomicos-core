@@ -93,11 +93,21 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(response).to have_http_status(:created)
     recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
 
+    allow(SocketService::Client).to receive(:broadcast)
+
     post "/v1/recordings/#{recording_id}/finish", params: {
       duration_secs: 60,
       transcript: "Guts reviewed the Q4 roadmap."
     }, headers: headers
     expect(response).to have_http_status(:ok)
+    expect(SocketService::Client).to have_received(:broadcast).with(
+      hash_including(
+        data: hash_including(
+          type: NotificationConstants::NotificationType::RECORDING_COMPLETED,
+          silent: true
+        )
+      )
+    )
 
     contacts = response_data.dig("atom", "contacts")
     expect(contacts.size).to eq(2)

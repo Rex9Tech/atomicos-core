@@ -3173,6 +3173,13 @@ module Openapi
           errors: [ 401, 403, 404 ]
         )
       }
+      paths["/v1/admin/settings/sync"] = {
+        post: operation(
+          tags: "Admin / Settings",
+          summary: "Sync default runtime settings from the registry without overwriting customized values",
+          errors: [ 401, 403 ]
+        )
+      }
       paths["/v1/payment/mmpay/session/{order_id}"] = {
         get: operation(tags: "Payments", summary: "Check MyanMyanPay checkout session status",
                        parameters: [ path_parameter(:order_id) ], errors: [ 401, 404 ])
