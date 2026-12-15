@@ -361,7 +361,8 @@ class V1::RecordingsController < V1::ApplicationController
       data: {
         type: type,
         recording_id: recording.id,
-        atom_id: recording.atom_id
+        atom_id: recording.atom_id,
+        silent: true
       }
     )
   end

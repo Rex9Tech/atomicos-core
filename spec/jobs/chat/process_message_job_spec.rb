@@ -22,6 +22,7 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
 
   before do
     allow(NotificationService::Center).to receive(:notify)
+    allow(NotificationService::Center).to receive(:operation)
   end
 
   it "persists the response, completes the request, and broadcasts readiness" do
@@ -39,7 +40,10 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
     expect(user_message.ai_error).to be_nil
     expect(room.reload.title).to eq("How are you?")
     expect(Ai::Providers::Client).to have_received(:chat).with(
-      messages: [ { role: "user", content: "How are you?" } ],
+      messages: [
+        a_hash_including(role: AiConstants::ChatRole::SYSTEM, content: a_string_including("Never mention internal terms")),
+        { role: "user", content: "How are you?" }
+      ],
       model: user_message.ai_profile.model,
       temperature: 0.4,
       max_tokens: 500,
@@ -52,8 +56,14 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
       status: AiConstants::RunStatus::COMPLETED,
       total_tokens: 12
     )
+    expect(NotificationService::Center).not_to have_received(:operation)
     expect(NotificationService::Center).to have_received(:notify).with(
-      hash_including(user_id: room.user_id, data: hash_including(type: "ai_response_ready"), send_socket: true)
+      hash_including(
+        user_id: room.user_id,
+        data: hash_including(type: "ai_response_ready"),
+        send_push: true,
+        send_socket: true
+      )
     )
   end
 
@@ -65,7 +75,7 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
 
     expect(Ai::Providers::Client).to have_received(:chat).with(
       messages: [
-        { role: AiConstants::ChatRole::SYSTEM, content: "You are a helpful assistant." },
+        a_hash_including(role: AiConstants::ChatRole::SYSTEM, content: a_string_including("You are a helpful assistant.")),
         { role: "user", content: "How are you?" }
       ],
       model: user_message.ai_profile.model,
@@ -105,7 +115,11 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
     expect(user_message.reload.metadata).to include("status" => "failed", "error" => "broken")
     expect(room).not_to be_processing
     expect(NotificationService::Center).to have_received(:notify).with(
-      hash_including(data: hash_including(type: "ai_response_failed"), send_socket: true)
+      hash_including(
+        data: hash_including(type: "ai_response_failed"),
+        send_push: true,
+        send_socket: true
+      )
     )
   end
 end

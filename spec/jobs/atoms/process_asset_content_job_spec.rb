@@ -64,6 +64,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
         user_id: user.id,
+        push_body: "\"Budget Review\" is ready to view or share.",
         send_socket: true,
         send_push: true
       )
@@ -160,6 +161,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
         user_id: user.id,
+        push_body: "\"Nova Onboarding Checklist\" is ready to view or share.",
         send_socket: true,
         send_push: true
       )
@@ -208,5 +210,37 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
     expect(atom.metadata["diarized"]).to be(true)
     expect(atom.participants_count).to eq(2)
+  end
+
+  it "notifies with socket and push when credits are insufficient" do
+    atom = user.atoms.create!(
+      title: "Team Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED
+    )
+    atom.assets.create!(
+      name: "sync.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "uploads/sync.m4a",
+      url: "https://storage.example.com/sync-credits.m4a"
+    )
+    allow(CreditsService).to receive(:sufficient_credits?).with(user).and_return(false)
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    expect(atom.reload.status).to eq(AtomConstants::Status::FAILED)
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        title: "Not enough credits",
+        operation_status: NotificationConstants::OperationStatus::FAILED,
+        send_socket: true,
+        send_push: true
+      )
+    )
   end
 end

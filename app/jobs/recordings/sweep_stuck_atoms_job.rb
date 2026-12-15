@@ -32,6 +32,7 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
     if atom.summary_blocks.present?
       atom.metadata.diarization_queued = false
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      Recordings::SummarizeAtomJob.notify_completed(atom)
       Rails.logger.info("#{LOG_PREFIX} Finalized atom #{atom.id} with existing summary")
       return
     end
@@ -61,6 +62,15 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
       Rails.logger.info("#{LOG_PREFIX} Enqueued audio asset recovery for atom #{atom.id}")
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      SocketService::Client.broadcast(
+        user_id: atom.user_id,
+        message: "",
+        data: {
+          type: NotificationConstants::NotificationType::ATOM_UPDATED,
+          atom_id: atom.id,
+          silent: true
+        }
+      )
       Rails.logger.info("#{LOG_PREFIX} Completed empty stuck atom #{atom.id}")
     end
   end

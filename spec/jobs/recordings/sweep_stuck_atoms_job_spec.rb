@@ -33,6 +33,8 @@ RSpec.describe Recordings::SweepStuckAtomsJob do
       updated_at: 20.minutes.ago
     )
 
+    allow(NotificationService::Center).to receive(:notify)
+
     expect do
       described_class.perform_now
     end.to have_enqueued_job(Recordings::SummarizeAtomJob).with(stuck.id, nil)
@@ -40,5 +42,13 @@ RSpec.describe Recordings::SweepStuckAtomsJob do
     expect(stuck.reload.metadata.diarization_queued).to be(false)
     expect(fresh.reload.metadata.diarization_queued).to be(true)
     expect(with_summary.reload.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        operation_id: "atom_summary:#{with_summary.id}",
+        send_socket: true,
+        send_push: true
+      )
+    )
   end
 end

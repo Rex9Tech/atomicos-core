@@ -31,17 +31,40 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
   def self.broadcast_failed(atom)
     title = atom.title.presence || "Your atom"
-    NotificationService::Center.notify(
-      user_id: atom.user_id,
+    notify_atom_status(
+      atom,
+      operation_id: "atom_asset_failed:#{atom.id}",
       title: "Processing failed",
       message: "Could not process \"#{title}\". Open it to retry.",
-      push_title: "Processing failed",
       push_body: "Could not process \"#{title}\". Tap to retry.",
+      operation_status: NotificationConstants::OperationStatus::FAILED
+    )
+  end
+
+  def self.notify_insufficient_credits(atom)
+    title = atom.title.presence || "Your note"
+    notify_atom_status(
+      atom,
+      operation_id: "atom_asset:#{atom.id}",
+      title: "Not enough credits",
+      message: "Add credits to finish processing \"#{title}\".",
+      push_body: "Add credits to finish processing \"#{title}\".",
+      operation_status: NotificationConstants::OperationStatus::FAILED
+    )
+  end
+
+  def self.notify_atom_status(atom, operation_id:, title:, message:, push_body:, operation_status:)
+    NotificationService::Center.notify(
+      user_id: atom.user_id,
+      title: title,
+      message: message,
+      push_title: title,
+      push_body: push_body,
       link: "/atoms/#{atom.id}",
       clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
-      operation_id: "atom_asset_failed:#{atom.id}",
+      operation_id: operation_id,
       operation_type: NotificationConstants::OperationType::AI_RESPONSE,
-      operation_status: NotificationConstants::OperationStatus::FAILED,
+      operation_status: operation_status,
       data: {
         type: NotificationConstants::NotificationType::ATOM_UPDATED,
         atom_id: atom.id
@@ -50,7 +73,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       send_push: true
     )
   rescue StandardError => e
-    Rails.logger.warn("#{LOG_PREFIX} failure notify failed for atom #{atom.id}: #{e.message}")
+    Rails.logger.warn("#{LOG_PREFIX} notify failed for atom #{atom.id}: #{e.message}")
   end
 
   def perform(atom_id, locale = nil)
@@ -67,6 +90,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     unless CreditsService.sufficient_credits?(atom.user)
       atom.metadata.failure_reason = AtomConstants::FailureReason::INSUFFICIENT_CREDITS
       atom.update!(status: AtomConstants::Status::FAILED, metadata: atom.metadata)
+      self.class.notify_insufficient_credits(atom)
       return
     end
 
@@ -96,6 +120,15 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
+      SocketService::Client.broadcast(
+        user_id: atom.user_id,
+        message: "",
+        data: {
+          type: NotificationConstants::NotificationType::ATOM_UPDATED,
+          atom_id: atom.id,
+          silent: true
+        }
+      )
     end
   end
 
@@ -302,25 +335,13 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
   def notify_completed(atom)
     title = atom.title.presence || "your note"
-    NotificationService::Center.notify(
-      user_id: atom.user_id,
-      title: "Notes ready",
-      message: "\"#{title}\" has been processed and summarized.",
-      push_title: "Notes ready",
-      push_body: "\"#{title}\" has been processed and summarized.",
-      link: "/atoms/#{atom.id}",
-      clients: [ NotificationConstants::Client::MOBILE, NotificationConstants::Client::WEB ],
+    self.class.notify_atom_status(
+      atom,
       operation_id: "atom_asset:#{atom.id}",
-      operation_type: NotificationConstants::OperationType::AI_RESPONSE,
-      operation_status: NotificationConstants::OperationStatus::COMPLETED,
-      data: {
-        type: NotificationConstants::NotificationType::ATOM_UPDATED,
-        atom_id: atom.id
-      },
-      send_socket: true,
-      send_push: true
+      title: "Notes ready",
+      message: "\"#{title}\" is ready to view or share.",
+      push_body: "\"#{title}\" is ready to view or share.",
+      operation_status: NotificationConstants::OperationStatus::COMPLETED
     )
-  rescue StandardError => e
-    Rails.logger.warn("#{LOG_PREFIX} completed push failed for atom #{atom.id}: #{e.message}")
   end
 end

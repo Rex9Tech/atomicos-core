@@ -255,7 +255,7 @@ Permissions follow a clean, four-level administrative model:
 - **Asset Control Center (`/admin/assets`)**: Live VPS and Garage storage dashboard, multi-file batch uploads with optimistic progress, searchable parent asset picker (`AdminParentAssetSelect`), real-time compression badges, and secondary compression triggers.
 - **Admin AI Control Panel (`/admin/ai`)**: Profiles management (`AdminAiProfileCreatePage`, `AdminAiProfileEditPage`) with provider/model selectors, per-1M token pricing columns (`Input / Cached / Output`), temperature/token boundaries, and prompt editors; AI execution audit log (`AdminAiRunsPage`, `AdminAiRunDetailPage`) with latency, explicit sortable `Input` (`HIT` / `MISS` badge and Cache Hit vs. Cache Miss token breakdown), `Output`, and `Total` token columns, and dynamic cost calculation display ($USD).
 - **AI Discovery & SEO/GEO**: SaaS Boilerplate Master Comparison page (`/vs`), standardized `/llms.txt`, `/llms-full.txt` (llmstxt.org standard), comprehensive crawler rules in `robots.txt`, and Schema.org `SoftwareApplication` rich results in `index.html`.
-- **Admin Portal Governance & Settings (`/admin/settings`)**: Route guard (`AdminRootRoute`), client-side permission checks (`usePermissions`), confirmation status badges (`confirmed` / `unconfirmed`), operational KPI navigation, and dedicated Control Center Settings (`AdminSettingsPage`) with Appearance preferences and dynamic Runtime Settings (`RuntimeSettingsPanel`, managing `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media` configuration backed by `GET/PUT /v1/admin/settings/:id` & `POST /v1/admin/settings/:id/reset`, plus public runtime values on `GET /v1/settings/public`).
+- **Admin Portal Governance & Settings (`/admin/settings`)**: Route guard (`AdminRootRoute`), client-side permission checks (`usePermissions`), confirmation status badges (`confirmed` / `unconfirmed`), operational KPI navigation, and dedicated Control Center Settings (`AdminSettingsPage`) with Appearance preferences and dynamic Runtime Settings (`RuntimeSettingsPanel`, managing `general`, `auth`, `email`, `notification`, `payment`, `credits`, `ai`, `speech`, `media` configuration backed by `GET/PUT /v1/admin/settings/:id`, `POST /v1/admin/settings/:id/reset`, and `POST /v1/admin/settings/sync` to sync registry defaults without overwriting customized values, plus public runtime values on `GET /v1/settings/public`).
 - **Public Shared Atom View (`/shared/:token`)**: Read-only dark-neumorphic viewer backed by unauthenticated `GET /v1/shared-atoms/:token` (`SharedAtomSerializer`), rendering an atom's sanitized title, duration, Markdown summary blocks, keywords, and action items without exposing account, note, or transcript data.
 - **Granola-Inspired Capture & Post-Meeting Workflows (`atomicos-core` + `atomicos_mobile`)**: Live scratchpad notes (`atoms.note`) prioritized during summarization, zero-AI UTC activity recaps (`GET /v1/atoms/recap`), pre-meeting prep briefs (`POST /v1/atoms/prep-brief`), checkable action items (`PUT /v1/atoms/:id/reminders/:reminder_id`), follow-up drafts (`POST /v1/atoms/:id/follow-up-draft`), and share-link lifecycle management (`POST/DELETE /v1/atoms/:id/share`).
 
@@ -449,8 +449,8 @@ Broadcasts async processing events, payment confirmations, and in-app inbox item
 
 | Event Type                  | Payload Attributes                                                                               | Description                                                                  |
 | :-------------------------- | :----------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `ai_response_ready`         | `room_id`, `message_id`                                                                          | AI message generation finished.                                              |
-| `ai_response_failed`        | `room_id`, `error`                                                                               | AI generation failed.                                                        |
+| `ai_response_ready`         | `room_id`, `message_id`                                                                          | AI message generation finished (sent with socket and push; no queued pre-notification). |
+| `ai_response_failed`        | `room_id`, `error`                                                                               | AI generation failed (sent with socket and push).                            |
 | `tts_ready`                 | `message_id`, `asset_id`                                                                         | TTS audio synthesis completed.                                               |
 | `tts_failed`                | `message_id`, `error`                                                                            | TTS audio synthesis failed.                                                  |
 | `asset_updated`             | `id`, `status`, `size_bytes`, `compressed_size_bytes`, `compression_ratio`, `compression_passes` | Real-time compression status updates.                                        |
@@ -475,11 +475,11 @@ Broadcasts async processing events, payment confirmations, and in-app inbox item
 
 _Navigation targets_: `link` represents the destination. Common internal destinations: `/home`, `/profile`, `/payment`, `/ai`. External URLs (`https://`) open in a new tab on Web and request user confirmation before opening the system browser on Mobile.
 
-#### `SpeechLiveChannel` (`speech_live_{user_id}`)
+#### `SpeechLiveChannel` (`speech_live_user_{user_id}[_{session_id}]`)
 
 Provides bidirectional streaming for real-time speech recognition:
 
-- **Subscription Params**: `{ "channel": "SpeechLiveChannel", "language": "en-US" }`
+- **Subscription Params**: `{ "channel": "SpeechLiveChannel", "language": "en-US", "session_id": "<optional_session_id>" }`
 - **Client RPC Actions**:
   - `audio`: Streams 16-bit 16kHz mono base64 PCM audio chunk: `{ "action": "audio", "chunk": "<base64_pcm>" }`
   - `stop`: Concludes stream and requests final transcription: `{ "action": "stop" }`

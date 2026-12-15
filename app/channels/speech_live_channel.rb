@@ -49,7 +49,16 @@ class SpeechLiveChannel < ApplicationCable::Channel
   private
 
   def stream_name
-    "#{SpeechConstants::Live::STREAM_PREFIX}_#{current_user.id}"
+    base = "#{SpeechConstants::Live::STREAM_PREFIX}_#{current_user.id}"
+    session_id = sanitized_session_id
+    session_id.present? ? "#{base}_#{session_id}" : base
+  end
+
+  def sanitized_session_id
+    raw = params[:session_id].to_s.strip
+    return nil if raw.blank? || raw.length > 64 || !raw.match?(/\A[A-Za-z0-9_-]+\z/)
+
+    raw
   end
 
   def start_live_session!

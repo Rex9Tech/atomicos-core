@@ -147,5 +147,11 @@ RSpec.describe SpeechLiveChannel, type: :channel do
       expect(SpeechService::Client).to have_received(:start_live_stt).twice
       expect(fresh_session).to have_received(:write_audio).with("pcm-after-stop")
     end
+
+    it "scopes the stream by validated session_id when provided" do
+      subscribe(language: "en-US", session_id: "meet_2-abc")
+
+      expect(subscription).to have_stream_from("speech_live_user_#{user.id}_meet_2-abc")
+    end
   end
 end
