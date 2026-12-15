@@ -137,9 +137,6 @@ Rails.application.routes.draw do
   post "webhooks/stripe", to: "webhooks/stripe#create"
   post "webhooks/myanmyanpay", to: "webhooks/myanmyanpay#create"
 
-  # ===== MOBILE CHECKOUT RETURN BOUNCE =====
-  get "payment/mobile-return", to: "payment_returns#show"
-
   # ============================================================
   # API V1 - All API routes should be API-only (no new/edit)
   # ============================================================
