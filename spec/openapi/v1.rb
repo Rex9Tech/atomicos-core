@@ -1569,6 +1569,10 @@ module Openapi
         system_prompt: { type: :string, nullable: true },
         context: { type: :string, nullable: true }
       ),
+      ai_voice_command_request: object(
+        required: [ :transcript ],
+        transcript: { type: :string }
+      ),
       ai_room_create_request: object(
         title: { type: :string },
         category_id: UUID.merge(nullable: true)
@@ -3091,6 +3095,10 @@ module Openapi
       paths["/v1/ai/chat"] = {
         post: operation(tags: "AI", summary: "Send an AI chat message",
                         body: ref(:ai_chat_legacy_request), errors: [ 401, 403, 422 ])
+      }
+      paths["/v1/ai/voice-command"] = {
+        post: operation(tags: "AI", summary: "Route a natural voice command to navigation or AI chat",
+                        body: ref(:ai_voice_command_request), errors: [ 401, 403, 422 ])
       }
       paths["/v1/ai/history"] = {
         get: operation(tags: "AI", summary: "Get AI conversation history", errors: [ 401, 403 ])

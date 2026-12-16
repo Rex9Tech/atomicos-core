@@ -9,7 +9,7 @@ require "net/http"
 class Atoms::LearnSpeakerVoiceJob < ApplicationJob
   LOG_PREFIX = "[LEARN-VOICE]".freeze
 
-  queue_as :ai
+  queue_as :media
 
   def perform(atom_id, speaker_label, target_type, target_id)
     atom = Atom.find_by(id: atom_id)

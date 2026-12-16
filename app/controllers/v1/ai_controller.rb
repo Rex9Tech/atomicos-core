@@ -32,7 +32,9 @@ class V1::AiController < V1::ApplicationController
     return unless ensure_sufficient_credits!
 
     slash_match = permitted[:profile_key].blank? ? Ai::ProfileService.resolve_slash_command(message) : nil
-    resolved_profile_key = permitted[:profile_key].presence || slash_match&.dig(:profile_key)
+    resolved_profile_key = permitted[:profile_key].presence ||
+                           slash_match&.dig(:profile_key) ||
+                           Ai::VoiceCommandRouter.resolve_profile_key(message)
     resolved_system_prompt = (current_user.admin? && slash_match.nil?) ? permitted[:system_prompt] : nil
 
     result = Chat::MessageService.queue_ai_response!(
@@ -71,6 +73,26 @@ class V1::AiController < V1::ApplicationController
       status_code: 503,
       message: ai_message(MessageService::Ai::QUEUE_FAILED),
       error: ai_message(MessageService::Ai::QUEUE_FAILED)
+    )
+  end
+
+  # POST /v1/ai/voice-command
+  def create_voice_command
+    transcript = voice_command_params[:transcript].to_s.strip
+    if transcript.blank?
+      render_json_response(
+        status_code: 422,
+        message: ai_message(MessageService::Ai::MESSAGE_REQUIRED),
+        error: ai_message(MessageService::Ai::MESSAGE_PARAMETER_MISSING)
+      )
+      return
+    end
+
+    command = Ai::VoiceCommandRouter.route(user: current_user, transcript: transcript)
+    render_json_response(
+      status_code: 200,
+      message: ai_message(MessageService::Ai::RESPONSE_QUEUED),
+      data: { command: command }
     )
   end
 
@@ -730,6 +752,10 @@ class V1::AiController < V1::ApplicationController
 
   def chat_params
     params.permit(:message, :system_prompt, :context, :atom_id, :atom_title, :profile_key, :category_id, :topic_key, :contact_name, :room_title)
+  end
+
+  def voice_command_params
+    params.permit(:transcript)
   end
 
   def pagination_params

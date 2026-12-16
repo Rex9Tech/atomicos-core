@@ -68,6 +68,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       timezone: atom.metadata.timezone,
       user_notes: atom.note,
       contacts: verified_contact_names(atom),
+      atom: atom,
       metadata: {
         AiConstants::RequestMetadata::ATOM_ID => atom.id,
         AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::RECORDING_FINISH

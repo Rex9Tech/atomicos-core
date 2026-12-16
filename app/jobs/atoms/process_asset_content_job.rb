@@ -1,8 +1,9 @@
 # app/jobs/atoms/process_asset_content_job.rb
 #
-# Processes an atom's uploaded audio (STT + AI summary + diarization) or
-# document (PDF/DOCX/plain-text extraction + AI summary) asynchronously on the
-# Waka :ai queue, then marks it completed and broadcasts + sends a push
+# Processes an atom's uploaded audio (STT + AI summary + diarization), image
+# (OCR + AI summary), or document (PDF/DOCX/XLSX/PPTX/RTF/plain-text
+# extraction + scanned PDF OCR fallback + AI summary) asynchronously on the
+# :media queue, then marks it completed and broadcasts + sends a push
 # notification so users never have to wait on the screen.
 require "tmpdir"
 
@@ -10,10 +11,11 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   LOG_PREFIX = "[ATOM-ASSET]".freeze
   PROCESSABLE_FORMATS = [
     AssetConstants::AssetFormat::AUDIO,
-    AssetConstants::AssetFormat::DOC
+    AssetConstants::AssetFormat::DOC,
+    AssetConstants::AssetFormat::IMAGE
   ].freeze
 
-  queue_as :ai
+  queue_as :media
 
   # Transcription + summarization are provider calls that usually recover on
   # their own (503/429 windows roll within a minute): retry on a short fixed
@@ -102,7 +104,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       return
     end
 
-    if asset.format == AssetConstants::AssetFormat::DOC
+    if asset.format == AssetConstants::AssetFormat::DOC || asset.format == AssetConstants::AssetFormat::IMAGE
       process_document(atom, asset, locale: locale)
     else
       process_audio(atom, asset, locale: locale)
@@ -216,9 +218,11 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def process_document(atom, asset, locale: nil)
-    text = extract_document_text(asset)
+    text = extract_document_text(asset, atom: atom)
     if text.blank?
+      ext = asset.extension.presence || File.extname(asset.name.to_s).delete(".").presence || "file"
       atom.metadata.failure_reason = nil
+      atom.metadata.document_notice ||= "No readable text could be extracted from this .#{ext} file."
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
       notify_completed(atom)
       return
@@ -248,21 +252,44 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     notify_completed(atom)
   end
 
-  def extract_document_text(asset)
+  def extract_document_text(asset, atom: nil)
     return asset.extracted_text if asset.respond_to?(:extracted_text) && asset.extracted_text.present?
     return nil unless asset.storage_key.present?
 
-    ext = asset.extension.presence || File.extname(asset.name.to_s).delete(".")
+    ext = (asset.extension.presence || File.extname(asset.name.to_s).delete(".")).to_s.downcase
     Dir.mktmpdir("atom-doc-") do |dir|
       local_path = File.join(dir, "source.#{ext.presence || 'bin'}")
       StorageService::Client.download(asset.storage_key, local_path)
-      File.open(local_path, "rb") do |file|
-        DocumentExtractionService.extract(
+
+      if asset.format == AssetConstants::AssetFormat::IMAGE
+        ocr_text = Ai::DocumentOcrService.extract(path: local_path, extension: ext)
+        atom.metadata.document_ocr_used = true if atom && ocr_text.present?
+        return ocr_text
+      end
+
+      info = File.open(local_path, "rb") do |file|
+        DocumentExtractionService.extract_with_info(
           file: file,
           extension: ext,
           content_type: nil
         )
       end
+
+      if info && info[:truncated] && atom
+        atom.metadata.document_truncated = true
+        atom.metadata.document_notice = "Large document truncated to #{DocumentExtractionService::MAX_CHARS} characters for summarization."
+      end
+
+      extracted = info&.dig(:text).to_s
+      if ext == "pdf" && extracted.gsub(/\s+/, "").length < 40
+        ocr_text = Ai::DocumentOcrService.extract(path: local_path, extension: ext)
+        if ocr_text.present?
+          atom.metadata.document_ocr_used = true if atom
+          return ocr_text
+        end
+      end
+
+      extracted.presence
     end
   rescue StorageService::Error => e
     Rails.logger.warn("#{LOG_PREFIX} Document download failed for asset #{asset.id}: #{e.message}")
@@ -333,6 +360,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       locale: locale,
       timezone: atom.metadata.timezone,
       user_notes: atom.note,
+      atom: atom,
       metadata: {
         AiConstants::RequestMetadata::ATOM_ID => atom.id,
         AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ASSET_UPLOAD

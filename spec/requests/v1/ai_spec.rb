@@ -407,5 +407,48 @@ RSpec.describe "V1::AiController", type: :request do
         hash_including(profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF)
       )
     end
+
+    it "auto-selects matching CEO AI profile for natural knowledge requests without explicit slash commands" do
+      msg = create(:chat_message, room: room, role: "user", content: "Summarize today's meetings")
+      fake_job = instance_double(ActiveJob::Base, job_id: "job-auto")
+      result = Chat::MessageService::Result.new(message: msg, job: fake_job, operation_id: "op-auto")
+      allow(Chat::MessageService).to receive(:queue_ai_response!).and_return(result)
+
+      post "/v1/ai/chat",
+           params: { room_id: room.id, message: "Summarize today's meetings" },
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(Chat::MessageService).to have_received(:queue_ai_response!).with(
+        hash_including(profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF)
+      )
+    end
+  end
+
+  describe "POST /v1/ai/voice-command" do
+    it "returns 422 when transcript is blank" do
+      post "/v1/ai/voice-command", params: { transcript: "  " }, headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "routes navigation commands and inferred CEO profile ask commands cleanly" do
+      space = user.categories.create!(name: "Football")
+
+      post "/v1/ai/voice-command",
+           params: { transcript: "Open Football space atom go" },
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response_data.dig("command", "action")).to eq(AiConstants::VoiceCommandAction::OPEN_SPACE)
+      expect(response_data.dig("command", "target_id")).to eq(space.id)
+
+      post "/v1/ai/voice-command",
+           params: { transcript: "I am going to the football meeting brief me on past meetings" },
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response_data.dig("command", "action")).to eq(AiConstants::VoiceCommandAction::ASK)
+      expect(response_data.dig("command", "profile_key")).to eq(AiConstants::SlashPresetKey::ONE_ON_ONE)
+    end
   end
 end

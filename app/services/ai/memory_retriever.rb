@@ -128,9 +128,8 @@ module Ai
         base_scope = user.atoms.kept.includes(:transcripts, :category, atom_contacts: { contact: :linked_user })
         total_workspace_atoms = user.atoms.kept.count
         room_category = room&.category
-        scoped_to_space = room_category.present? && room_category.kept? && !room_category.general?
-        scope_name = scoped_to_space ? AiConstants::Memory::Scope::SPACE : AiConstants::Memory::Scope::WORKSPACE
-        scope = scoped_to_space ? base_scope.in_category(room_category.id) : base_scope
+        preferred_category_id = (room_category.present? && room_category.kept? && !room_category.general?) ? room_category.id : nil
+        scope_name = AiConstants::Memory::Scope::WORKSPACE
 
         pinned = nil
         if atom_id.present?
@@ -138,7 +137,12 @@ module Ai
         end
 
         search_terms = extract_search_terms(query)
-        candidates = run_filtered_query(scope, search_terms: search_terms, date_range: date_range)
+        candidates = run_filtered_query(
+          base_scope,
+          search_terms: search_terms,
+          date_range: date_range,
+          preferred_category_id: preferred_category_id
+        )
 
         results = []
         seen_ids = {}
@@ -159,26 +163,6 @@ module Ai
 
         total_matching = candidates[:total_count]
 
-        # Ask Anything across Spaces: even inside a specific Space, also search
-        # the full workspace so cross-space questions (people, dates, General
-        # notes) are always answered without requiring the user to remember Spaces.
-        if scoped_to_space && atom_id.blank? && results.size < max_results && (search_terms.any? || date_range.present?)
-          workspace_candidates = run_filtered_query(base_scope, search_terms: search_terms, date_range: date_range)
-          added_from_other_spaces = false
-          workspace_candidates[:records].each do |atom|
-            next if seen_ids[atom.id]
-
-            results << atom
-            seen_ids[atom.id] = true
-            added_from_other_spaces = true
-            break if results.size >= max_results
-          end
-          if added_from_other_spaces || results.empty?
-            total_matching = workspace_candidates[:total_count]
-            scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK if workspace_candidates[:records].any?
-          end
-        end
-
         if pinned && !seen_ids.empty? && total_matching.zero? && date_range.nil? && search_terms.empty?
           total_matching = results.size
         end
@@ -186,21 +170,12 @@ module Ai
         # If no specific filter matched at all and no date constraint was given,
         # attach recent workspace atoms so general greetings still have context.
         if results.size < max_results && date_range.nil? && search_terms.empty?
-          scope.recent.limit(max_results - results.size).each do |atom|
+          base_scope.recent.limit(max_results).each do |atom|
             next if seen_ids[atom.id]
 
             results << atom
             seen_ids[atom.id] = true
-          end
-          if scoped_to_space && results.size < max_results
-            base_scope.recent.limit(max_results).each do |atom|
-              next if seen_ids[atom.id]
-
-              results << atom
-              seen_ids[atom.id] = true
-              scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK
-              break if results.size >= max_results
-            end
+            break if results.size >= max_results
           end
         end
 
@@ -212,7 +187,7 @@ module Ai
         }
       end
 
-      def run_filtered_query(scope, search_terms:, date_range:)
+      def run_filtered_query(scope, search_terms:, date_range:, preferred_category_id: nil)
         filtered = apply_date_range(scope, date_range)
         max_results = AiConstants::Memory::MAX_RESULTS
 
@@ -228,7 +203,7 @@ module Ai
         return { records: [], total_count: 0 } if matched_ids.empty?
 
         loaded = filtered.where(id: matched_ids).to_a
-        ranked = rank_atoms(loaded, search_terms)
+        ranked = rank_atoms(loaded, search_terms, preferred_category_id: preferred_category_id)
         {
           records: ranked.first(max_results),
           total_count: matched_ids.size
@@ -297,15 +272,15 @@ module Ai
         (fts_ids + keyword_ids + ilike_ids + transcript_ids + contact_ids + linked_contact_ids).uniq
       end
 
-      def rank_atoms(atoms, terms)
+      def rank_atoms(atoms, terms, preferred_category_id: nil)
         atoms.sort_by do |atom|
-          score = relevance_score(atom, terms)
+          score = relevance_score(atom, terms, preferred_category_id: preferred_category_id)
           timestamp = (atom.meeting_started_at || atom.created_at).to_i
           [ -score, -timestamp ]
         end
       end
 
-      def relevance_score(atom, terms)
+      def relevance_score(atom, terms, preferred_category_id: nil)
         title_down = atom.title.to_s.downcase
         entities_down = atom.entities.to_s.downcase
         keywords_down = Array(atom.keywords).join(" ").downcase
@@ -342,6 +317,7 @@ module Ai
           end
           score += 3 if term_matched
         end
+        score += 1 if preferred_category_id.present? && atom.category_id == preferred_category_id
         score
       end
 

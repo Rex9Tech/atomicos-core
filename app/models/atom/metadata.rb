@@ -25,6 +25,12 @@ class Atom
     # Compact AI-generated keynote phrases stored separately from user-authored atom.note.
     attribute :smart_notes
 
+    # Document ingestion and resumable map-reduce state.
+    attribute :document_truncated, :boolean
+    attribute :document_ocr_used, :boolean
+    attribute :document_notice, :string
+    attribute :summary_chunks
+
     # Background processing flags.
     attribute :server_stt_queued, :boolean
     attribute :diarization_queued, :boolean
@@ -34,6 +40,7 @@ class Atom
     validate :validate_reminders_shape
     validate :validate_suggested_speakers_shape
     validate :validate_smart_notes_shape
+    validate :validate_summary_chunks_shape
 
     # Deterministically resolves a reminder's identifier, backfilling legacy
     # reminder hashes created without an explicit `"id"` key.
@@ -72,6 +79,13 @@ class Atom
       return if smart_notes.all? { |entry| entry.is_a?(String) }
 
       errors.add(:smart_notes, "entries must be strings")
+    end
+
+    def validate_summary_chunks_shape
+      return if summary_chunks.nil?
+      return if summary_chunks.is_a?(Hash)
+
+      errors.add(:summary_chunks, "must be an object")
     end
   end
 end

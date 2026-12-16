@@ -534,6 +534,22 @@ module AiConstants
     }.freeze
   end
 
+  module VoiceCommandAction
+    ASK             = "ask".freeze
+    START_RECORDING = "start_recording".freeze
+    OPEN_REMINDERS  = "open_reminders".freeze
+    OPEN_CONTACTS   = "open_contacts".freeze
+    OPEN_SEARCH     = "open_search".freeze
+    OPEN_SPACE      = "open_space".freeze
+    OPEN_CONTACT    = "open_contact".freeze
+    OPEN_ATOM       = "open_atom".freeze
+
+    ALL = [
+      ASK, START_RECORDING, OPEN_REMINDERS, OPEN_CONTACTS,
+      OPEN_SEARCH, OPEN_SPACE, OPEN_CONTACT, OPEN_ATOM
+    ].freeze
+  end
+
   module Memory
     MAX_RESULTS                  = 15
     MAX_SEARCH_TERMS             = 6

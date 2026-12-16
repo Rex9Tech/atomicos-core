@@ -41,20 +41,20 @@ Currently all file uploads (`POST /v1/assets/upload`) stream through Cloudflare 
   - `DELETE /v1/assets/uploads/:id`: Aborts unfinished multipart uploads and cleans up orphan parts via `abort_multipart_upload`.
 - **Upload Transport**: Mobile (`MediaUploadService`) and Web upload chunks directly to the Garage S3 public endpoint with CORS enabled, bypassing Cloudflare's 100 MB proxy cap and freeing Puma API threads.
 
-### 2.3 Worker Isolation (FFmpeg Off the Fiber Pool)
-- Split FFmpeg audio transcoding, PCM slice extraction, and chunked Gemini audio preprocessing off the cooperative Fiber `:ai` worker (`config/queue.yml`) onto the OS-thread `:media` worker (`config/queue.media.yml`) or a dedicated preprocessing step so CPU-bound FFmpeg runs never block concurrent AI LLM HTTP fibers.
+### 2.3 Worker Isolation (FFmpeg Off the Fiber Pool) (Shipped)
+- Moved `Atoms::DiarizeTranscriptJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::LearnSpeakerVoiceJob` onto the dedicated `:media` queue (`config/queue.media.yml`) so CPU-bound FFmpeg slicing, transcoding, and document extraction never block the cooperative Fiber `:ai` worker handling voice commands and chat.
 
 ---
 
 ## Phase 3: Document OCR, Full-Text Map-Reduce, Video STT & Cost Resilience
 
-### 3.1 Document Extraction Expansion & Scanned PDF OCR
-- **Remove Silent 12,000-Character Truncation**: `DocumentExtractionService` currently hard-caps `READ_BYTES = 400_000` and `MAX_CHARS = 12_000` (~3-4 pages). Raise extraction bounds, extract full text across pages, and summarize large documents through `Ai::RunService.execute_summarize` (`summarize_map_reduce`) while recording a clear truncation notice in `atom.metadata` if an extreme file still exceeds model budgets.
-- **Scanned PDFs & Images**: When `pdftotext` returns blank/near-empty text on a PDF, render pages (or send PDF/image directly within inline/Files API caps) to Gemini multimodal vision/OCR inside `Atoms::ProcessAssetContentJob` instead of marking the atom `COMPLETED` with zero summary.
-- **Office Formats**: Add clean extractors (or explicit unsupported-format warnings) for `.xlsx`, `.pptx`, `.doc`, `.rtf`, and archive containers so user-selected files from `FileType.any` never silently become empty atoms.
+### 3.1 Document Extraction Expansion & Scanned PDF OCR (Shipped)
+- **Raised Extraction Bounds**: `DocumentExtractionService` now extracts up to 120,000 characters (`READ_BYTES = 2_000_000`) and records `document_truncated` / `document_notice` in `atom.metadata` when an extreme file still hits the ceiling.
+- **Scanned PDFs & Images**: Added `Ai::DocumentOcrService` (Gemini multimodal vision) so `Atoms::ProcessAssetContentJob` handles both `doc` and `image` assets and automatically falls back to OCR when a PDF has under 40 non-whitespace characters from `pdftotext`.
+- **Office Formats**: Added `.xlsx`, `.pptx`, and `.rtf` extractors to `DocumentExtractionService` alongside `.pdf`, `.docx`, and plain-text formats.
 
-### 3.2 Uploaded Video Audio-Track Transcription
+### 3.2 Uploaded Video Audio-Track Transcription (Deferred)
 - Extend `Atoms::ProcessAssetContentJob::PROCESSABLE_FORMATS` to extract audio tracks from uploaded `video` assets (`mp4`, `mov`, `webm`, `mkv`) via `ffmpeg -vn -ac 1 -ar 16000 -b:a 32k` on the `:media` queue, then run the Phase 1 streaming diarizer + summary pipeline so uploaded lecture/meeting videos produce full multi-speaker transcripts and summaries.
 
-### 3.3 Resumable Map-Reduce Summarization
-- Persist intermediate section summaries (`chunk_index -> partial_summary`) inside `atom.metadata` or a child table during `Ai::RunService#summarize_map_reduce`. If chunk 4 of 6 hits a transient provider 503 error, job retries resume from chunk 4 instead of re-billing chunks 1-3.
+### 3.3 Resumable Map-Reduce Summarization (Shipped)
+- Persisted intermediate section summaries (`chunk_index -> partial_summary`) inside `atom.metadata.summary_chunks` with an input fingerprint during `Ai::RunService#summarize_map_reduce`, resuming from incomplete chunks on retry and clearing the cache after final synthesis.

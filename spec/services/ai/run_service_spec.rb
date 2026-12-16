@@ -188,4 +188,52 @@ RSpec.describe Ai::RunService do
       expect(run.error).to eq("provider exploded")
     end
   end
+
+  describe ".execute_summarize resumable map-reduce" do
+    it "resumes from cached chunk summaries after a mid-run failure and clears cache upon completion" do
+      create(:ai_profile, key: AiConstants::ProfileKey::SUMMARIZE, name: "Summarize", model: "gemini-3.5-flash-lite", provider: AiConstants::Provider::GEMINI)
+      allow(SettingService).to receive(:get).and_call_original
+      allow(SettingService).to receive(:get).with(SettingConstants::Keys::AI_SUMMARY_CHUNK_MAX_CHARS).and_return(1000)
+
+      atom = user.atoms.create!(
+        title: "Long Recording",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::PROCESSING
+      )
+      long_text = ("Section alpha discussion point. " * 40) + "\n\n" + ("Section beta decision point. " * 40)
+
+      call_count = 0
+      allow(Ai::Providers::Client).to receive(:chat) do
+        call_count += 1
+        if call_count == 1
+          {
+            AiConstants::ResponseKeys::CHOICES => [
+              { AiConstants::ResponseKeys::MESSAGE => { AiConstants::ResponseKeys::CONTENT => "Part 1 summary" } }
+            ],
+            AiConstants::UsageKeys::USAGE => { AiConstants::UsageKeys::TOTAL_TOKENS => 10 }
+          }
+        elsif call_count == 2
+          { error: "Temporary 503" }
+        else
+          {
+            AiConstants::ResponseKeys::CHOICES => [
+              { AiConstants::ResponseKeys::MESSAGE => { AiConstants::ResponseKeys::CONTENT => "Completed synthesis" } }
+            ],
+            AiConstants::UsageKeys::USAGE => { AiConstants::UsageKeys::TOTAL_TOKENS => 15 }
+          }
+        end
+      end
+
+      first_attempt = described_class.execute_summarize(user: user, text: long_text, atom: atom)
+      expect(first_attempt[:error]).to eq("Temporary 503")
+      atom.reload
+      expect(atom.metadata.summary_chunks&.dig("parts")).to eq("0" => "Part 1 summary")
+
+      # Retry should skip chunk 0 and only invoke chat for remaining chunk(s) + final synthesis
+      second_attempt = described_class.execute_summarize(user: user, text: long_text, atom: atom)
+      expect(second_attempt[:error]).to be_nil
+      expect(Ai::Providers::Client.text_from(second_attempt)).to eq("Completed synthesis")
+      expect(atom.reload.metadata.summary_chunks).to be_nil
+    end
+  end
 end

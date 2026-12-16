@@ -480,6 +480,7 @@ Rails.application.routes.draw do
     # ===== AI (legacy mobile surface - bridges to the chat stack) =====
     scope "ai", controller: "ai" do
       post "chat", action: :create_chat
+      post "voice-command", action: :create_voice_command
       get "history", action: :read_history
       get "presets", action: :read_presets
       delete "clear", action: :destroy_clear

@@ -162,19 +162,22 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include("Guts (guts@berserk.io)")
     end
 
-    it "supplements Space-scoped chat queries with cross-space workspace matches so Ask Anything still recalls General and other Spaces" do
+    it "searches full workspace across all Spaces even when a Space has 15+ local atoms" do
       general = user.general_category || user.categories.create!(name: "General", slug: "general")
       hj = user.categories.create!(name: "HJ")
       hj_room = create(:chat_room, user: user, category: hj, title: "HJ Space Chat")
 
-      hj_atom = Atom.create!(
-        user: user,
-        category: hj,
-        title: "HJ Weekly Sync",
-        source: AtomConstants::Source::MEETING,
-        status: AtomConstants::Status::COMPLETED,
-        summary_blocks: [ { "type" => "summary", "text" => "Reviewed HJ hiring schedule." } ]
-      )
+      16.times do |idx|
+        Atom.create!(
+          user: user,
+          category: hj,
+          title: "HJ Routine Note #{idx + 1}",
+          source: AtomConstants::Source::NOTE,
+          status: AtomConstants::Status::COMPLETED,
+          note: "Routine sprint update #{idx + 1}."
+        )
+      end
+
       general_atom = Atom.create!(
         user: user,
         category: general,
@@ -190,8 +193,7 @@ RSpec.describe Ai::MemoryRetriever do
         room: hj_room
       )
 
-      expect(context).to include("scope: workspace_fallback")
-      expect(context).to include("/atoms/#{hj_atom.id}")
+      expect(context).to include("scope: workspace")
       expect(context).to include("/atoms/#{general_atom.id}")
     end
   end

@@ -69,7 +69,7 @@ module Ai
         raise
       end
 
-      def execute_summarize(user:, text:, profile_key: nil, locale: nil, timezone: nil, user_notes: nil, contacts: [], metadata: {})
+      def execute_summarize(user:, text:, profile_key: nil, locale: nil, timezone: nil, user_notes: nil, contacts: [], atom: nil, metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
         language = summary_language_for(locale)
         clean_text = text.to_s.strip
@@ -99,6 +99,7 @@ module Ai
           max_chars: max_chars,
           user_notes: clean_notes,
           contacts: clean_contacts,
+          atom: atom,
           metadata: metadata
         )
       end
@@ -237,14 +238,21 @@ module Ai
         raise
       end
 
-      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, timezone: nil, user_notes: nil, contacts: [], metadata: {})
+      def summarize_map_reduce(user:, profile:, text:, language:, max_chars:, timezone: nil, user_notes: nil, contacts: [], atom: nil, depth: 0, metadata: {})
         chunks = split_text_for_summary(text, max_chars)
         total_chunks = chunks.size
         today = Ai::SummaryParser.current_local_time(timezone).to_date.strftime("%A, %Y-%m-%d")
         base_meta = metadata.respond_to?(:to_h) ? metadata.to_h.dup : {}
+        cache = load_summary_chunk_cache(atom, depth: depth, total_chunks: total_chunks, text: text)
 
         partial_summaries = []
         chunks.each_with_index do |chunk, idx|
+          cached_part = cache["parts"][idx.to_s]
+          if cached_part.present?
+            partial_summaries << cached_part
+            next
+          end
+
           chunk_prompt = format(
             AiConstants::AiPrompt::SUMMARIZE_CHUNK,
             chunk_number: idx + 1,
@@ -263,15 +271,18 @@ module Ai
           )
           return chunk_result if chunk_result[:error].present?
 
-          partial_summaries << Ai::Providers::Client.text_from(chunk_result)
+          part_text = Ai::Providers::Client.text_from(chunk_result)
+          cache["parts"][idx.to_s] = part_text
+          persist_summary_chunk_cache(atom, cache)
+          partial_summaries << part_text
         end
 
         combined = partial_summaries.each_with_index.map do |part, idx|
           "### Section #{idx + 1}/#{total_chunks}\n#{part}"
         end.join("\n\n")
 
-        if combined.length > max_chars
-          return summarize_map_reduce(
+        final_result = if combined.length > max_chars
+          summarize_map_reduce(
             user: user,
             profile: profile,
             text: combined,
@@ -280,20 +291,57 @@ module Ai
             max_chars: max_chars,
             user_notes: user_notes,
             contacts: contacts,
+            atom: atom,
+            depth: depth + 1,
             metadata: base_meta
+          )
+        else
+          summarize_single_pass(
+            user: user,
+            profile: profile,
+            text: combined,
+            language: language,
+            timezone: timezone,
+            user_notes: user_notes,
+            contacts: contacts,
+            metadata: base_meta.merge("total_chunks" => total_chunks)
           )
         end
 
-        summarize_single_pass(
-          user: user,
-          profile: profile,
-          text: combined,
-          language: language,
-          timezone: timezone,
-          user_notes: user_notes,
-          contacts: contacts,
-          metadata: base_meta.merge("total_chunks" => total_chunks)
-        )
+        if depth.zero? && atom.present? && final_result[:error].blank?
+          clear_summary_chunk_cache(atom)
+        end
+
+        final_result
+      end
+
+      def load_summary_chunk_cache(atom, depth:, total_chunks:, text:)
+        require "digest"
+        fingerprint = Digest::SHA256.hexdigest("#{depth}:#{total_chunks}:#{text.bytesize}:#{text[0, 128]}")
+        existing = atom&.metadata&.summary_chunks
+        if existing.is_a?(Hash) && existing["fingerprint"] == fingerprint && existing["parts"].is_a?(Hash)
+          return { "fingerprint" => fingerprint, "parts" => existing["parts"].dup }
+        end
+
+        { "fingerprint" => fingerprint, "parts" => {} }
+      end
+
+      def persist_summary_chunk_cache(atom, cache)
+        return if atom.nil?
+
+        atom.metadata.summary_chunks = cache
+        atom.update!(metadata: atom.metadata)
+      rescue StandardError => e
+        Rails.logger.warn("[AI-RUNS] chunk cache persist failed for atom #{atom.id}: #{e.message}")
+      end
+
+      def clear_summary_chunk_cache(atom)
+        return if atom.nil? || atom.metadata.summary_chunks.nil?
+
+        atom.metadata.summary_chunks = nil
+        atom.update!(metadata: atom.metadata)
+      rescue StandardError => e
+        Rails.logger.warn("[AI-RUNS] chunk cache clear failed for atom #{atom.id}: #{e.message}")
       end
 
       def split_text_for_summary(text, max_chars)

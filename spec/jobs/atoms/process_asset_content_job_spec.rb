@@ -135,8 +135,8 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       File.binwrite(path, "%PDF-1.4")
       path
     end
-    allow(DocumentExtractionService).to receive(:extract).and_return(
-      "Q4 onboarding transfer checklist and account migration timeline."
+    allow(DocumentExtractionService).to receive(:extract_with_info).and_return(
+      { text: "Q4 onboarding transfer checklist and account migration timeline.", truncated: false }
     )
     summary_text = <<~SUMMARY
       **Nova Onboarding Checklist**
@@ -166,6 +166,53 @@ RSpec.describe Atoms::ProcessAssetContentJob do
         send_push: true
       )
     )
+  end
+
+  it "falls back to OCR when a PDF yields fewer than 40 non-whitespace characters" do
+    atom = user.atoms.create!(
+      title: "Scanned Receipt",
+      source: AtomConstants::Source::ASSET,
+      status: AtomConstants::Status::PROCESSING
+    )
+    atom.assets.create!(
+      name: "prod/user/1234/scanned_receipt.pdf",
+      title: "Scanned Receipt",
+      format: AssetConstants::AssetFormat::DOC,
+      type: AssetConstants::AssetType::GENERAL,
+      extension: "pdf",
+      storage_key: "prod/user/1234/scanned_receipt.pdf",
+      url: "https://storage.example.com/scanned.pdf"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "%PDF-1.4")
+      path
+    end
+    allow(DocumentExtractionService).to receive(:extract_with_info).and_return(
+      { text: "  Page 1  ", truncated: false }
+    )
+    allow(Ai::DocumentOcrService).to receive(:extract).and_return(
+      "Signed supplier contract and November invoice total $4,200."
+    )
+    summary_text = <<~SUMMARY
+      **Signed Supplier Contract**
+      - Total due: $4,200.
+
+      Keywords: Contract, Invoice
+      Entities: people: | organizations:
+    SUMMARY
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: summary_text })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return(summary_text)
+    allow(SocketService::Client).to receive(:broadcast)
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    atom.reload
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(atom.metadata.document_ocr_used).to be(true)
+    expect(Ai::DocumentOcrService).to have_received(:extract)
+    expect(atom.title).to eq("Signed Supplier Contract")
   end
 
   it "diarizes meeting audio before summarizing so summary receives speaker-labeled transcript" do

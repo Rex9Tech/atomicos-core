@@ -1254,7 +1254,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `transcript_segments`| `jsonb`    |    ✔️    | `[]`                | Speaker-attributed transcript turns                                           |
 | `note`               | `text`     |    ✔️    | `NULL`              | User-authored note body                                                       |
 | `recording_status`   | `string`   |    ✔️    | `NULL`              | Mirror of linked recording state                                              |
-| `metadata`           | `jsonb`    |    ✔️    | `{}`                | Typed `Atom::Metadata` (`timezone`, `reminders`, `smart_notes`, `suggested_speakers`, etc.) |
+| `metadata`           | `jsonb`    |    ✔️    | `{}`                | Typed `Atom::Metadata` (`timezone`, `reminders`, `smart_notes`, `document_truncated`, `document_ocr_used`, `document_notice`, `summary_chunks`, `suggested_speakers`, etc.) |
 | `meeting_started_at` | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                                 |
 | `meeting_ended_at`   | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                                   |
 | `keywords`           | `string[]` |    ❌    | `{}`                | Extracted topics for workspace recall (GIN indexed)                           |
