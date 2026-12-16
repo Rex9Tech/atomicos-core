@@ -75,4 +75,21 @@ class AtomAdminSerializer < ApplicationSerializer
   attribute :assets, if: proc { |_record, params| params && params[:include_detail] } do |record|
     AssetSerializer.collection_attributes(record.assets)
   end
+
+  attribute :atom_contacts, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.atom_contacts.kept.includes(contact: :linked_user).order(created_at: :asc).map do |entry|
+      contact = entry.contact
+      {
+        id: entry.id,
+        contact_id: entry.contact_id,
+        display_name: contact&.resolved_display_name,
+        email: contact&.email,
+        source: entry.source,
+        rsvp_status: entry.rsvp_status,
+        speaker_label: entry.speaker_label,
+        linked: contact&.linked? || false,
+        has_voice_profile: contact&.has_voice_profile? || false
+      }
+    end
+  end
 end

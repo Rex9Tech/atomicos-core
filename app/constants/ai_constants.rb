@@ -353,6 +353,7 @@ module AiConstants
     AI_STRUCTURED       = "ai_structured".freeze
     RECORDING_FINISH    = "recording_finish".freeze
     ASSET_UPLOAD        = "asset_upload".freeze
+    NOTE_ENRICH         = "note_enrich".freeze
     URL_IMPORT          = "url_import".freeze
     FOLLOW_UP_DRAFT     = "follow_up_draft".freeze
     PREP_BRIEF          = "prep_brief".freeze
@@ -368,6 +369,7 @@ module AiConstants
       AI_STRUCTURED,
       RECORDING_FINISH,
       ASSET_UPLOAD,
+      NOTE_ENRICH,
       URL_IMPORT,
       FOLLOW_UP_DRAFT,
       PREP_BRIEF,

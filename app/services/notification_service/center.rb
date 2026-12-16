@@ -570,8 +570,24 @@ module NotificationService
             data: payload_data.merge(owner_email: user.email),
             send_socket: true,
             send_push: true,
-            send_email: true
+            send_email: false
           )
+        end
+
+        if AppConfig::DISCORD_WEBHOOK_URL.present?
+          enqueue(:discord) do
+            {
+              title: admin_title,
+              description: admin_body,
+              url: "#{AppConfig::CLIENT_BASE_URL}#{admin_link}",
+              fields: [
+                { name: "User", value: user.email, inline: true },
+                { name: "Stage", value: stage.to_s, inline: true },
+                { name: "Recording", value: title, inline: true },
+                { name: "Details", value: details, inline: false }
+              ]
+            }
+          end
         end
       rescue StandardError => error
         Rails.logger.warn("#{LOG_PREFIX} recording_failure_alert failed: #{error.message}")

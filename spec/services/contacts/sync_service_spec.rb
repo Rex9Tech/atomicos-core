@@ -89,5 +89,16 @@ RSpec.describe Contacts::SyncService do
     expect(owner.contacts.kept.where("LOWER(display_name) = ?", "htet aung").count).to eq(1)
     expect(speaker_contact.reload.email).to eq("htet@example.com")
     expect(speaker_contact.linked_user_id).to eq(htet_user.id)
+
+    updated_user = create(:user, email: "htet.updated@example.com", name: "Htet Aung", confirmed_at: Time.current)
+    updated_contact = described_class.upsert_from_speaker!(
+      atom: atom,
+      display_name: "Htet Aung",
+      email: "htet.updated@example.com",
+      speaker_label: "Htet Aung"
+    )
+    expect(updated_contact.id).to eq(speaker_contact.id)
+    expect(updated_contact.reload.email).to eq("htet.updated@example.com")
+    expect(updated_contact.linked_user_id).to eq(updated_user.id)
   end
 end

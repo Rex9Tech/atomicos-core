@@ -38,9 +38,7 @@ module EmailService
       "payment_failed" => {
         subject: "Payment failed - action required",
         headline: "Payment failed",
-        body: "Hi {{user_name}}, we could not process the payment for {{product_name}}.\n\nPlease update your payment method before {{due_date}} to avoid access interruption.",
-        cta_text: "Update Payment Method",
-        cta_url_key: :link,
+        body: "Hi {{user_name}}, we could not process the payment for {{product_name}}.\n\nPlease update your payment method in the AtomicOS app before {{due_date}} to avoid access interruption.",
         disclaimer: "If you have already updated your billing information, please disregard this notice."
       },
       "payment_subscription_confirmation" => {
@@ -203,7 +201,7 @@ module EmailService
 
         # 3. Call to Action Button
         cta_url_key = config[:cta_url_key]
-        raw_cta_url = cta_url_key ? (data[cta_url_key] || data[cta_url_key.to_s]) : (data[:cta_url] || data[:link])
+        raw_cta_url = cta_url_key ? (data[cta_url_key] || data[cta_url_key.to_s]) : nil
         cta_text = config[:cta_text].presence || data[:cta_text].presence || "Continue"
         cta_html = build_cta_html(raw_cta_url, cta_text, data) if raw_cta_url.present?
 

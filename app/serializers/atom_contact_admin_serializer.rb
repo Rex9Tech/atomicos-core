@@ -26,4 +26,41 @@ class AtomContactAdminSerializer < ApplicationSerializer
   attribute :user_email do |record|
     record.atom&.user&.email
   end
+
+  attribute :has_voice_profile do |record|
+    record.contact&.has_voice_profile? || false
+  end
+
+  attribute :contact_linked do |record|
+    record.contact&.linked? || false
+  end
+
+  attribute :voice_sample, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.contact&.resolved_voice_sample
+  end
+
+  attribute :voice_sample_source, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    contact = record.contact
+    if contact&.active_linked_user&.voice_sample.present?
+      "linked_user"
+    elsif contact&.voice_sample.present?
+      "contact"
+    end
+  end
+
+  attribute :contact_linked_user_email, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.contact&.linked_user&.email
+  end
+
+  attribute :atom_source, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.atom&.source
+  end
+
+  attribute :atom_status, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.atom&.status
+  end
+
+  attribute :meeting_started_at, if: proc { |_record, params| params && params[:include_detail] } do |record|
+    record.atom&.meeting_started_at
+  end
 end

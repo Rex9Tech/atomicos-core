@@ -86,7 +86,7 @@ RSpec.describe "V1::Atoms", type: :request do
         { "type" => AtomConstants::SummaryBlockType::SUMMARY, "text" => "Executive summary: prepare Friday deck." }
       ])
       expect(created.metadata.reminders.map { |r| r["title"] }).to eq([ "Prepare Friday deck", "Send follow-up" ])
-      expect(created.metadata.reminders.all? { |r| r["kind"] == AtomConstants::ReminderKind::TASK && r["status"] == AtomConstants::ReminderStatus::CONFIRMED }).to be(true)
+      expect(created.metadata.reminders.all? { |r| r["kind"] == AtomConstants::ReminderKind::TASK && r["status"] == AtomConstants::ReminderStatus::PROPOSED }).to be(true)
 
       post "/v1/atoms/from-share", params: { text: "Shared executive brief", url: "https://example.com/brief" }, headers: headers
       expect(response).to have_http_status(:created)

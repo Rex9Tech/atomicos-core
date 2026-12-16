@@ -263,5 +263,19 @@ RSpec.describe Ai::ToonService do
 
       Rails.logger.info("TOON Savings Benchmark: #{metrics[:percent_saved]}% saved (#{metrics[:saved_tokens]} tokens saved)")
     end
+
+    it "converts plain-fenced and unbulleted TOON task arrays via .toon_to_json" do
+      text = <<~MARKDOWN
+        ```
+        tasks[2]:
+          Draft release notes
+          Send calendar invites
+        ```
+      MARKDOWN
+
+      converted = described_class.toon_to_json(text)
+      expect(converted).to include("Draft release notes")
+      expect(converted).to include("Send calendar invites")
+    end
   end
 end

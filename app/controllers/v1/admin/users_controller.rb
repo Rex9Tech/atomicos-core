@@ -40,7 +40,7 @@ class V1::Admin::UsersController < V1::ApplicationController
     render_json_response(
       status_code: 200,
       message: admin_user_message(MessageService::Admin::User::USER_RETRIEVED),
-      data: UserSerializer.record(@user)
+      data: UserSerializer.record(@user, params: { include_detail: true })
     )
   end
 

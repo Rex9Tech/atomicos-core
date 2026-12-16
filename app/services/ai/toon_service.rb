@@ -344,8 +344,9 @@ module Ai
         # 2. Keyed Tabular header: [N:]{field1,field2,...}: or name[N:]{field1,field2,...}:
         return true if first_line =~ /\A([a-zA-Z0-9_.-]+)?\[\d+:\]\{[^}]+\}:\z/
 
-        # 3. Inline Primitive Array: [N]: v1,v2 or name[N]: v1,v2
+        # 3. Inline Primitive Array: [N]: v1,v2 or name[N]: v1,v2 (and multiline list-form [N]:)
         return true if first_line =~ /\A([a-zA-Z0-9_.-]+)?\[\d+\]:\s*.+\z/
+        return true if lines.size > 1 && first_line =~ /\A([a-zA-Z0-9_.-]+)?\[\d+\]:\s*\z/
 
         # 4. Single-line primitive key-value check (avoid English sentence matching like "Note: ...")
         if lines.size == 1
@@ -375,8 +376,11 @@ module Ai
       end
 
       def replace_fenced_toon(text, pretty: true, delimiter: DEFAULT_DELIMITER)
-        text.gsub(/```toon\s*\n(.*?)\n```/m) do |match|
-          body = $1
+        text.gsub(/```(toon)?\s*\n(.*?)\n```/m) do |match|
+          tag = $1
+          body = $2
+          next match if tag.blank? && !looks_like_bare_toon?(body.strip)
+
           begin
             decoded = decode(body.strip, delimiter: delimiter)
             if decoded.is_a?(Hash) || decoded.is_a?(Array)
@@ -611,13 +615,14 @@ module Ai
             tokens = content.empty? ? [] : parse_row_tokens(content, delimiter: delimiter)
             return (name && !name.empty?) ? { name => tokens } : tokens
           elsif lines.size > 1 && content.empty?
-            # List form with - items
+            # List form with - items (or plain indented list items)
             items = []
             lines[1..].each do |line|
               stripped = line.strip
-              if stripped =~ /\A-\s*(.*)\z/
-                items << decode_primitive_token($1)
-              end
+              next if stripped.empty? || stripped.start_with?("#")
+
+              raw_item = stripped =~ /\A-\s*(.*)\z/ ? $1 : stripped
+              items << decode_primitive_token(raw_item)
             end
             return (name && !name.empty?) ? { name => items } : items
           end

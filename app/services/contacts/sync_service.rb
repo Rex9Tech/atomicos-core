@@ -84,13 +84,24 @@ module Contacts
           User.kept.where.not(confirmed_at: nil).find_by("LOWER(email) = ?", clean_email)
         end
 
-        contact = find_or_initialize_speaker_contact(owner: owner, email: clean_email, display_name: clean_name)
+        contact = find_or_initialize_speaker_contact(
+          owner: owner,
+          atom: atom,
+          email: clean_email,
+          display_name: clean_name,
+          speaker_label: speaker_label
+        )
         restore_discarded_contact(contact)
-        contact.email = clean_email if clean_email.present? && contact.email.blank?
+        if clean_email.present?
+          existing_owner_contact = owner.contacts.with_discarded.find_by("LOWER(email) = ?", clean_email)
+          if existing_owner_contact.nil? || existing_owner_contact.id == contact.id
+            contact.email = clean_email
+          end
+        end
         if clean_name.present? && should_update_display_name?(contact.display_name, clean_name)
           contact.display_name = clean_name
         end
-        if matched_user && matched_user.id != owner.id && contact.linked_user_id.blank?
+        if matched_user && matched_user.id != owner.id
           contact.linked_user_id = matched_user.id
         end
 
@@ -150,10 +161,17 @@ module Contacts
         }.symbolize_keys
       end
 
-      def find_or_initialize_speaker_contact(owner:, email:, display_name:)
+      def find_or_initialize_speaker_contact(owner:, atom:, email:, display_name:, speaker_label: nil)
         if email.present?
           existing_by_email = owner.contacts.with_discarded.find_by("LOWER(email) = ?", email)
           return existing_by_email if existing_by_email
+        end
+
+        normalized_label = speaker_label.to_s.strip.presence&.downcase || display_name.to_s.strip.presence&.downcase
+        if atom.present? && normalized_label.present?
+          labeled_atom_contact = atom.atom_contacts.kept.includes(:contact)
+                                     .find { |ac| ac.speaker_label.to_s.strip.downcase == normalized_label }
+          return labeled_atom_contact.contact if labeled_atom_contact&.contact.present?
         end
 
         if display_name.present?

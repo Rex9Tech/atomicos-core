@@ -24,6 +24,12 @@ class UserSerializer < ApplicationSerializer
     user.assets.find_by(type: AssetConstants::AssetType::AVATAR)&.id
   end
 
+  attribute :has_voice_profile, &:has_voice_profile?
+
+  attribute :voice_sample, if: proc { |_record, params| params && params[:include_detail] } do |user|
+    user.voice_sample
+  end
+
   attribute :iam do |user|
     {
       is_admin: user.admin?,

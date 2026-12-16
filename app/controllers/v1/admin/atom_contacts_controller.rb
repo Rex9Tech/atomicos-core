@@ -38,7 +38,7 @@ class V1::Admin::AtomContactsController < V1::ApplicationController
     render_json_response(
       status_code: 200,
       message: contact_message(MessageService::Contact::ATOM_CONTACT_FETCHED),
-      data: AtomContactAdminSerializer.record(@atom_contact)
+      data: AtomContactAdminSerializer.record(@atom_contact, params: { include_detail: true })
     )
   end
 

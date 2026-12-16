@@ -326,19 +326,23 @@ class V1::AtomsController < V1::ApplicationController
 
     summary_blocks = build_summary_blocks(permitted[:summary])
     reminders = build_note_task_reminders(permitted[:tasks])
-    atom_attributes = {
+    should_enrich = CreditsService.sufficient_credits?(current_user)
+    initial_status = (summary_blocks.blank? && should_enrich) ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
+
+    metadata = Atom::Metadata.new(timezone: Current.timezone.presence)
+    metadata.reminders = reminders if reminders.any?
+
+    atom = current_user.atoms.create!(
       title: permitted[:title].presence || note.to_s.truncate(50),
       source: AtomConstants::Source::NOTE,
       note: note,
       summary_blocks: summary_blocks,
-      status: AtomConstants::Status::COMPLETED,
-      category_id: resolved_category_id
-    }
-    if reminders.any?
-      atom_attributes[:metadata] = { AtomConstants::MetadataKey::REMINDERS => reminders }
-    end
+      status: initial_status,
+      category_id: resolved_category_id,
+      metadata: metadata
+    )
 
-    atom = current_user.atoms.create!(atom_attributes)
+    Atoms::EnrichTextAtomJob.perform_later(atom.id, request_summary_locale) if should_enrich
 
     broadcast_atom_event(
       NotificationConstants::NotificationType::ATOM_UPDATED,
@@ -390,7 +394,8 @@ class V1::AtomsController < V1::ApplicationController
 
   PROCESSABLE_ASSET_FORMATS = [
     AssetConstants::AssetFormat::AUDIO,
-    AssetConstants::AssetFormat::DOC
+    AssetConstants::AssetFormat::DOC,
+    AssetConstants::AssetFormat::IMAGE
   ].freeze
 
   # POST /v1/atoms/from-asset
@@ -470,16 +475,25 @@ class V1::AtomsController < V1::ApplicationController
       return
     end
 
+    should_enrich_text = text.present? && url.blank? && CreditsService.sufficient_credits?(current_user)
     atom = current_user.atoms.create!(
       title: permitted[:title].presence ||
              text.to_s.truncate(50).presence ||
              atom_message(MessageService::Atom::DEFAULT_SHARE_TITLE),
       source: AtomConstants::Source::SHARE,
       note: text.presence,
-      status: AtomConstants::Status::DRAFT,
-      metadata: Atom::Metadata.new(url: url),
+      status: should_enrich_text ? AtomConstants::Status::PROCESSING : AtomConstants::Status::DRAFT,
+      metadata: Atom::Metadata.new(url: url, timezone: Current.timezone.presence),
       category_id: resolved_category_id
     )
+
+    if url.present? && text.blank?
+      process_url_content(atom, url)
+    elsif text.present? && should_enrich_text
+      Atoms::EnrichTextAtomJob.perform_later(atom.id, request_summary_locale)
+    elsif text.present?
+      atom.update!(status: AtomConstants::Status::COMPLETED)
+    end
 
     broadcast_atom_event(
       NotificationConstants::NotificationType::ATOM_UPDATED,
@@ -874,7 +888,7 @@ class V1::AtomsController < V1::ApplicationController
           AtomConstants::ReminderKey::ID => SecureRandom.uuid,
           AtomConstants::ReminderKey::TITLE => title,
           AtomConstants::ReminderKey::KIND => AtomConstants::ReminderKind::TASK,
-          AtomConstants::ReminderKey::STATUS => AtomConstants::ReminderStatus::CONFIRMED,
+          AtomConstants::ReminderKey::STATUS => AtomConstants::ReminderStatus::PROPOSED,
           AtomConstants::ReminderKey::COMPLETED => false
         }
       end

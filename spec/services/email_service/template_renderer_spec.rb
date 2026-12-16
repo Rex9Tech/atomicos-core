@@ -37,7 +37,9 @@ RSpec.describe EmailService::TemplateRenderer do
         user_name: "Rex",
         product_name: "AtomicOS Pro Tier",
         amount: "$99.00",
-        date: "September 21, 2026"
+        date: "September 21, 2026",
+        link: "https://atomicos.io/payment",
+        cta_url: "https://atomicos.io/payment"
       )
 
       expect(html).to include("Payment successful")
@@ -46,6 +48,8 @@ RSpec.describe EmailService::TemplateRenderer do
       expect(html).to include("September 21, 2026")
       expect(html).to include("Amount")
       expect(html).to include("Date")
+      expect(html).not_to include("Continue")
+      expect(html).not_to include("https://atomicos.io/payment")
     end
 
     it "renders subscription lifecycle templates correctly" do
@@ -55,11 +59,15 @@ RSpec.describe EmailService::TemplateRenderer do
         product_name: "Annual Plan",
         period: "annual",
         current_period_start: "Jan 1, 2026",
-        current_period_end: "Dec 31, 2026"
+        current_period_end: "Dec 31, 2026",
+        link: "https://atomicos.io/payment",
+        cta_url: "https://atomicos.io/payment"
       )
       expect(sub_html).to include("Subscription activated")
       expect(sub_html).to include("Annual Plan")
       expect(sub_html).to include("Jan 1, 2026 - Dec 31, 2026")
+      expect(sub_html).not_to include("Continue")
+      expect(sub_html).not_to include("https://atomicos.io/payment")
 
       cancel_html = described_class.render(
         "payment_subscription_canceled",
@@ -156,6 +164,19 @@ RSpec.describe EmailService::TemplateRenderer do
   describe "relative URL resolution in templates" do
     it "resolves relative links in transactional templates via AppConfig.client_url" do
       html = described_class.render(
+        "password_reset",
+        email: "rex@example.com",
+        reset_url: "/reset-password?token=123"
+      )
+
+      expected_url = "#{AppConfig::CLIENT_BASE_URL}/reset-password?token=123"
+      expect(html).to include("href=\"#{expected_url}\"")
+      expect(html).to include(expected_url)
+      expect(html).not_to include("href=\"/reset-password")
+    end
+
+    it "omits the /payment CTA link from payment_failed" do
+      html = described_class.render(
         "payment_failed",
         user_name: "Rex",
         product_name: "AtomicOS Pro",
@@ -163,10 +184,9 @@ RSpec.describe EmailService::TemplateRenderer do
         link: "/payment"
       )
 
-      expected_url = "#{AppConfig::CLIENT_BASE_URL}/payment"
-      expect(html).to include("href=\"#{expected_url}\"")
-      expect(html).to include(expected_url)
-      expect(html).not_to include("href=\"/payment\"")
+      expect(html).to include("in the AtomicOS app")
+      expect(html).not_to include("Update Payment Method")
+      expect(html).not_to include("/payment")
     end
   end
 

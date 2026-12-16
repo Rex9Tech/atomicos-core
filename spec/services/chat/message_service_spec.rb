@@ -197,6 +197,9 @@ RSpec.describe Chat::MessageService do
       raw = <<~TEXT
         Here is what I found (memory_stats):
         - [HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388) on [2026-12-09](2026-12-09) (2026-12-09T16:24:39Z)
+        - `[Space Link](spaces/space-uuid-1)` and [Person](contact/contact-uuid-2)
+        - [App Scheme](atomicos://atoms/atom-uuid-3)
+        - [Sprint Review](<atomicos://atoms/abc-123>) and [Harris](`contacts/contact-9`)
         - [Broken Link](2026-12-09)
         - Source note (52f33926-366d-437b-9d25-08a1aee6c388)
       TEXT
@@ -205,6 +208,12 @@ RSpec.describe Chat::MessageService do
       assistant = described_class.send(:persist_response!, msg, raw, result)
 
       expect(assistant.content).to include("[HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388)")
+      expect(assistant.content).to include("[Space Link](/spaces/space-uuid-1)")
+      expect(assistant.content).to include("[Person](/contacts/contact-uuid-2)")
+      expect(assistant.content).to include("[App Scheme](atomicos://atoms/atom-uuid-3)")
+      expect(assistant.content).to include("[Sprint Review](atomicos://atoms/abc-123)")
+      expect(assistant.content).to include("[Harris](/contacts/contact-9)")
+      expect(assistant.content).not_to include("`[Space Link]")
       expect(assistant.content).not_to include("](2026-12-09)")
       expect(assistant.content).to include("2026-12-09")
       expect(assistant.content).to include("Broken Link")
