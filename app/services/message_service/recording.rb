@@ -11,5 +11,7 @@ module MessageService
     REPROCESS_STARTED = "recording.reprocess_started"
     REPROCESS_NOT_AVAILABLE = "recording.reprocess_not_available"
     UPLOAD_FAILURE_RECORDED = "recording.upload_failure_recorded"
+    SEGMENT_RECORDED = "recording.segment_recorded"
+    SEGMENT_INVALID = "recording.segment_invalid"
   end
 end

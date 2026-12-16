@@ -165,6 +165,13 @@ Rails.application.routes.draw do
     # React Admin Dashboard.
     # Requires admin role (with `_admin` suffix) + resource permissions.
     namespace :admin do
+      scope "/assets/uploads", controller: :asset_uploads do
+        post :init, action: :create_init
+        post ":id/parts", action: :create_parts
+        post ":id/complete", action: :create_complete
+        delete ":id", action: :destroy
+      end
+
       # API-only: no new/edit needed
       resources :assets, only: %i[index show update destroy] do
         collection do
@@ -418,6 +425,13 @@ Rails.application.routes.draw do
     end
 
     # ===== ASSETS / MEDIA =====
+    scope "/assets/uploads", controller: :asset_uploads do
+      post :init, action: :create_init
+      post ":id/parts", action: :create_parts
+      post ":id/complete", action: :create_complete
+      delete ":id", action: :destroy
+    end
+
     resources :assets, only: %i[index show create update destroy] do
       collection do
         post :create_upload, path: "upload"
@@ -535,6 +549,7 @@ Rails.application.routes.draw do
     resources :recordings, only: %i[create show update] do
       member do
         post :create_transcript, path: "transcripts"
+        post :create_segment, path: "segments"
         post :create_finish, path: "finish"
         post :create_reprocess, path: "reprocess"
         post :create_upload_failed, path: "upload-failed"

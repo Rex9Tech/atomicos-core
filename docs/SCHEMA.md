@@ -1312,7 +1312,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
 | `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
 | `ended_at`        | `datetime` |    ✔️    | `NULL`              | Session finish timestamp (UTC)                      |
-| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`, `upload_failure_reason`, `upload_failure_status`, `upload_failed_at`, `upload_file_size_bytes`) |
+| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`, `upload_failure_reason`, `upload_failure_status`, `upload_failed_at`, `upload_file_size_bytes`, `audio_segments`, `segments_finalized`) |
 | `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
 | `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
 | `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |

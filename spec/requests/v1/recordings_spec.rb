@@ -160,4 +160,75 @@ RSpec.describe "V1::Recordings", type: :request do
       hash_including(user_id: admin.id, send_email: true, send_push: true, send_socket: true)
     )
   end
+
+  it "registers incremental audio segments and enqueues segment assembly on finish or final segment" do
+    post "/v1/recordings", params: { title: "Segmented Townhall" }, headers: headers
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    seg0 = create(
+      :asset,
+      creator: user,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "user/#{user.id}/seg0.m4a",
+      url: "https://storage.example.com/seg0.m4a",
+      name: "seg0.m4a",
+      format: AssetConstants::AssetFormat::AUDIO,
+      extension: "m4a",
+      source: AssetConstants::AssetSource::UPLOAD
+    )
+
+    post "/v1/recordings/#{recording_id}/segments", params: {
+      asset_id: seg0.id,
+      sequence_index: 0,
+      duration_secs: 300,
+      started_at_secs: 0,
+      ended_at_secs: 300
+    }, headers: headers
+
+    expect(response).to have_http_status(:ok)
+    expect(response_data["total_segments"]).to eq(1)
+    expect(Recording.find(recording_id).metadata.audio_segments.first["asset_id"]).to eq(seg0.id)
+
+    post "/v1/recordings/#{recording_id}/transcripts", params: {
+      sequence_index: 0,
+      text: "Townhall transcript notes."
+    }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    expect do
+      post "/v1/recordings/#{recording_id}/finish", params: {
+        duration_secs: 615,
+        segments_complete: true
+      }, headers: headers
+    end.to have_enqueued_job(Atoms::AssembleRecordingSegmentsJob).with(recording_id, anything)
+
+    expect(response).to have_http_status(:ok)
+    recording = Recording.find(recording_id)
+    expect(recording.atom.metadata.diarization_queued).to be(true)
+
+    # Late-arriving final segment also enqueues assembly when segments_finalized is still false
+    seg1 = create(
+      :asset,
+      creator: user,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "user/#{user.id}/seg1.m4a",
+      url: "https://storage.example.com/seg1.m4a",
+      name: "seg1.m4a",
+      format: AssetConstants::AssetFormat::AUDIO,
+      extension: "m4a",
+      source: AssetConstants::AssetSource::UPLOAD
+    )
+
+    expect do
+      post "/v1/recordings/#{recording_id}/segments", params: {
+        asset_id: seg1.id,
+        sequence_index: 1,
+        duration_secs: 315,
+        is_final: true
+      }, headers: headers
+    end.to have_enqueued_job(Atoms::AssembleRecordingSegmentsJob).with(recording_id, anything)
+
+    expect(response).to have_http_status(:ok)
+    expect(Recording.find(recording_id).metadata.audio_segments.size).to eq(2)
+  end
 end

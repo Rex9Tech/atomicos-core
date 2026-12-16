@@ -10,7 +10,7 @@ class V1::Admin::AssetsController < V1::ApplicationController
     filters = filter_params
     discarded = filters[:discarded].to_s == "true"
     scope = discarded ? Asset.with_discarded.discarded : Asset.kept
-    scope = scope.includes(:thumbnail, :subtitles)
+    scope = scope.uploaded_complete.includes(:thumbnail, :subtitles)
     assets = search_assets(scope)
     assets = filter_assets(assets)
     assets = if discarded

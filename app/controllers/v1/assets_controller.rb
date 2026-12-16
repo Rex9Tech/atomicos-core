@@ -7,7 +7,7 @@ class V1::AssetsController < V1::ApplicationController
   # GET /v1/assets?type=video&page=1&limit=10
   def index
     filters = filter_params
-    assets = Asset.includes(:thumbnail, :subtitles)
+    assets = Asset.uploaded_complete.includes(:thumbnail, :subtitles)
     assets = assets.where(type: filters[:type]) if filters[:type].present?
     assets = filter_asset_record_scope(assets, filters[:record_scope])
     pagy, records = pagy(:offset, assets, limit: filters[:limit])

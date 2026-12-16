@@ -1,6 +1,6 @@
 # app/controllers/v1/recordings_controller.rb
 class V1::RecordingsController < V1::ApplicationController
-  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_finish, :create_reprocess, :create_upload_failed ]
+  before_action :set_recording, only: [ :show, :update, :create_transcript, :create_segment, :create_finish, :create_reprocess, :create_upload_failed ]
 
   # POST /v1/recordings - start a recording session
   def create
@@ -102,6 +102,65 @@ class V1::RecordingsController < V1::ApplicationController
     )
   end
 
+  # POST /v1/recordings/:id/segments - registers an uploaded 5-minute audio
+  # segment so multi-hour meetings stream audio incrementally to Garage S3.
+  def create_segment
+    permitted = segment_params
+    sequence_index = Integer(permitted[:sequence_index], exception: false)
+    if permitted[:asset_id].blank? || sequence_index.nil? || sequence_index.negative?
+      render_json_response(
+        status_code: 422,
+        message: recording_message(MessageService::Recording::SEGMENT_INVALID),
+        error: recording_message(MessageService::Recording::SEGMENT_INVALID)
+      )
+      return
+    end
+
+    asset = Asset.kept.find_by(id: permitted[:asset_id])
+    if asset.nil? || !asset.owned_by?(current_user)
+      render_json_response(
+        status_code: 404,
+        message: MessageService::Asset.t(MessageService::Asset::NOT_FOUND)
+      )
+      return
+    end
+
+    asset.update!(assetable: @recording) if asset.assetable_id.blank?
+
+    @recording.with_lock do
+      @recording.reload
+      segments = Array(@recording.metadata.audio_segments).reject do |entry|
+        entry["sequence_index"].to_i == sequence_index
+      end
+      segments << {
+        "sequence_index" => sequence_index,
+        "asset_id" => asset.id,
+        "duration_secs" => permitted[:duration_secs].presence&.to_i,
+        "started_at_secs" => permitted[:started_at_secs].presence&.to_i,
+        "ended_at_secs" => permitted[:ended_at_secs].presence&.to_i
+      }.compact
+      segments.sort_by! { |entry| entry["sequence_index"].to_i }
+
+      @recording.metadata.audio_segments = segments
+      @recording.save!
+    end
+
+    is_final = ActiveModel::Type::Boolean.new.cast(permitted[:is_final])
+    if is_final && @recording.atom.present? && !@recording.metadata.segments_finalized
+      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_summary_locale)
+    end
+
+    render_json_response(
+      status_code: 200,
+      message: recording_message(MessageService::Recording::SEGMENT_RECORDED),
+      data: {
+        recording_id: @recording.id,
+        segments: @recording.metadata.audio_segments,
+        total_segments: @recording.metadata.audio_segments.size
+      }
+    )
+  end
+
   # POST /v1/recordings/:id/finish - end recording and turn it into an Atom
   def create_finish
     permitted = finish_params
@@ -165,13 +224,22 @@ class V1::RecordingsController < V1::ApplicationController
       Contacts::SyncService.attach_to_atom!(atom: atom, contacts: contacts)
     end
 
+    has_registered_segments = @recording.metadata.audio_segments.present?
+    effective_has_audio = ActiveModel::Type::Boolean.new.cast(permitted[:has_audio]) || has_registered_segments
+
     apply_recording_content(
       atom,
       transcript: transcript,
       note: note,
       segments: permitted[:segments],
-      has_audio: permitted[:has_audio]
+      has_audio: effective_has_audio,
+      has_segments: has_registered_segments
     )
+
+    segments_complete = permitted.key?(:segments_complete) ? ActiveModel::Type::Boolean.new.cast(permitted[:segments_complete]) : true
+    if has_registered_segments && !@recording.metadata.segments_finalized && segments_complete
+      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_summary_locale)
+    end
 
     loaded_atom = preload_atom_for_response(atom)
     broadcast_recording_event(
@@ -284,7 +352,7 @@ class V1::RecordingsController < V1::ApplicationController
   # When the app sends the speaker-labeled segments collected during the live
   # session they are stored as-is, so the atom transcript keeps its speakers
   # even before any server-side diarization pass runs.
-  def apply_recording_content(atom, transcript:, note:, segments: [], has_audio: false)
+  def apply_recording_content(atom, transcript:, note:, segments: [], has_audio: false, has_segments: false)
     return if atom.nil?
 
     updates = {}
@@ -315,12 +383,17 @@ class V1::RecordingsController < V1::ApplicationController
       { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => full_transcript }
     ] if full_transcript.present?
 
-    # Keep atom.status in "processing" while SummarizeAtomJob is queued so the
-    # UI never prematurely shows "Completed" or a Retry button before the AI
-    # summary lands. When live captions were off (no transcript), mark the atom
-    # completed immediately since there is nothing left to summarize.
-    updates[:recording_status] = AtomConstants::RecordingStatus::COMPLETED
-    updates[:status] = full_transcript.present? ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
+    # Keep atom.status in "processing" while SummarizeAtomJob or segment
+    # assembly/transcription is queued so the UI never prematurely shows
+    # "Completed" or a Retry button before the AI summary lands. Only mark
+    # completed immediately when live captions were off and no segments exist.
+    awaiting_pipeline = full_transcript.present? || has_segments
+    updates[:recording_status] = if full_transcript.blank? && has_segments
+      AtomConstants::RecordingStatus::PROCESSING
+    else
+      AtomConstants::RecordingStatus::COMPLETED
+    end
+    updates[:status] = awaiting_pipeline ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
 
     speakers = Array(updates[:transcript_segments]).filter_map { |segment| segment["speaker"] }.uniq
     verified_count = atom.atom_contacts.kept.count
@@ -436,10 +509,14 @@ class V1::RecordingsController < V1::ApplicationController
 
   def finish_params
     params.permit(
-      :transcript, :note, :duration_secs, :has_audio,
+      :transcript, :note, :duration_secs, :has_audio, :segments_complete,
       segments: [ :speaker, :text, :start, :end ],
       contacts: [ :email, :name, :rsvp_status, :is_current_user ]
     )
+  end
+
+  def segment_params
+    params.permit(:asset_id, :sequence_index, :duration_secs, :started_at_secs, :ended_at_secs, :is_final)
   end
 
   def upload_failed_params

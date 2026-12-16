@@ -10,5 +10,7 @@ class Recording
     attribute :upload_failure_status, :integer
     attribute :upload_failed_at, :string
     attribute :upload_file_size_bytes, :integer
+    attribute :audio_segments, default: -> { [] }
+    attribute :segments_finalized, :boolean, default: false
   end
 end

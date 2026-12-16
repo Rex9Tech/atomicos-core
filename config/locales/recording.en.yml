@@ -11,3 +11,5 @@ en:
     reprocess_started: "Summary is being generated again"
     reprocess_not_available: "Nothing to reprocess for this recording"
     upload_failure_recorded: "Upload failure recorded and team alerted"
+    segment_recorded: "Audio segment recorded"
+    segment_invalid: "Invalid audio segment parameters"

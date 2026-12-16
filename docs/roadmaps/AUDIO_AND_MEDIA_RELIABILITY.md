@@ -25,21 +25,21 @@
 
 ## Phase 2: Streaming Chunked Recording & Direct-to-S3 Multipart Uploads
 
-### 2.1 Progressive 5-Minute Segmented Recording + Live Transcript Flushing
+### 2.1 Progressive 5-Minute Segmented Recording + Live Transcript Flushing (Shipped)
 Instead of holding one monolithic audio file locally until the end of a 2-hour meeting:
-- **Segment Rotation (`atomicos-mobile`)**: Rotate capture files every 5 minutes (keeping an atomic overlap or seamless ring buffer while closing and encoding the finished 5-minute WAV to ~1.2 MB M4A).
-- **In-Meeting Background Upload**: Enqueue each completed 5-minute segment for upload while the meeting is still running (`sequence_index = 0, 1, 2...`).
-- **Incremental Transcript Sync**: Periodically flush newly committed transcript text and segments to `POST /v1/recordings/:id/transcripts` every 30-60 seconds during live meetings so Postgres always holds a near-real-time transcript backup.
+- **Segment Rotation (`atomicos-mobile`)**: `SpeechService.rotateCapture` rotates capture files every 5 minutes without dropping PCM frames while encoding the finished 5-minute WAV to compact M4A.
+- **In-Meeting Background Upload**: `LiveActivityController` uploads each completed 5-minute segment via `DirectUploadService` while the meeting is still running and registers it via `POST /v1/recordings/:id/segments` (`sequence_index = 0, 1, 2...`), then `Atoms::AssembleRecordingSegmentsJob` merges segments onto the finished `Atom` and hands off to `Atoms::DiarizeTranscriptJob`.
+- **Incremental Transcript Sync**: Flushes newly committed transcript deltas to `POST /v1/recordings/:id/transcripts` every 45 seconds during live meetings so Postgres always holds a near-real-time transcript backup.
 - **Expected Result**: When a user taps Stop after a 2-hour meeting, 95%+ of the audio segments and transcripts are already persisted on the server.
 
-### 2.2 Direct-to-Garage S3 Presigned Multipart Upload (`atomicos-core` + `Mobile` + `Web`)
-Currently all file uploads (`POST /v1/assets/upload`) stream through Cloudflare (100 MB proxy request limit) and Puma threads before reaching Garage (`put_object`).
+### 2.2 Direct-to-Garage S3 Presigned Multipart Upload (`atomicos-core` + `Mobile` + `Web`) (Shipped)
+Uploads previously streamed through Cloudflare (100 MB proxy request limit) and Puma threads before reaching Garage (`put_object`).
 - **Core API Endpoints**:
-  - `POST /v1/assets/uploads/init`: Validates permissions, extension, declared byte size (`MEDIA_MAX_VIDEO_SIZE_MB` = 300 MB, `MEDIA_MAX_AUDIO_SIZE_MB` = 500 MB), creates a `pending` `Asset` + `upload_id` via `Aws::S3::Client#create_multipart_upload` in `StorageService::Garage`, and returns presigned `upload_part` URLs for 5-10 MB parts (or a single presigned `put_object` URL for files <= 10 MB).
+  - `POST /v1/assets/uploads/init`: Validates permissions, extension, declared byte size (`MEDIA_MAX_VIDEO_SIZE_MB` = 300 MB, `MEDIA_MAX_AUDIO_SIZE_MB` = 500 MB), creates a `pending` `Asset` + `upload_id` via `Aws::S3::Client#create_multipart_upload` in `StorageService::Garage`, and returns presigned `upload_part` URLs for 8 MB parts (or a single presigned `put_object` URL for files <= 10 MB).
   - `POST /v1/assets/uploads/:id/parts`: Signs additional part URLs on demand for resumed uploads.
   - `POST /v1/assets/uploads/:id/complete`: Calls `complete_multipart_upload` with `{ part_number, etag }[]`, verifies object existence via `head_object`, transitions the asset, and triggers background media/atom processing jobs.
   - `DELETE /v1/assets/uploads/:id`: Aborts unfinished multipart uploads and cleans up orphan parts via `abort_multipart_upload`.
-- **Upload Transport**: Mobile (`MediaUploadService`) and Web upload chunks directly to the Garage S3 public endpoint with CORS enabled, bypassing Cloudflare's 100 MB proxy cap and freeing Puma API threads.
+- **Upload Transport**: Mobile (`DirectUploadService` / `MediaUploadService`) and Web (`directUploadAsset`) upload chunks directly to the Garage S3 public endpoint with CORS enabled (falling back cleanly on HTTP 501), bypassing Cloudflare's 100 MB proxy cap and freeing Puma API threads.
 
 ### 2.3 Worker Isolation (FFmpeg Off the Fiber Pool) (Shipped)
 - Moved `Atoms::DiarizeTranscriptJob`, `Atoms::ProcessAssetContentJob`, and `Atoms::LearnSpeakerVoiceJob` onto the dedicated `:media` queue (`config/queue.media.yml`) so CPU-bound FFmpeg slicing, transcoding, and document extraction never block the cooperative Fiber `:ai` worker handling voice commands and chat.
