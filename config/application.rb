@@ -42,7 +42,7 @@ module AtomicOSCore
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
 
-    Rails.application.config.secret_key_base = AppConfig::SECRET_KEY_BASE.presence || Rails.application.credentials.secret_key_base
+    Rails.application.config.secret_key_base = AppConfig::SECRET_KEY_BASE.presence || Rails.application.credentials.secret_key_base unless AppConfig::SECRET_KEY_BASE_DUMMY
 
     # Enable Flash, Cookies, MethodOverride for Administrate Gem
     config.middleware.use ActionDispatch::Flash
