@@ -28,6 +28,8 @@ module Chat
         if scope_filter == GENERAL_SCOPE || (general_id.present? && category_id.to_s == general_id.to_s)
           scope = scope.where(category_id: [ nil, general_id ].uniq)
         elsif category_id.present?
+          return scope.none unless user.categories.kept.exists?(id: category_id)
+
           scope = scope.where(category_id: category_id)
         end
 

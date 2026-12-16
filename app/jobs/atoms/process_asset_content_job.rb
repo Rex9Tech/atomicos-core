@@ -173,6 +173,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     atom.metadata.failure_reason = nil
     atom.metadata.diarization_queued = false
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+    atom.metadata.smart_notes = parsed.smart_notes if parsed.smart_notes.any?
 
     completion = {
       status: AtomConstants::Status::COMPLETED,
@@ -231,6 +232,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     parsed = Ai::SummaryParser.parse_for_atom(summary, atom)
     atom.metadata.failure_reason = nil
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+    atom.metadata.smart_notes = parsed.smart_notes if parsed.smart_notes.any?
 
     completion = {
       status: AtomConstants::Status::COMPLETED,

@@ -192,18 +192,22 @@ RSpec.describe Chat::MessageService do
       expect(context).to include("Hysan Q1 Partnership")
     end
 
-    it "strips leaked internal field tokens and raw UUIDs while preserving atomicos deep links" do
+    it "strips leaked internal field tokens, fake date links, and raw UUIDs while preserving valid deep links" do
       msg = create(:chat_message, room: room, role: AiConstants::ChatRole::USER, content: "Check HJ")
       raw = <<~TEXT
         Here is what I found (memory_stats):
-        - [HJ Note](atomicos://atoms/52f33926-366d-437b-9d25-08a1aee6c388) on December 9, 2026 (2026-12-09T16:24:39Z)
+        - [HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388) on [2026-12-09](2026-12-09) (2026-12-09T16:24:39Z)
+        - [Broken Link](2026-12-09)
         - Source note (52f33926-366d-437b-9d25-08a1aee6c388)
       TEXT
 
       result = { "model" => "gemini-3.5-flash-lite", "usage" => {} }
       assistant = described_class.send(:persist_response!, msg, raw, result)
 
-      expect(assistant.content).to include("[HJ Note](atomicos://atoms/52f33926-366d-437b-9d25-08a1aee6c388)")
+      expect(assistant.content).to include("[HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388)")
+      expect(assistant.content).not_to include("](2026-12-09)")
+      expect(assistant.content).to include("2026-12-09")
+      expect(assistant.content).to include("Broken Link")
       expect(assistant.content).not_to include("(memory_stats)")
       expect(assistant.content).not_to include("2026-12-09T16:24:39Z")
       expect(assistant.content).not_to include("(52f33926-366d-437b-9d25-08a1aee6c388)")

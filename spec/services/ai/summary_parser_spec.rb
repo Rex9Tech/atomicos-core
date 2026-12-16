@@ -164,4 +164,71 @@ RSpec.describe Ai::SummaryParser do
     expect(r2["date"]).to eq("2026-12-09")
     expect(r2["window"]).to eq("evening")
   end
+
+  it "extracts separate fenced reminders and smart_notes blocks and strips both from text" do
+    summary = <<~TEXT
+      **Q3 Pricing Review**
+      - Locked $15k budget cap.
+
+      ```toon
+      reminders[1]{title,kind,date,time,window}:
+        "Send revised deck",task,2026-12-07,10:00,exact
+      ```
+
+      ```toon
+      smart_notes[3]: "Budget cap $15k approved","Harris owns May 12 API rollout","Follow up with Katy Friday"
+      ```
+
+      Keywords: pricing, Q3
+    TEXT
+
+    result = described_class.parse(summary, timezone: "+00:00")
+
+    expect(result.text).to eq("**Q3 Pricing Review**\n- Locked $15k budget cap.")
+    expect(result.reminders.length).to eq(1)
+    expect(result.smart_notes).to eq([
+      "Budget cap $15k approved",
+      "Harris owns May 12 API rollout",
+      "Follow up with Katy Friday"
+    ])
+  end
+
+  it "extracts combined fenced reminders + smart_notes block and strips it cleanly" do
+    summary = <<~TEXT
+      **Ops Standup**
+      - Shipped release build.
+
+      ```toon
+      reminders[1]{title,kind,date,time,window}:
+        "QA sign-off",task,2026-12-08,,morning
+      smart_notes[2]: "v2.4 release candidate cut","Katy owns App Store checks"
+      ```
+    TEXT
+
+    result = described_class.parse(summary, timezone: "+00:00", rng: Random.new(9))
+
+    expect(result.text).to eq("**Ops Standup**\n- Shipped release build.")
+    expect(result.reminders.length).to eq(1)
+    expect(result.smart_notes).to eq([
+      "v2.4 release candidate cut",
+      "Katy owns App Store checks"
+    ])
+  end
+
+  it "parses unfenced smart_notes and normalizes duplicates and overly long phrases" do
+    long_note = "Verify " + Array.new(25, "milestone").join(" ")
+    summary = <<~TEXT
+      **Vendor Sync**
+      - Quick recap.
+
+      smart_notes[4]: "- Budget locked $10k","budget locked $10k","   ",#{long_note.inspect}
+    TEXT
+
+    result = described_class.parse(summary, timezone: "+00:00")
+
+    expect(result.text).to eq("**Vendor Sync**\n- Quick recap.")
+    expect(result.smart_notes.length).to eq(2)
+    expect(result.smart_notes.first).to eq("Budget locked $10k")
+    expect(result.smart_notes.second.length).to be <= AiConstants::Summary::MAX_SMART_NOTE_LENGTH
+  end
 end

@@ -2,7 +2,7 @@
 class V1::AtomsController < V1::ApplicationController
   before_action :set_atom, only: [
     :show, :update, :destroy, :read_assets, :create_asset, :destroy_asset,
-    :read_speaker_suggestions, :assign_speaker, :update_confirm_reminders,
+    :read_speaker_suggestions, :update_assign_speaker, :update_confirm_reminders,
     :update_reminder, :create_follow_up_draft, :create_share, :destroy_share
   ]
 
@@ -324,13 +324,21 @@ class V1::AtomsController < V1::ApplicationController
       return
     end
 
-    atom = current_user.atoms.create!(
+    summary_blocks = build_summary_blocks(permitted[:summary])
+    reminders = build_note_task_reminders(permitted[:tasks])
+    atom_attributes = {
       title: permitted[:title].presence || note.to_s.truncate(50),
       source: AtomConstants::Source::NOTE,
       note: note,
+      summary_blocks: summary_blocks,
       status: AtomConstants::Status::COMPLETED,
       category_id: resolved_category_id
-    )
+    }
+    if reminders.any?
+      atom_attributes[:metadata] = { AtomConstants::MetadataKey::REMINDERS => reminders }
+    end
+
+    atom = current_user.atoms.create!(atom_attributes)
 
     broadcast_atom_event(
       NotificationConstants::NotificationType::ATOM_UPDATED,
@@ -511,8 +519,8 @@ class V1::AtomsController < V1::ApplicationController
   # Relabels a transcript speaker and binds them either to the account owner's
   # voice profile or a workspace Contact (creating/updating AtomContact and
   # enrolling their voice sample in the background).
-  def assign_speaker
-    args = assign_speaker_params
+  def update_assign_speaker
+    args = update_assign_speaker_params
     old_speaker = args[:old_speaker].to_s.strip
     new_speaker = args[:new_speaker].to_s.strip
     if old_speaker.blank? || new_speaker.blank?
@@ -752,11 +760,12 @@ class V1::AtomsController < V1::ApplicationController
     atom.metadata.content = source_text.truncate(20_000)
     atom.metadata.timezone ||= Current.timezone if Current.timezone.present?
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
+    atom.metadata.smart_notes = parsed.smart_notes if parsed.smart_notes.any?
 
     atom.update!(
       title: parsed.title.presence || content.title.presence || atom.title,
       status: AtomConstants::Status::COMPLETED,
-      note: note_content.presence,
+      note: atom.note.presence || note_content.presence,
       summary_blocks: [ { "type" => "summary", "text" => parsed.text } ],
       metadata: atom.metadata
     )
@@ -840,7 +849,35 @@ class V1::AtomsController < V1::ApplicationController
   end
 
   def from_note_params
-    params.permit(:note, :title, :category_id)
+    params.permit(:note, :title, :category_id, :summary, tasks: [])
+  end
+
+  def build_summary_blocks(raw_summary)
+    text = raw_summary.to_s.strip
+    return [] if text.blank?
+
+    [
+      {
+        AtomConstants::SummaryBlockKey::TYPE => AtomConstants::SummaryBlockType::SUMMARY,
+        AtomConstants::SummaryBlockKey::TEXT => text
+      }
+    ]
+  end
+
+  def build_note_task_reminders(raw_tasks)
+    Array(raw_tasks)
+      .filter_map { |entry| entry.to_s.strip.presence }
+      .uniq
+      .first(25)
+      .map do |title|
+        {
+          AtomConstants::ReminderKey::ID => SecureRandom.uuid,
+          AtomConstants::ReminderKey::TITLE => title,
+          AtomConstants::ReminderKey::KIND => AtomConstants::ReminderKind::TASK,
+          AtomConstants::ReminderKey::STATUS => AtomConstants::ReminderStatus::CONFIRMED,
+          AtomConstants::ReminderKey::COMPLETED => false
+        }
+      end
   end
 
   def from_url_params
@@ -919,7 +956,7 @@ class V1::AtomsController < V1::ApplicationController
     params.permit(confirm_ids: [], dismiss_ids: [])
   end
 
-  def assign_speaker_params
+  def update_assign_speaker_params
     params.permit(:old_speaker, :new_speaker, :is_owner, :email, :contact_id, :segment_index, :apply_to_all)
   end
 

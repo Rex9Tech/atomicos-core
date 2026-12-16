@@ -65,6 +65,32 @@ RSpec.describe Atom, type: :model do
       expect(atom.errors[:metadata]).to include("unrecognized metadata key 'unknown_legacy_key'")
     end
 
+    it "validates metadata.smart_notes shape strictly as an array of strings" do
+      valid_atom = user.atoms.new(
+        title: "Valid Smart Notes",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        metadata: { "smart_notes" => [ "Budget $15k approved", "API launch May 12" ] }
+      )
+      expect(valid_atom).to be_valid
+
+      non_array = user.atoms.new(
+        title: "Bad Smart Notes Type",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        metadata: { "smart_notes" => "not an array" }
+      )
+      expect(non_array).not_to be_valid
+
+      non_string = user.atoms.new(
+        title: "Bad Smart Notes Entry",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        metadata: { "smart_notes" => [ 123 ] }
+      )
+      expect(non_string).not_to be_valid
+    end
+
     it "auto-stamps Current.timezone into metadata on create without explicit metadata hash" do
       Current.set(timezone: "Asia/Yangon") do
         atom = user.atoms.create!(

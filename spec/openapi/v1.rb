@@ -1353,6 +1353,8 @@ module Openapi
       atom_from_note_request: object(
         title: { type: :string, nullable: true },
         note: { type: :string },
+        summary: { type: :string, nullable: true },
+        tasks: { type: :array, items: { type: :string }, nullable: true },
         category_id: UUID.merge(nullable: true),
         meeting_started_at: DATE_TIME,
         meeting_ended_at: DATE_TIME

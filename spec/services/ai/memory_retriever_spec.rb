@@ -104,8 +104,8 @@ RSpec.describe Ai::MemoryRetriever do
       )
 
       expect(context).to include("matching: 2")
-      expect(context).to include("atomicos://atoms/#{guts_oct_one.id}")
-      expect(context).to include("atomicos://atoms/#{guts_oct_two.id}")
+      expect(context).to include("/atoms/#{guts_oct_one.id}")
+      expect(context).to include("/atoms/#{guts_oct_two.id}")
       expect(context).not_to include("memory_stats")
       expect(context).not_to include("memory_scope")
       expect(context).not_to include("Sync with Guts Today")
@@ -135,8 +135,8 @@ RSpec.describe Ai::MemoryRetriever do
       )
 
       expect(context).to include("scope: workspace")
-      expect(context).to include("atomicos://atoms/#{atom.id}")
-      expect(context).to include("atomicos://spaces/#{engineering.id}")
+      expect(context).to include("/atoms/#{atom.id}")
+      expect(context).to include("/spaces/#{engineering.id}")
       expect(context).to include("Dec 9, 2026, 11:24 PM")
       expect(context).not_to include("2026-12-09T16:24:39Z")
     end
@@ -160,6 +160,39 @@ RSpec.describe Ai::MemoryRetriever do
 
       expect(context).to include(atom.id)
       expect(context).to include("Guts (guts@berserk.io)")
+    end
+
+    it "supplements Space-scoped chat queries with cross-space workspace matches so Ask Anything still recalls General and other Spaces" do
+      general = user.general_category || user.categories.create!(name: "General", slug: "general")
+      hj = user.categories.create!(name: "HJ")
+      hj_room = create(:chat_room, user: user, category: hj, title: "HJ Space Chat")
+
+      hj_atom = Atom.create!(
+        user: user,
+        category: hj,
+        title: "HJ Weekly Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        summary_blocks: [ { "type" => "summary", "text" => "Reviewed HJ hiring schedule." } ]
+      )
+      general_atom = Atom.create!(
+        user: user,
+        category: general,
+        title: "Company Schedule Update",
+        source: AtomConstants::Source::NOTE,
+        status: AtomConstants::Status::COMPLETED,
+        note: "Friday all-hands schedule moved to 3 PM."
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "What schedule updates do we have?",
+        room: hj_room
+      )
+
+      expect(context).to include("scope: workspace_fallback")
+      expect(context).to include("/atoms/#{hj_atom.id}")
+      expect(context).to include("/atoms/#{general_atom.id}")
     end
   end
 end

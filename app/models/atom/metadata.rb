@@ -22,6 +22,9 @@ class Atom
     # AI-suggested speaker labels cached for the atom's speaker-renaming sheet.
     attribute :suggested_speakers
 
+    # Compact AI-generated keynote phrases stored separately from user-authored atom.note.
+    attribute :smart_notes
+
     # Background processing flags.
     attribute :server_stt_queued, :boolean
     attribute :diarization_queued, :boolean
@@ -30,6 +33,7 @@ class Atom
 
     validate :validate_reminders_shape
     validate :validate_suggested_speakers_shape
+    validate :validate_smart_notes_shape
 
     # Deterministically resolves a reminder's identifier, backfilling legacy
     # reminder hashes created without an explicit `"id"` key.
@@ -60,6 +64,14 @@ class Atom
       return if suggested_speakers.all? { |entry| entry.is_a?(String) }
 
       errors.add(:suggested_speakers, "entries must be strings")
+    end
+
+    def validate_smart_notes_shape
+      return if smart_notes.nil?
+      return errors.add(:smart_notes, "must be an array") unless smart_notes.is_a?(Array)
+      return if smart_notes.all? { |entry| entry.is_a?(String) }
+
+      errors.add(:smart_notes, "entries must be strings")
     end
   end
 end

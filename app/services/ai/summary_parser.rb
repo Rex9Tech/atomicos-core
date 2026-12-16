@@ -4,19 +4,22 @@
 #
 # SUMMARIZE_MARKDOWN asks the model to append machine-readable trailers:
 #   - Optional ```toon reminders[N]{title,kind,date,time,window}: block
+#   - Optional ```toon smart_notes[N]: "..." block (compact auto keynotes)
 #   - Keywords: ...
 #   - Entities: ...
 #
 # This parser strips those trailers out of the human summary text and resolves
 # every reminder into a deterministic UTC schedule inside atom.metadata["reminders"],
-# supporting multiple slots per meeting and random-in-window local-timezone times
-# for fuzzy expressions like "in the morning" or "this evening".
+# while storing compact auto keynote notes in atom.metadata["smart_notes"] without
+# ever altering user-written atom.note.
 module Ai
   class SummaryParser
     KEYWORDS_LINE = /\A\s*[*_`\s]*keywords[*_`\s]*:?[*_`\s]*(.+)\z/i
     ENTITIES_LINE = /\A\s*[*_`\s]*entities[*_`\s]*:?[*_`\s]*(.+)\z/i
-    TOON_REMINDERS_BLOCK = /```toon\s*\n(.*?reminders\[\d+\].*?)\n```/mi
+    SMART_NOTES_LINE = /\A\s*[*_`\s]*smart[\s_-]*notes[*_`\s]*:?[*_`\s]*(.+)\z/i
+    TOON_FENCED_BLOCK = /```toon\s*\n(.*?)\n```/mi
     UNFENCED_REMINDERS_BLOCK = /^(reminders\[\d+\][^\n]*\n(?:[ \t]+[^\n]+\n?)+)/mi
+    UNFENCED_SMART_NOTES_BLOCK = /^(smart_notes\[\d+\]:[^\n]*(?:\n[ \t]+[^\n]+)*)/mi
     MYANMAR_DIGIT_FROM = "၀၁၂၃၄၅၆၇၈၉".freeze
     MYANMAR_DIGIT_TO   = "0123456789".freeze
 
@@ -46,7 +49,7 @@ module Ai
 
     WEEKDAY_ALTERNATION = WEEKDAY_NAMES.keys.sort_by { |k| -k.length }.join("|").freeze
 
-    Result = Struct.new(:text, :title, :reminders, :keywords, :entities, keyword_init: true)
+    Result = Struct.new(:text, :title, :reminders, :smart_notes, :keywords, :entities, keyword_init: true)
 
     # Parses an AI summary in the context of an Atom (reusing its stored device
     # timezone and user's meeting reminder lead time).
@@ -64,11 +67,11 @@ module Ai
     end
 
     # Returns a Result with cleaned summary text, extracted title, resolved
-    # reminders array (ready for atom.metadata.reminders), keywords, and entities.
+    # reminders array, compact smart_notes array, keywords, and entities.
     def self.parse(summary, timezone: nil, meeting_lead_minutes: AiConstants::Summary::DEFAULT_MEETING_LEAD_MINUTES, reference_date: nil, rng: Random.new)
       text = summary.to_s.dup
       ref_date = reference_date || current_local_time(timezone).to_date
-      reminders = extract_reminders!(
+      reminders, smart_notes = extract_toon_trailers!(
         text,
         timezone: timezone,
         meeting_lead_minutes: meeting_lead_minutes,
@@ -79,34 +82,47 @@ module Ai
       lines = text.split("\n")
       keywords = extract_keywords!(lines)
       entities = extract_entities!(lines)
+      smart_notes = extract_smart_notes_line!(lines) if smart_notes.empty?
 
       cleaned = lines.join("\n").strip
       Result.new(
         text: cleaned,
         title: extract_title(cleaned),
         reminders: reminders,
+        smart_notes: smart_notes,
         keywords: keywords,
         entities: entities
       )
     end
 
-    def self.extract_reminders!(text, timezone:, meeting_lead_minutes:, reference_date:, rng:)
-      match = text.match(TOON_REMINDERS_BLOCK)
-      if match
-        raw_toon = match[1].to_s.strip
-        text.sub!(TOON_REMINDERS_BLOCK, "")
-      elsif (unfenced = text.match(UNFENCED_REMINDERS_BLOCK))
-        raw_toon = unfenced[1].to_s.strip
-        text.sub!(UNFENCED_REMINDERS_BLOCK, "")
-      else
-        return []
+    def self.extract_toon_trailers!(text, timezone:, meeting_lead_minutes:, reference_date:, rng:)
+      raw_reminder_rows = []
+      raw_smart_note_items = []
+
+      text.gsub!(TOON_FENCED_BLOCK) do |full_match|
+        inner = Regexp.last_match(1).to_s.strip
+        has_reminders = inner.match?(/reminders\[\d+\]/i)
+        has_smart_notes = inner.match?(/smart_notes\[\d+\]/i)
+        next full_match unless has_reminders || has_smart_notes
+
+        extract_sections_from_toon(inner, raw_reminder_rows, raw_smart_note_items)
+        ""
       end
 
-      decoded = Ai::ToonService.decode(raw_toon)
-      rows = decoded.is_a?(Hash) ? Array(decoded[AtomConstants::MetadataKey::REMINDERS]) : []
-      tz_label = normalized_timezone_label(timezone)
+      if raw_reminder_rows.empty? && (unfenced = text.match(UNFENCED_REMINDERS_BLOCK))
+        decoded = safe_toon_decode(unfenced[1].to_s.strip)
+        raw_reminder_rows.concat(Array(decoded[AtomConstants::MetadataKey::REMINDERS])) if decoded.is_a?(Hash)
+        text.sub!(UNFENCED_REMINDERS_BLOCK, "")
+      end
 
-      rows.each_with_index.filter_map do |row, idx|
+      if raw_smart_note_items.empty? && (unfenced_notes = text.match(UNFENCED_SMART_NOTES_BLOCK))
+        decoded = safe_toon_decode(unfenced_notes[1].to_s.strip)
+        raw_smart_note_items.concat(Array(decoded[AtomConstants::MetadataKey::SMART_NOTES])) if decoded.is_a?(Hash)
+        text.sub!(UNFENCED_SMART_NOTES_BLOCK, "")
+      end
+
+      tz_label = normalized_timezone_label(timezone)
+      reminders = raw_reminder_rows.each_with_index.filter_map do |row, idx|
         next unless row.is_a?(Hash)
 
         build_reminder(
@@ -119,8 +135,39 @@ module Ai
           rng: rng
         )
       end
+
+      [ reminders, normalize_smart_notes(raw_smart_note_items) ]
     rescue StandardError
-      []
+      [ [], [] ]
+    end
+
+    def self.extract_sections_from_toon(inner, raw_reminder_rows, raw_smart_note_items)
+      chunks = []
+      current = +""
+
+      inner.each_line do |line|
+        if line.match?(/\A\s*(?:reminders|smart_notes)\[\d+\]/i) && !line.start_with?("  ")
+          chunks << current.strip if current.present?
+          current = +line
+        else
+          current << line
+        end
+      end
+      chunks << current.strip if current.present?
+
+      chunks.each do |chunk|
+        decoded = safe_toon_decode(chunk)
+        next unless decoded.is_a?(Hash)
+
+        raw_reminder_rows.concat(Array(decoded[AtomConstants::MetadataKey::REMINDERS]))
+        raw_smart_note_items.concat(Array(decoded[AtomConstants::MetadataKey::SMART_NOTES]))
+      end
+    end
+
+    def self.safe_toon_decode(raw_toon)
+      Ai::ToonService.decode(raw_toon)
+    rescue StandardError
+      nil
     end
 
     def self.build_reminder(row, index:, timezone:, tz_label:, meeting_lead_minutes:, reference_date:, rng:)
@@ -379,6 +426,37 @@ module Ai
         parsed[key] = list if list.any?
       end
       parsed
+    end
+
+    def self.extract_smart_notes_line!(lines)
+      index = lines.index { |line| line.match?(SMART_NOTES_LINE) }
+      return [] unless index
+
+      raw = lines.delete_at(index).match(SMART_NOTES_LINE)[1].to_s
+      normalize_smart_notes(raw.split(/[|;,]/))
+    end
+
+    def self.normalize_smart_notes(raw_items)
+      seen = {}
+      normalized = []
+
+      Array(raw_items).each do |entry|
+        clean = entry.to_s
+                     .gsub(/\A[\s\-*•"`']+|[\s"`']+\z/, "")
+                     .gsub(/\s+/, " ")
+                     .strip
+        next if clean.blank?
+
+        truncated = clean.truncate(AiConstants::Summary::MAX_SMART_NOTE_LENGTH, separator: " ", omission: "…")
+        key = truncated.downcase
+        next if seen[key]
+
+        seen[key] = true
+        normalized << truncated
+        break if normalized.size >= AiConstants::Summary::MAX_SMART_NOTES
+      end
+
+      normalized
     end
 
     # Extracts a clean, concise title from the first non-empty line (typically

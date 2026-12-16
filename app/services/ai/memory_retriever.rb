@@ -140,13 +140,6 @@ module Ai
         search_terms = extract_search_terms(query)
         candidates = run_filtered_query(scope, search_terms: search_terms, date_range: date_range)
 
-        # Fallback from empty space slice to full workspace so cross-space
-        # executive questions ("meetings with Guts last month") never dead-end.
-        if scoped_to_space && candidates[:records].empty? && atom_id.blank? && (search_terms.any? || date_range.present?)
-          candidates = run_filtered_query(base_scope, search_terms: search_terms, date_range: date_range)
-          scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK if candidates[:records].any?
-        end
-
         results = []
         seen_ids = {}
         max_results = AiConstants::Memory::MAX_RESULTS
@@ -165,6 +158,27 @@ module Ai
         end
 
         total_matching = candidates[:total_count]
+
+        # Ask Anything across Spaces: even inside a specific Space, also search
+        # the full workspace so cross-space questions (people, dates, General
+        # notes) are always answered without requiring the user to remember Spaces.
+        if scoped_to_space && atom_id.blank? && results.size < max_results && (search_terms.any? || date_range.present?)
+          workspace_candidates = run_filtered_query(base_scope, search_terms: search_terms, date_range: date_range)
+          added_from_other_spaces = false
+          workspace_candidates[:records].each do |atom|
+            next if seen_ids[atom.id]
+
+            results << atom
+            seen_ids[atom.id] = true
+            added_from_other_spaces = true
+            break if results.size >= max_results
+          end
+          if added_from_other_spaces || results.empty?
+            total_matching = workspace_candidates[:total_count]
+            scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK if workspace_candidates[:records].any?
+          end
+        end
+
         if pinned && !seen_ids.empty? && total_matching.zero? && date_range.nil? && search_terms.empty?
           total_matching = results.size
         end
@@ -177,6 +191,16 @@ module Ai
 
             results << atom
             seen_ids[atom.id] = true
+          end
+          if scoped_to_space && results.size < max_results
+            base_scope.recent.limit(max_results).each do |atom|
+              next if seen_ids[atom.id]
+
+              results << atom
+              seen_ids[atom.id] = true
+              scope_name = AiConstants::Memory::Scope::WORKSPACE_FALLBACK
+              break if results.size >= max_results
+            end
           end
         end
 
@@ -233,8 +257,8 @@ module Ai
         like_clauses = terms.map do |term|
           pattern = "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
           [
-            "atoms.title ILIKE ? OR atoms.note ILIKE ? OR atoms.summary_blocks::text ILIKE ? OR atoms.entities::text ILIKE ? OR atoms.transcript_segments::text ILIKE ? OR array_to_string(atoms.keywords, ' ') ILIKE ?",
-            [ pattern, pattern, pattern, pattern, pattern, pattern ]
+            "atoms.title ILIKE ? OR atoms.note ILIKE ? OR COALESCE(atoms.metadata->>'smart_notes', '') ILIKE ? OR atoms.summary_blocks::text ILIKE ? OR atoms.entities::text ILIKE ? OR atoms.transcript_segments::text ILIKE ? OR array_to_string(atoms.keywords, ' ') ILIKE ?",
+            [ pattern, pattern, pattern, pattern, pattern, pattern, pattern ]
           ]
         end
 
@@ -331,19 +355,25 @@ module Ai
         speakers = speaker_names_for(atom)
         timestamp = (atom.meeting_started_at || atom.created_at)&.in_time_zone(resolve_timezone(timezone))
         space = atom.category if atom.category&.kept?
-        space_link = (space && !space.general?) ? "atomicos://spaces/#{space.id}" : nil
+        space_link = (space && !space.general?) ? "/spaces/#{space.id}" : nil
         contact_links = atom.atom_contacts.filter_map do |atom_contact|
           contact = atom_contact.contact
           next if contact.nil? || contact.discarded?
 
           {
             "name" => contact.resolved_display_name,
-            "link" => "atomicos://contacts/#{contact.id}"
+            "link" => "/contacts/#{contact.id}"
           }
         end
 
+        smart_notes = Array(atom.metadata.smart_notes)
+                      .map { |entry| entry.to_s.strip }
+                      .reject(&:blank?)
+                      .join(" ; ")
+                      .presence
+
         {
-          fields::LINK               => "atomicos://atoms/#{atom.id}",
+          fields::LINK               => "/atoms/#{atom.id}",
           fields::TITLE              => atom.title,
           fields::SOURCE             => atom.source,
           fields::SPACE              => space&.name,
@@ -353,6 +383,7 @@ module Ai
           fields::ENTITIES           => atom.entities.presence,
           fields::CONTACTS           => contact_links.presence,
           fields::SPEAKERS           => speakers.join(", ").presence,
+          fields::SMART_NOTES        => smart_notes,
           fields::NOTE               => atom.note.to_s.strip.truncate(max_summary),
           fields::SUMMARY            => summary.truncate(max_summary),
           fields::TRANSCRIPT_EXCERPT => excerpt

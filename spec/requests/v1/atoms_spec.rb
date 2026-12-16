@@ -72,9 +72,21 @@ RSpec.describe "V1::Atoms", type: :request do
   end
 
   describe "POST /v1/atoms/from-note & /from-share" do
-    it "creates note and share atoms cleanly" do
-      post "/v1/atoms/from-note", params: { title: "Quick Memo", note: "Remember Friday deck" }, headers: headers
+    it "creates note (preserving optional summary and tasks) and share atoms cleanly" do
+      post "/v1/atoms/from-note", params: {
+        title: "Quick Memo",
+        note: "Remember Friday deck and send follow-up",
+        summary: "Executive summary: prepare Friday deck.",
+        tasks: [ "Prepare Friday deck", "Send follow-up" ]
+      }, headers: headers
       expect(response).to have_http_status(:created)
+
+      created = Atom.find(response_data.dig("atom", "id"))
+      expect(created.summary_blocks).to eq([
+        { "type" => AtomConstants::SummaryBlockType::SUMMARY, "text" => "Executive summary: prepare Friday deck." }
+      ])
+      expect(created.metadata.reminders.map { |r| r["title"] }).to eq([ "Prepare Friday deck", "Send follow-up" ])
+      expect(created.metadata.reminders.all? { |r| r["kind"] == AtomConstants::ReminderKind::TASK && r["status"] == AtomConstants::ReminderStatus::CONFIRMED }).to be(true)
 
       post "/v1/atoms/from-share", params: { text: "Shared executive brief", url: "https://example.com/brief" }, headers: headers
       expect(response).to have_http_status(:created)

@@ -384,6 +384,9 @@ module Chat
         cleaned.gsub!(/\s*\(\`?(?:memory_stats|memory_scope|total_matching_atoms|total_workspace_atoms|shown_atoms)\`?\)/i, "")
         cleaned.gsub!(/\s*\(\`?(?:id:\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\`?\)/i, "")
         cleaned.gsub!(/\s*\(\`?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\`?\)/, "")
+        # Never allow standalone dates or non-URL targets to render as fake clickable links.
+        cleaned.gsub!(/\[(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s+\d{4})\]\([^)]+\)/i, '\1')
+        cleaned.gsub!(/\[([^\]]+)\]\((?!\/|https?:\/\/|atomicos:\/\/|mailto:|tel:)[^)]+\)/i, '\1')
         cleaned.gsub!(/ {2,}([.,;:!?])/, '\1')
         cleaned.strip
       end

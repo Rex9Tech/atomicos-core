@@ -518,7 +518,7 @@ Rails.application.routes.draw do
         post :create_asset, path: "assets"
         delete "assets/:asset_id", to: "atoms#destroy_asset"
         get :read_speaker_suggestions, path: "speaker-suggestions"
-        post :assign_speaker, path: "speakers/assign"
+        post :update_assign_speaker, path: "speakers/assign"
         put "reminders/confirm", to: "atoms#update_confirm_reminders"
         put "reminders/:reminder_id", to: "atoms#update_reminder"
         post :create_follow_up_draft, path: "follow-up-draft"

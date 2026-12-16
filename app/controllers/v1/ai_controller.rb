@@ -387,7 +387,7 @@ class V1::AiController < V1::ApplicationController
         error: result[:error]
       )
     else
-      tasks = result[:data]["tasks"] || []
+      tasks = extract_tasks_from_output(result[:data], result[:raw_output])
       markdown = format_tasks_markdown(tasks)
       persisted = persist_action_to_room(
         command_label: "Generate tasks",
@@ -601,7 +601,32 @@ class V1::AiController < V1::ApplicationController
     return { error: result[:error] } if result[:error]
 
     response_text = Ai::Providers::Client.text_from(result)
-    { data: parse_ai_toon_response(response_text) }
+    { data: parse_ai_toon_response(response_text), raw_output: response_text }
+  end
+
+  def extract_tasks_from_output(parsed_data, raw_output)
+    structured = Array(parsed_data.is_a?(Hash) ? parsed_data["tasks"] : nil).filter_map do |entry|
+      title = entry.is_a?(Hash) ? entry["title"].to_s.strip : entry.to_s.strip
+      next if title.blank?
+
+      { "title" => title }
+    end
+    return structured.first(25) if structured.any?
+
+    # Fallback when the model responds with Markdown bullets or numbered steps.
+    raw_output.to_s.lines.filter_map do |line|
+      stripped = line.strip
+      next unless stripped.match?(/\A(?:[-*•]|\d+[.)])\s+/)
+
+      cleaned = stripped
+                .sub(/\A(?:[-*•]|\d+[.)])\s+/, "")
+                .sub(/\A\[[ xX]\]\s+/, "")
+                .gsub(/\A\*\*|\*\*\z/, "")
+                .strip
+      next if cleaned.blank? || cleaned.start_with?("#")
+
+      { "title" => cleaned }
+    end.first(25)
   end
 
   def parse_ai_toon_response(text)

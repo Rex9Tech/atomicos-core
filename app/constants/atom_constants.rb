@@ -46,7 +46,17 @@ module AtomConstants
   end
 
   module MetadataKey
-    REMINDERS = "reminders".freeze
+    REMINDERS   = "reminders".freeze
+    SMART_NOTES = "smart_notes".freeze
+  end
+
+  module SummaryBlockKey
+    TYPE = "type".freeze
+    TEXT = "text".freeze
+  end
+
+  module SummaryBlockType
+    SUMMARY = "summary".freeze
   end
 
   module ReminderKey

@@ -24,6 +24,11 @@ module AiConstants
       - window must ALWAYS be ASCII lowercase "exact" when time is given, otherwise one of "morning", "afternoon", "evening", or "night";
       - omit the TOON block entirely if no future reminders or follow-ups are mentioned.
 
+      Also append a compact TOON list of 3-8 ultra-short keynote notes in %{language} (3-8 words each; keywords, shorthand, numbers, names, and key decisions - no full sentences needed) so the user can scan the whole meeting in seconds:
+      #{TOON_FENCE}toon
+      smart_notes[3]: "Budget cap \$15k approved","Harris owns May 12 API rollout","Follow up with Katy Friday"
+      #{TOON_FENCE}
+
       Always append these two compact metadata lines at the very end for workspace recall:
       Keywords: comma-separated list of 3-8 key topics, organizations, products, and decisions
       Entities: People: comma-separated | Organizations: comma-separated | Projects: comma-separated
@@ -436,7 +441,7 @@ module AiConstants
       }.freeze
     }.freeze
 
-    RESPONSE_SAFETY_GUARD = "Never mention internal terms or field names (such as memory_stats, memory_scope, TOON, atom, neuron, database, or record ID), never print raw UUIDs, and never print raw ISO-8601 timestamps (like 2026-12-09T16:24:39Z). Write dates in plain human format (e.g. Dec 9, 2026). Whenever you cite a meeting, note, person, or Space from the provided context, format it as a clickable markdown link using its exact link URL (for example [Meeting Title](atomicos://atoms/<id>), [Person Name](atomicos://contacts/<id>), or [Space Name](atomicos://spaces/<id>)).".freeze
+    RESPONSE_SAFETY_GUARD = "Never mention internal terms or field names (such as memory_stats, memory_scope, TOON, atom, neuron, database, or record ID), never print raw UUIDs, and never print raw ISO-8601 timestamps (like 2026-12-09T16:24:39Z). Write dates in plain human format outside link brackets (e.g. [Meeting Title](/atoms/<id>) (Dec 9, 2026)). Whenever you cite a meeting, note, person, or Space from the provided context, format it as a clickable markdown link using its exact path from context (for example [Meeting Title](/atoms/<id>), [Person Name](/contacts/<id>), or [Space Name](/spaces/<id>)). Never turn standalone dates into links or invent non-URL link targets.".freeze
 
     STYLE_GUARD = "Output paste-ready markdown only (no intro chatter or closing fluff). Use direct human prose, exact names, human-readable dates, and clickable deep links when citing records. Never use Unicode em-dashes or vague hype words.".freeze
 
@@ -580,6 +585,7 @@ module AiConstants
       CONTACTS           = "contacts".freeze
       SPEAKERS           = "speakers".freeze
       NOTE               = "note".freeze
+      SMART_NOTES        = "smart_notes".freeze
       SUMMARY            = "summary".freeze
       TRANSCRIPT_EXCERPT = "transcript_excerpt".freeze
     end
@@ -615,6 +621,8 @@ module AiConstants
     DEFAULT_MEETING_LEAD_MINUTES = 30
     DEFAULT_TASK_LEAD_MINUTES    = 15
     MAX_KEYWORDS               = 12
+    MAX_SMART_NOTES            = 10
+    MAX_SMART_NOTE_LENGTH      = 100
     MAX_TITLE_LENGTH           = 80
     MAX_REMINDER_TITLE_LENGTH  = 120
   end

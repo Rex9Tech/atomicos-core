@@ -83,6 +83,37 @@ RSpec.describe Recordings::SummarizeAtomJob do
     expect(atom.reload.status).to eq(AtomConstants::Status::COMPLETED)
   end
 
+  it "populates metadata.smart_notes without overwriting existing manual atom.note" do
+    atom = user.atoms.create!(
+      title: "Client Kickoff",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING,
+      note: "My manual scratchpad",
+      transcript_segments: [ { "speaker" => "Rex", "text" => "Launch target May 12, cap $20k." } ]
+    )
+
+    summary_text = <<~SUMMARY
+      **Client Kickoff**
+      - Confirmed May 12 launch and $20k budget cap.
+
+      ```toon
+      smart_notes[2]: "Launch target May 12","Cap $20k agreed"
+      ```
+    SUMMARY
+    allow(CreditsService).to receive(:sufficient_credits?).and_return(true)
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: summary_text })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return(summary_text)
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "Launch target May 12, cap $20k.", "en")
+
+    atom.reload
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
+    expect(atom.note).to eq("My manual scratchpad")
+    expect(atom.metadata.smart_notes).to eq([ "Launch target May 12", "Cap $20k agreed" ])
+  end
+
   it "is a no-op when atom is missing, and marks completed idempotently when summary_blocks or blank transcript exist" do
     allow(SocketService::Client).to receive(:broadcast)
     expect { described_class.perform_now(SecureRandom.uuid) }.not_to raise_error

@@ -190,6 +190,10 @@ RSpec.describe "V1::AiController", type: :request do
       get "/v1/ai/rooms", params: { category_id: product.id, search: "Roadmap" }, headers: headers
       expect(response).to have_http_status(:ok)
       expect(response_data.map { |r| r["id"] }).to eq([ product_room.id ])
+
+      get "/v1/ai/rooms", params: { category_id: SecureRandom.uuid }, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response_data).to eq([])
     end
 
     it "creates fresh room or reuses a category room" do
@@ -321,7 +325,7 @@ RSpec.describe "V1::AiController", type: :request do
       expect(Ai::Run.order(:created_at).last.profile&.key).to eq(AiConstants::SlashPresetKey::DECISIONS)
     end
 
-    it "extracts TOON tasks and formats checklist markdown" do
+    it "extracts TOON tasks and falls back to Markdown bullet tasks when formatting checklists" do
       toon = <<~TOON
         ```toon
         tasks[1]{title}:
@@ -336,6 +340,17 @@ RSpec.describe "V1::AiController", type: :request do
       expect(response_data["tasks"]).to eq([ { "title" => "Update changelog" } ])
       expect(response_data["markdown"]).to include("- [ ] Update changelog")
       expect(Ai::Run.order(:created_at).last.profile&.key).to eq(AiConstants::SlashPresetKey::ACTION_PLAN)
+
+      markdown_reply = "- [ ] Confirm venue\n- Send calendar invites"
+      allow(Ai::Providers::Client).to receive(:chat).and_return(provider_response(markdown_reply))
+
+      post "/v1/ai/tasks", params: { text: "We need to confirm venue and send calendar invites." }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response_data["tasks"]).to eq([
+        { "title" => "Confirm venue" },
+        { "title" => "Send calendar invites" }
+      ])
     end
 
     it "builds TOON report and formats report markdown" do
