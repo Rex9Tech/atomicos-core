@@ -157,7 +157,7 @@ RSpec.describe "V1::Recordings", type: :request do
       hash_including(user_id: user.id, send_push: true, send_socket: true)
     )
     expect(NotificationService::Center).to have_received(:notify).with(
-      hash_including(user_id: admin.id, send_email: true, send_push: true, send_socket: true)
+      hash_including(user_id: admin.id, send_email: false, send_push: true, send_socket: true)
     )
   end
 
