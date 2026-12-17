@@ -192,39 +192,49 @@ RSpec.describe Chat::MessageService do
       expect(context).to include("Hysan Q1 Partnership")
     end
 
-    it "strips leaked internal field tokens, fake date links, and raw UUIDs while preserving valid deep links" do
+    it "strips leaked internal field tokens, fake links, and unverified IDs while preserving real kept deep links" do
+      kept_atom = user.atoms.create!(title: "HJ Note", source: AtomConstants::Source::NOTE, status: AtomConstants::Status::COMPLETED)
+      kept_space = user.categories.create!(name: "Work Space", slug: "work-space")
+      kept_contact = user.contacts.create!(display_name: "Harris", email: "harris@example.com")
+      discarded_atom = user.atoms.create!(title: "Old Note", source: AtomConstants::Source::NOTE, status: AtomConstants::Status::COMPLETED)
+      discarded_atom.discard!
       msg = create(:chat_message, room: room, role: AiConstants::ChatRole::USER, content: "Check HJ")
       raw = <<~TEXT
         Here is what I found (memory_stats):
-        - [HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388) on [2026-12-09](2026-12-09) (2026-12-09T16:24:39Z)
-        - `[Space Link](spaces/space-uuid-1)` and [Person](contact/contact-uuid-2)
-        - [App Scheme](atomicos://atoms/atom-uuid-3)
-        - [Sprint Review](<atomicos://atoms/abc-123>) and [Harris](`contacts/contact-9`)
-        - [Weekly Meeting\n\nMee](/atoms/atom-uuid-4) and [Template](/atoms/<id>)
+        - [HJ Note](/atoms/#{kept_atom.id}) on [2026-12-09](2026-12-09) (2026-12-09T16:24:39Z)
+        - `[Space Link](spaces/#{kept_space.id})` and [Person](contact/#{kept_contact.id})
+        - [App Scheme](atomicos://atoms/#{kept_atom.id})
+        - [Sprint Review](<atomicos://atoms/#{kept_atom.id}>) and [Harris](`contacts/#{kept_contact.id}`)
+        - [Weekly Meeting\n\nMee](/atoms/#{kept_atom.id}) and [Template](/atoms/<id>)
+        - [Discarded Note](/atoms/#{discarded_atom.id}) and [Fake Slug](/atoms/ai-video-production-workflow)
         - [Broken Link](2026-12-09)
-        - Source note (52f33926-366d-437b-9d25-08a1aee6c388)
+        - Source note (#{kept_atom.id})
       TEXT
 
       result = { "model" => "gemini-3.5-flash-lite", "usage" => {} }
       assistant = described_class.send(:persist_response!, msg, raw, result)
 
-      expect(assistant.content).to include("[HJ Note](/atoms/52f33926-366d-437b-9d25-08a1aee6c388)")
-      expect(assistant.content).to include("[Space Link](/spaces/space-uuid-1)")
-      expect(assistant.content).to include("[Person](/contacts/contact-uuid-2)")
-      expect(assistant.content).to include("[App Scheme](atomicos://atoms/atom-uuid-3)")
-      expect(assistant.content).to include("[Sprint Review](atomicos://atoms/abc-123)")
-      expect(assistant.content).to include("[Harris](/contacts/contact-9)")
-      expect(assistant.content).to include("[Weekly Meeting Mee](/atoms/atom-uuid-4)")
+      expect(assistant.content).to include("[HJ Note](/atoms/#{kept_atom.id})")
+      expect(assistant.content).to include("[Space Link](/spaces/#{kept_space.id})")
+      expect(assistant.content).to include("[Person](/contacts/#{kept_contact.id})")
+      expect(assistant.content).to include("[App Scheme](atomicos://atoms/#{kept_atom.id})")
+      expect(assistant.content).to include("[Sprint Review](atomicos://atoms/#{kept_atom.id})")
+      expect(assistant.content).to include("[Harris](/contacts/#{kept_contact.id})")
+      expect(assistant.content).to include("[Weekly Meeting Mee](/atoms/#{kept_atom.id})")
       expect(assistant.content).not_to include("\\n\\nMee")
       expect(assistant.content).not_to include("/atoms/<id>")
       expect(assistant.content).to include("Template")
+      expect(assistant.content).not_to include(discarded_atom.id)
+      expect(assistant.content).to include("Discarded Note")
+      expect(assistant.content).not_to include("/atoms/ai-video-production-workflow")
+      expect(assistant.content).to include("Fake Slug")
       expect(assistant.content).not_to include("`[Space Link]")
       expect(assistant.content).not_to include("](2026-12-09)")
       expect(assistant.content).to include("2026-12-09")
       expect(assistant.content).to include("Broken Link")
       expect(assistant.content).not_to include("(memory_stats)")
       expect(assistant.content).not_to include("2026-12-09T16:24:39Z")
-      expect(assistant.content).not_to include("(52f33926-366d-437b-9d25-08a1aee6c388)")
+      expect(assistant.content).not_to include("(#{kept_atom.id})")
     end
   end
 end

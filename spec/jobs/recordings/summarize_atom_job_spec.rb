@@ -50,7 +50,9 @@ RSpec.describe Recordings::SummarizeAtomJob do
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
         user_id: user.id,
-        push_body: 'Your summary for "ManU Campaign Sync" is ready to view or share.',
+        title: "Meeting ready",
+        push_title: "Meeting ready",
+        push_body: '"ManU Campaign Sync" is ready to view or share.',
         send_socket: true,
         send_push: true
       )

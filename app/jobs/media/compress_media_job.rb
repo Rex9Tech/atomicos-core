@@ -11,8 +11,14 @@ module Media
       duration: 30.minutes
     )
 
-    retry_on MediaService::Error, StorageService::Error,
-             wait: :polynomially_longer, attempts: 3 do |job, error|
+    RETRYABLE_ERRORS = [
+      MediaService::Error,
+      StorageService::Error,
+      ActiveRecord::Deadlocked,
+      ActiveRecord::ConnectionTimeoutError
+    ].freeze
+
+    retry_on(*RETRYABLE_ERRORS, wait: :polynomially_longer, attempts: 3) do |job, error|
       job.send(:mark_retry_exhausted!, error)
     end
     discard_on ActiveRecord::RecordNotFound
@@ -20,7 +26,8 @@ module Media
     def perform(asset_id:, operation: OPERATION_COMPRESS, notification_user_id: nil, operation_id: nil)
       @asset = Asset.find(asset_id)
       @operation = operation
-      @notification_user_id = notification_user_id.presence || @asset.created_by_id.presence || @asset.updated_by_id.presence
+      @explicit_notification_user_id = notification_user_id.presence
+      @notification_user_id = @explicit_notification_user_id || @asset.created_by_id.presence || @asset.updated_by_id.presence
       @operation_id = operation_id.presence || "#{NotificationConstants::OperationType::ASSET_COMPRESSION}:#{@asset.id}:#{job_id}"
 
       case operation
@@ -29,7 +36,7 @@ module Media
       else
         raise ArgumentError, "Unsupported media operation: #{operation}"
       end
-    rescue MediaService::Error, StorageService::Error => e
+    rescue *RETRYABLE_ERRORS => e
       Rails.logger.warn("#{LOG_PREFIX} Retriable failure for asset #{asset_id}: #{e.message}")
       raise
     rescue StandardError => e
@@ -45,18 +52,24 @@ module Media
       return if @asset.optimal? || @asset.max_compressed?
       return unless @asset.compressible?
       if defer_for_active_diarization?
-        self.class.set(wait: 2.minutes).perform_later(
+        self.class.set(wait: 90.seconds).perform_later(
           asset_id: @asset.id,
           operation: @operation,
-          notification_user_id: @notification_user_id,
+          notification_user_id: @explicit_notification_user_id,
           operation_id: @operation_id
         )
-        Rails.logger.info("#{LOG_PREFIX} Deferred compression for asset #{@asset.id} while diarization is queued")
+        Rails.logger.info("#{LOG_PREFIX} Deferred compression for asset #{@asset.id} while meeting audio is processing")
+        return
+      end
+
+      if precompressed_mobile_recording?
+        @asset.mark_optimal!
+        Rails.logger.info("#{LOG_PREFIX} Skipped re-compression for compact mobile recording #{@asset.id}")
         return
       end
 
       @asset.mark_processing!
-      broadcast_status_change(MediaConstants::Status::PROCESSING)
+      broadcast_status_change(MediaConstants::Status::PROCESSING) if executions <= 1
 
       input_path = download_from_storage
       original_bytes = File.size(input_path)
@@ -109,14 +122,16 @@ module Media
       @asset = Asset.find_by(id: arguments[:asset_id])
       return unless @asset
 
-      @notification_user_id = arguments[:notification_user_id].presence || @asset.created_by_id.presence || @asset.updated_by_id.presence
+      @explicit_notification_user_id = arguments[:notification_user_id].presence
+      @notification_user_id = @explicit_notification_user_id || @asset.created_by_id.presence || @asset.updated_by_id.presence
       @operation_id = arguments[:operation_id].presence || "#{NotificationConstants::OperationType::ASSET_COMPRESSION}:#{@asset.id}:#{job_id}"
       mark_failed!(error)
     end
 
     def mark_failed!(error)
       @asset&.mark_failed! if @asset&.persisted?
-      broadcast_status_change(MediaConstants::Status::FAILED)
+      Rails.error.report(error)
+      broadcast_status_change(MediaConstants::Status::FAILED) if @explicit_notification_user_id.present?
       Rails.logger.error("#{LOG_PREFIX} Failed for asset #{@asset&.id}: #{error.message}")
     end
 
@@ -290,12 +305,27 @@ module Media
     def defer_for_active_diarization?
       return false unless @asset.format == AssetConstants::AssetFormat::AUDIO
       return false unless @asset.created_at && @asset.created_at > 15.minutes.ago
-      return false unless @asset.assetable_type == "Atom" && @asset.assetable_id.present?
+
+      if @asset.assetable_id.blank?
+        return @asset.storage_key.to_s.include?("/recordings/") && @asset.created_at > 2.minutes.ago
+      end
+      return false unless @asset.assetable_type == "Atom"
 
       atom = Atom.kept.find_by(id: @asset.assetable_id)
-      atom.present? &&
-        atom.source == AtomConstants::Source::MEETING &&
-        atom.metadata.diarization_queued == true
+      return false unless atom.present? && atom.source == AtomConstants::Source::MEETING
+
+      atom.metadata.diarization_queued == true ||
+        atom.metadata.server_stt_queued == true ||
+        atom.status == AtomConstants::Status::PROCESSING
+    end
+
+    def precompressed_mobile_recording?
+      return false if @explicit_notification_user_id.present?
+      return false unless @asset.format == AssetConstants::AssetFormat::AUDIO
+      return false unless @asset.extension.to_s.downcase == "m4a"
+      return false unless @asset.storage_key.to_s.include?("/recordings/")
+
+      @asset.compression_count.to_i.zero? && @asset.size_bytes.to_i.positive? && @asset.size_bytes.to_i < 25.megabytes
     end
   end
 end

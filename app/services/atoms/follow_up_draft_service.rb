@@ -32,8 +32,8 @@ module Atoms
         parsed = decode_toon_response(raw_text)
         return fallback unless parsed.is_a?(Hash)
 
-        subject = parsed["subject"].to_s.strip.presence || fallback[:subject]
-        body = parsed["body"].to_s.gsub('\n', "\n").strip.presence || fallback[:body]
+        subject = normalize_punctuation(parsed["subject"].to_s.strip).presence || normalize_punctuation(fallback[:subject])
+        body = normalize_punctuation(parsed["body"].to_s.gsub('\n', "\n").strip).presence || normalize_punctuation(fallback[:body])
 
         { subject: subject, body: body }
       rescue StandardError => e
@@ -42,6 +42,10 @@ module Atoms
       end
 
       private
+
+      def normalize_punctuation(text)
+        text.to_s.gsub(/\s*[\u2014\u2013]\s*/, " - ").strip
+      end
 
       def build_atom_context(atom)
         lines = [ "Meeting title: #{atom.title}" ]

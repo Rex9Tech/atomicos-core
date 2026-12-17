@@ -7,9 +7,10 @@ module ContactConstants
   module Source
     CALENDAR = "calendar"
     TRANSCRIPT = "transcript"
+    MENTION = "mention"
     MANUAL = "manual"
 
-    ALL = [ CALENDAR, TRANSCRIPT, MANUAL ].freeze
+    ALL = [ CALENDAR, TRANSCRIPT, MENTION, MANUAL ].freeze
   end
 
   module RsvpStatus

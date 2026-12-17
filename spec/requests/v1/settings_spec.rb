@@ -15,6 +15,8 @@ RSpec.describe "V1 Public Settings API", type: :request do
       expect(response_data[SettingConstants::Keys::PAYMENT_MYANMYANPAY_ENABLED]).to be(true)
       expect(response_data).to have_key(SettingConstants::Keys::STORE_IOS_URL)
       expect(response_data).to have_key(SettingConstants::Keys::STORE_ANDROID_URL)
+      expect(response_data[SettingConstants::Keys::MEDIA_MAX_IMAGE_SIZE_MB]).to eq(10)
+      expect(response_data[SettingConstants::Keys::MEDIA_MAX_OTHER_SIZE_MB]).to eq(30)
       expect(response_data).not_to have_key(SettingConstants::Keys::CREDITS_CREDITS_PER_USD)
       expect(response_data).not_to have_key(SettingConstants::Keys::EMAIL_BREVO_BASE_URL)
     end

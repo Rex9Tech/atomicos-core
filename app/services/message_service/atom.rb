@@ -18,6 +18,7 @@ module MessageService
     ASSET_NOT_FOUND = "atom.asset_not_found"
     ASSET_ATTACHED = "atom.asset_attached"
     ASSET_DETACHED = "atom.asset_detached"
+    VIDEO_ATTACHMENT_UNSUPPORTED = "atom.video_attachment_unsupported"
     INSUFFICIENT_CREDITS = "atom.insufficient_credits"
     ASSETS_FETCHED = "atom.assets_fetched"
     DEFAULT_URL_TITLE = "atom.default_url_title"

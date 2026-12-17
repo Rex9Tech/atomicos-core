@@ -23,7 +23,7 @@ require "base64"
 module SpeechService
   class Diarizer
     LOG_PREFIX = "[Diarizer]".freeze
-    READ_TIMEOUT_SECONDS = 120
+    READ_TIMEOUT_SECONDS = 45
     OPEN_TIMEOUT_SECONDS = 20
     # One retry per model on transient provider failures (503/429).
     RETRY_DELAY_SECONDS = 2
@@ -91,7 +91,7 @@ module SpeechService
       primary = AppConfig::GEMINI_DIARIZATION_MODEL.to_s.strip
       fallback = AppConfig::GEMINI_DIARIZATION_FALLBACK_MODEL.to_s.strip
       @models = [ primary, fallback, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite" ]
-        .reject(&:blank?).uniq
+        .reject(&:blank?).uniq.first(3)
     end
 
     def diarize(pcm:, language: nil, samples: [], known_speakers: [])

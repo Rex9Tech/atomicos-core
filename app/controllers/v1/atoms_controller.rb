@@ -63,7 +63,12 @@ class V1::AtomsController < V1::ApplicationController
 
   # PATCH/PUT /v1/atoms/:id
   def update
-    if @atom.update(sanitized_atom_params)
+    attrs = sanitized_atom_params
+    if @atom.source == AtomConstants::Source::MEETING
+      attrs = attrs.except(:meeting_started_at, :meeting_ended_at)
+    end
+
+    if @atom.update(attrs)
       attach_optional_contacts(@atom)
       broadcast_atom_event(
         NotificationConstants::NotificationType::ATOM_UPDATED,
@@ -606,6 +611,15 @@ class V1::AtomsController < V1::ApplicationController
       return
     end
 
+    if asset.format == AssetConstants::AssetFormat::VIDEO
+      render_json_response(
+        status_code: 422,
+        message: atom_message(MessageService::Atom::VIDEO_ATTACHMENT_UNSUPPORTED),
+        error: atom_message(MessageService::Atom::VIDEO_ATTACHMENT_UNSUPPORTED)
+      )
+      return
+    end
+
     asset.update!(assetable: @atom)
 
     # The atom mirrors its source recording's real length. This also heals
@@ -621,6 +635,7 @@ class V1::AtomsController < V1::ApplicationController
     # Caption-off meetings arrive as audio only: transcribe + summarize from
     # the uploaded audio (same as the upload flow) so they still get a summary.
     maybe_queue_recording_audio_processing(asset)
+    maybe_queue_attachment_extraction(asset)
 
     broadcast_atom_event(
       NotificationConstants::NotificationType::ASSET_PROCESSED,
@@ -727,6 +742,13 @@ class V1::AtomsController < V1::ApplicationController
     @atom.metadata.diarization_queued = true
     @atom.update!(metadata: @atom.metadata)
     Atoms::DiarizeTranscriptJob.perform_later(@atom.id, request_summary_locale)
+  end
+
+  def maybe_queue_attachment_extraction(asset)
+    return unless asset.format.to_s.in?(Atoms::ExtractAttachmentJob::EXTRACTABLE_FORMATS)
+    return if asset.extracted_text.present?
+
+    Atoms::ExtractAttachmentJob.perform_later(asset.id, @atom.id)
   end
 
   def atom_payload(atom)

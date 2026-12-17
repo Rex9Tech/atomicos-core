@@ -64,7 +64,7 @@ class Recordings::SummarizeAtomJob < ApplicationJob
 
     result = Ai::RunService.execute_summarize(
       user: atom.user,
-      text: full_transcript,
+      text: combine_with_attachments(full_transcript, atom),
       locale: locale,
       timezone: atom.metadata.timezone,
       user_notes: atom.note,
@@ -101,18 +101,19 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     }
     updates[:title] = parsed.title if parsed.title.present?
     atom.update!(updates)
+    Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
     Atoms::AutoCategorizer.assign!(atom)
     self.class.notify_completed(atom)
   end
 
   def self.notify_completed(atom)
-    title = atom.title.presence || "your recording"
+    title = atom.title.presence || "your meeting"
     notify_summary_status(
       atom,
-      title: "Summary ready",
-      message: "Your summary for \"#{title}\" is ready to view or share.",
-      push_title: "Summary ready",
-      push_body: "Your summary for \"#{title}\" is ready to view or share.",
+      title: "Meeting ready",
+      message: "\"#{title}\" is ready to view or share.",
+      push_title: "Meeting ready",
+      push_body: "\"#{title}\" is ready to view or share.",
       status: NotificationConstants::OperationStatus::COMPLETED
     )
   end
@@ -141,6 +142,19 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   end
 
   private
+
+  def combine_with_attachments(full_transcript, atom)
+    attachment_texts = atom.assets.kept.filter_map do |asset|
+      content = asset.extracted_text.to_s.strip
+      next if content.blank?
+
+      label = Asset.clean_title(asset.title.presence || asset.name, type: asset.type, format: asset.format, storage_key: asset.storage_key)
+      "[Attached file: #{label}]\n#{content.truncate(8_000)}"
+    end
+    return full_transcript if attachment_texts.empty?
+
+    "#{full_transcript}\n\n---\nSupporting attached files:\n#{attachment_texts.join("\n\n")}"
+  end
 
   def verified_contact_names(atom)
     atom.atom_contacts.includes(contact: :linked_user).filter_map do |atom_contact|

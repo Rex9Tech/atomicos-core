@@ -26,7 +26,9 @@ module Ai
       "jpeg" => "image/jpeg",
       "webp" => "image/webp",
       "gif"  => "image/gif",
-      "heic" => "image/heic"
+      "heic" => "image/heic",
+      "heif" => "image/heif",
+      "bmp"  => "image/bmp"
     }.freeze
 
     def self.supported?(extension)

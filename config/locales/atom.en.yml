@@ -18,6 +18,7 @@ en:
     asset_not_found: "File not found"
     asset_attached: "File attached"
     asset_detached: "File removed"
+    video_attachment_unsupported: "Video attachments are not supported yet. Please upload PDF, Word, Excel, PowerPoint, text, or image files."
     assets_fetched: "Files"
     default_audio_title: "Recording"
     default_url_title: "From URL"

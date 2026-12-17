@@ -39,8 +39,18 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
   end
 
+  def self.source_label_for(atom, capitalized: false)
+    label = case atom&.source
+    when AtomConstants::Source::MEETING then "meeting"
+    when AtomConstants::Source::ASSET then "file"
+    else "note"
+    end
+    capitalized ? label.capitalize : label
+  end
+
   def self.broadcast_failed(atom)
-    title = atom.title.presence || "Your atom"
+    label = source_label_for(atom)
+    title = atom.title.presence || "Your #{label}"
     notify_atom_status(
       atom,
       operation_id: "atom_asset_failed:#{atom.id}",
@@ -52,7 +62,8 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def self.notify_insufficient_credits(atom)
-    title = atom.title.presence || "Your note"
+    label = source_label_for(atom)
+    title = atom.title.presence || "Your #{label}"
     notify_atom_status(
       atom,
       operation_id: "atom_asset:#{atom.id}",
@@ -196,6 +207,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     end
     atom.update!(completion)
     update_asset_title_if_present(asset, parsed.title)
+    Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
 
     notify_completed(atom)
   end
@@ -255,11 +267,16 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     completion[:title] = parsed.title if parsed.title.present?
     atom.update!(completion)
     update_asset_title_if_present(asset, parsed.title)
+    Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
 
     notify_completed(atom)
   end
 
   def extract_document_text(asset, atom: nil)
+    self.class.extract_document_text(asset, atom: atom)
+  end
+
+  def self.extract_document_text(asset, atom: nil)
     return asset.extracted_text if asset.respond_to?(:extracted_text) && asset.extracted_text.present?
     return nil unless asset.storage_key.present?
 
@@ -414,11 +431,12 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def notify_completed(atom)
-    title = atom.title.presence || "your note"
+    label = self.class.source_label_for(atom)
+    title = atom.title.presence || "your #{label}"
     self.class.notify_atom_status(
       atom,
       operation_id: "atom_asset:#{atom.id}",
-      title: "Notes ready",
+      title: "#{self.class.source_label_for(atom, capitalized: true)} ready",
       message: "\"#{title}\" is ready to view or share.",
       push_body: "\"#{title}\" is ready to view or share.",
       operation_status: NotificationConstants::OperationStatus::COMPLETED

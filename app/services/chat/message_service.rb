@@ -285,7 +285,7 @@ module Chat
       end
 
       def persist_response!(user_message, response_text, result)
-        cleaned_text = sanitize_assistant_response(response_text)
+        cleaned_text = sanitize_assistant_response(response_text, user: user_message.room&.user)
         chunks = Chat::TextService.chunk(cleaned_text)
         split_id = chunks.size > 1 ? SecureRandom.uuid : nil
         assistant_messages = []
@@ -379,7 +379,9 @@ module Chat
         nil
       end
 
-      def sanitize_assistant_response(text)
+      UUID_REGEX = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
+
+      def sanitize_assistant_response(text, user: nil)
         cleaned = text.to_s.dup
         cleaned.gsub!(/\s*\(\`?(?:memory_stats|memory_scope|total_matching_atoms|total_workspace_atoms|shown_atoms)\`?\)/i, "")
         cleaned.gsub!(/\s*\(\`?(?:id:\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\`?\)/i, "")
@@ -400,8 +402,48 @@ module Chat
         # Never allow standalone dates or non-URL targets to render as fake clickable links.
         cleaned.gsub!(/\[(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s+\d{4})\]\([^)]+\)/i, '\1')
         cleaned.gsub!(/\[([^\]]+)\]\((?!\/|https?:\/\/|atomicos:\/\/|mailto:|tel:)[^)]+\)/i, '\1')
+        cleaned = strip_unverified_entity_links(cleaned, user) if user.present?
         cleaned.gsub!(/ {2,}([.,;:!?])/, '\1')
         cleaned.strip
+      end
+
+      def strip_unverified_entity_links(text, user)
+        pattern = /\[([^\]]+)\]\(((?:atomicos:\/\/|\/)(atoms|spaces|contacts)\/([^)\s?#]+))\)/i
+        matches = text.scan(pattern)
+        return text if matches.empty?
+
+        atom_ids = []
+        space_ids = []
+        contact_ids = []
+        matches.each do |_label, _url, kind, raw_id|
+          next unless raw_id.match?(UUID_REGEX)
+
+          case kind.downcase
+          when "atoms" then atom_ids << raw_id
+          when "spaces" then space_ids << raw_id
+          when "contacts" then contact_ids << raw_id
+          end
+        end
+
+        valid_atoms = atom_ids.any? ? user.atoms.kept.where(id: atom_ids.uniq).pluck(:id).to_set : Set.new
+        valid_spaces = space_ids.any? ? user.categories.kept.where(id: space_ids.uniq).pluck(:id).to_set : Set.new
+        valid_contacts = contact_ids.any? ? user.contacts.kept.where(id: contact_ids.uniq).pluck(:id).to_set : Set.new
+
+        text.gsub(pattern) do
+          label = Regexp.last_match(1)
+          url = Regexp.last_match(2)
+          kind = Regexp.last_match(3).downcase
+          target_id = Regexp.last_match(4)
+
+          verified = case kind
+          when "atoms" then valid_atoms.include?(target_id)
+          when "spaces" then valid_spaces.include?(target_id)
+          when "contacts" then valid_contacts.include?(target_id)
+          else false
+          end
+
+          verified ? "[#{label}](#{url})" : label
+        end
       end
     end
   end

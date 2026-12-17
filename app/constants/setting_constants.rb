@@ -573,7 +573,8 @@ module SettingConstants
       value_type: ValueType::INTEGER,
       default_value: "500",
       required: true,
-      min: 1
+      min: 1,
+      is_public: true
     },
     {
       key: Keys::MEDIA_MAX_IMAGE_SIZE_MB,
@@ -583,7 +584,8 @@ module SettingConstants
       value_type: ValueType::INTEGER,
       default_value: "10",
       required: true,
-      min: 1
+      min: 1,
+      is_public: true
     },
     {
       key: Keys::MEDIA_MAX_OTHER_SIZE_MB,
@@ -593,7 +595,8 @@ module SettingConstants
       value_type: ValueType::INTEGER,
       default_value: "30",
       required: true,
-      min: 1
+      min: 1,
+      is_public: true
     },
     {
       key: Keys::MEDIA_VIDEO_CRF,

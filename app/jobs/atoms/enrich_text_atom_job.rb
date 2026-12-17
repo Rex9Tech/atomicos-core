@@ -32,7 +32,15 @@ class Atoms::EnrichTextAtomJob < ApplicationJob
     return if atom.nil?
 
     source_text = atom.note.to_s.strip
-    if source_text.blank?
+    attachment_texts = atom.assets.kept.filter_map do |asset|
+      content = asset.extracted_text.to_s.strip
+      next if content.blank?
+
+      label = Asset.clean_title(asset.title.presence || asset.name, type: asset.type, format: asset.format, storage_key: asset.storage_key)
+      "[Attached file: #{label}]\n#{content.truncate(8_000)}"
+    end
+    combined_input = [ source_text.presence, attachment_texts.presence&.join("\n\n") ].compact.join("\n\n")
+    if combined_input.blank?
       finalize_without_ai!(atom)
       return
     end
@@ -44,7 +52,7 @@ class Atoms::EnrichTextAtomJob < ApplicationJob
 
     result = Ai::RunService.execute_summarize(
       user: atom.user,
-      text: source_text,
+      text: combined_input,
       locale: locale,
       timezone: atom.metadata.timezone,
       user_notes: nil,
@@ -86,6 +94,8 @@ class Atoms::EnrichTextAtomJob < ApplicationJob
     end
 
     atom.update!(updates)
+    people = Array(updates[:entities]&.dig("people"))
+    Contacts::SyncService.link_named_people!(atom: atom, names: people)
     broadcast_atom_updated(atom)
   end
 

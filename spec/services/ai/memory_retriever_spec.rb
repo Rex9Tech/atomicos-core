@@ -196,5 +196,33 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include("scope: workspace")
       expect(context).to include("/atoms/#{general_atom.id}")
     end
+
+    it "recalls and serializes extracted text from attached documents and images" do
+      atom = Atom.create!(
+        user: user,
+        title: "QA Planning Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED
+      )
+      atom.assets.create!(
+        name: "qa_plan.pdf",
+        title: "AtomicOS QA Plan",
+        type: AssetConstants::AssetType::ATTACHMENT,
+        format: AssetConstants::AssetFormat::DOC,
+        extension: "pdf",
+        storage_key: "uploads/qa_plan.pdf",
+        url: "https://storage.example.com/qa_plan.pdf",
+        extracted_text: "Milestone gate: verify multi-speaker diarization and offline queue before launch."
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "What does the QA plan say about diarization?"
+      )
+
+      expect(context).to include("/atoms/#{atom.id}")
+      expect(context).to include("AtomicOS QA Plan")
+      expect(context).to include("verify multi-speaker diarization")
+    end
   end
 end

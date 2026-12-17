@@ -3176,6 +3176,18 @@ module Openapi
                           parameters: [ path_parameter(:id) ], errors: [ 401, 403, 404 ])
       }
 
+      # ===== CONTACTS =====
+      paths["/v1/contacts"] = {
+        get: operation(tags: "Contacts", summary: "List workspace contacts",
+                       parameters: [ query_parameter(:search, type: :string) ],
+                       errors: [ 401 ])
+      }
+      paths["/v1/contacts/{id}"] = {
+        get: operation(tags: "Contacts", summary: "Get workspace contact details and linked atoms",
+                       parameters: [ path_parameter(:id) ],
+                       errors: [ 401, 404 ])
+      }
+
       # ===== RECORDINGS =====
       paths["/v1/recordings"] = {
         post: operation(tags: "Recordings", summary: "Start a recording session", success: 201,

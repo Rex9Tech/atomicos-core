@@ -99,6 +99,7 @@ module IamConstants
       { resource: Resource::RECORDINGS, actions: Action::ALL },
       { resource: Resource::ATOMS, actions: Action::ALL },
       { resource: Resource::CATEGORIES, actions: Action::ALL },
+      { resource: Resource::CONTACTS, actions: [ Action::READ ] },
       { resource: Resource::FEEDBACKS, actions: [ Action::CREATE, Action::READ ] },
       { resource: Resource::NOTIFICATIONS, actions: [ Action::READ, Action::UPDATE, Action::DELETE ] },
       { resource: Resource::USER_NOTIFICATIONS, actions: [ Action::READ, Action::DELETE ] },

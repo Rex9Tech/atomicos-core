@@ -16,7 +16,10 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
     Atom.kept
         .where(
           status: AtomConstants::Status::PROCESSING,
-          recording_status: AtomConstants::RecordingStatus::COMPLETED
+          recording_status: [
+            AtomConstants::RecordingStatus::COMPLETED,
+            AtomConstants::RecordingStatus::PROCESSING
+          ]
         )
         .where("updated_at < ?", STUCK_AFTER.ago)
         .find_each do |atom|

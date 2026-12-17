@@ -128,6 +128,53 @@ module Contacts
         contact
       end
 
+      def link_named_people!(atom:, names:, source: ContactConstants::Source::MENTION)
+        return [] if atom.nil? || atom.user.nil?
+
+        owner = atom.user
+        owner_email = owner.email.to_s.strip.downcase
+        owner_name = owner.name.to_s.strip
+        met_at = atom.meeting_started_at || atom.created_at || Time.current
+        effective_source = ContactConstants::Source::ALL.include?(source.to_s) ? source.to_s : ContactConstants::Source::MENTION
+
+        candidates = Array(names).filter_map { |raw| raw.to_s.strip.first(ContactConstants::MAX_DISPLAY_NAME_LENGTH).presence }.uniq(&:downcase)
+        return [] if candidates.empty?
+
+        kept_contacts = owner.contacts.kept.includes(:linked_user).to_a
+        attached = []
+
+        candidates.each do |candidate|
+          next if SpeechService::SpeakerNamer.placeholder?(candidate)
+          next if owner_name.present? && candidate.casecmp?(owner_name)
+          next if owner_email.present? && candidate.downcase == owner_email
+
+          contact = match_named_contact(owner: owner, kept_contacts: kept_contacts, candidate: candidate)
+          restore_discarded_contact(contact)
+          if contact.last_met_at.nil? || (met_at && met_at > contact.last_met_at)
+            contact.last_met_at = met_at
+          end
+          contact.save!
+          kept_contacts << contact unless kept_contacts.any? { |existing| existing.id == contact.id }
+
+          atom_contact = atom.atom_contacts.with_discarded.find_or_initialize_by(contact: contact)
+          atom_contact.undiscarded_at = Time.current if atom_contact.discarded?
+          atom_contact.discarded_at = nil
+          atom_contact.source = effective_source if atom_contact.new_record? || atom_contact.source.blank?
+          atom_contact.save!
+          attached << atom_contact
+        end
+
+        total_contacts = atom.atom_contacts.kept.count + 1
+        if total_contacts > atom.participants_count.to_i
+          atom.update!(participants_count: total_contacts)
+        end
+
+        attached
+      rescue StandardError => e
+        Rails.logger.warn("[Contacts::SyncService] link_named_people! failed for atom #{atom&.id}: #{e.message}")
+        []
+      end
+
       def link_user!(user)
         return 0 unless user.present? && user.kept? && user.confirmed? && user.email.present?
 
@@ -221,6 +268,36 @@ module Contacts
 
         contact.save!
         contact
+      end
+
+      def match_named_contact(owner:, kept_contacts:, candidate:)
+        email_match = candidate.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i)&.to_s&.downcase
+        if email_match.present?
+          existing = owner.contacts.with_discarded.find_by("LOWER(email) = ?", email_match)
+          return existing if existing
+
+          matched_user = User.kept.where.not(confirmed_at: nil).find_by("LOWER(email) = ?", email_match)
+          display = candidate.sub(email_match, "").gsub(/[<>()]/, "").strip.presence
+          return owner.contacts.new(email: email_match, display_name: display, linked_user: matched_user)
+        end
+
+        lowered = candidate.downcase
+        exact = kept_contacts.find do |contact|
+          contact.display_name.to_s.strip.downcase == lowered ||
+            contact.resolved_display_name.to_s.strip.downcase == lowered
+        end
+        return exact if exact
+
+        # Safe unambiguous first-name match against existing contacts (e.g. "Harris" -> "Harris Htun").
+        unless lowered.include?(" ")
+          first_name_matches = kept_contacts.select do |contact|
+            contact.resolved_display_name.to_s.strip.downcase.split(/\s+/).first == lowered
+          end
+          return first_name_matches.first if first_name_matches.one?
+        end
+
+        owner.contacts.with_discarded.find_by("LOWER(display_name) = ?", lowered) ||
+          owner.contacts.new(display_name: candidate)
       end
 
       def should_update_display_name?(existing_name, candidate_name)

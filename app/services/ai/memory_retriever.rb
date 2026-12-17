@@ -125,7 +125,7 @@ module Ai
       end
 
       def collect_records(user:, query:, room:, atom_id:, date_range:)
-        base_scope = user.atoms.kept.includes(:transcripts, :category, atom_contacts: { contact: :linked_user })
+        base_scope = user.atoms.kept.includes(:transcripts, :category, :assets, atom_contacts: { contact: :linked_user })
         total_workspace_atoms = user.atoms.kept.count
         room_category = room&.category
         preferred_category_id = (room_category.present? && room_category.kept? && !room_category.general?) ? room_category.id : nil
@@ -269,7 +269,20 @@ module Ai
                                   .distinct
                                   .pluck(:id)
 
-        (fts_ids + keyword_ids + ilike_ids + transcript_ids + contact_ids + linked_contact_ids).uniq
+        asset_likes = terms.map do
+          "(assets.extracted_text ILIKE ? OR assets.title ILIKE ? OR assets.name ILIKE ?)"
+        end.join(" OR ")
+        asset_binds = terms.flat_map do |term|
+          pattern = "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
+          [ pattern, pattern, pattern ]
+        end
+        asset_ids = scope.joins(:assets)
+                         .where(assets: { discarded_at: nil })
+                         .where(asset_likes, *asset_binds)
+                         .distinct
+                         .pluck(:id)
+
+        (fts_ids + keyword_ids + ilike_ids + transcript_ids + contact_ids + linked_contact_ids + asset_ids).uniq
       end
 
       def rank_atoms(atoms, terms, preferred_category_id: nil)
@@ -289,7 +302,8 @@ module Ai
         body_down = [
           atom.note.to_s,
           Array(atom.summary_blocks).map(&:to_s).join(" "),
-          atom.transcripts.map(&:text).join(" ")
+          atom.transcripts.map(&:text).join(" "),
+          atom.assets.filter_map { |asset| next if asset.discarded?; "#{asset.title} #{asset.extracted_text}" }.join(" ")
         ].join(" ").downcase
 
         score = 0
@@ -362,7 +376,8 @@ module Ai
           fields::SMART_NOTES        => smart_notes,
           fields::NOTE               => atom.note.to_s.strip.truncate(max_summary),
           fields::SUMMARY            => summary.truncate(max_summary),
-          fields::TRANSCRIPT_EXCERPT => excerpt
+          fields::TRANSCRIPT_EXCERPT => excerpt,
+          fields::ATTACHMENTS        => attachment_summaries_for(atom, query).presence
         }.compact_blank
       end
 
@@ -412,6 +427,41 @@ module Ai
         end
 
         (verified + people + transcript_speakers).reject(&:blank?).uniq.first(10)
+      end
+
+      def attachment_summaries_for(atom, query)
+        search_terms = extract_search_terms(query)
+        atom.assets.filter_map do |asset|
+          next if asset.discarded?
+          next if asset.type == AssetConstants::AssetType::THUMBNAIL || asset.type == AssetConstants::AssetType::SUBTITLE
+
+          title = Asset.clean_title(
+            asset.title.presence || asset.name,
+            type: asset.type,
+            format: asset.format,
+            storage_key: asset.storage_key
+          )
+          text = asset.extracted_text.to_s.strip
+          next if title.blank? && text.blank?
+
+          snippet = if text.blank?
+            nil
+          elsif search_terms.any?
+            matched_line = text.lines.find do |line|
+              down = line.downcase
+              search_terms.any? { |term| down.include?(term) }
+            end
+            (matched_line.presence || text).strip.truncate(AiConstants::Memory::MAX_SUMMARY_CHARS)
+          else
+            text.truncate(AiConstants::Memory::MAX_SUMMARY_CHARS)
+          end
+
+          {
+            "name" => title,
+            "format" => asset.format,
+            "content" => snippet
+          }.compact_blank
+        end
       end
 
       def transcript_excerpt(atom, query)

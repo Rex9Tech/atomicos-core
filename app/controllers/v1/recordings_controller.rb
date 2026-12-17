@@ -417,7 +417,7 @@ class V1::RecordingsController < V1::ApplicationController
 
     if full_transcript.present?
       if defer_summary_for_audio
-        Recordings::SummarizeFallbackJob.set(wait: 3.minutes).perform_later(atom.id, request_summary_locale)
+        Recordings::SummarizeFallbackJob.set(wait: 90.seconds).perform_later(atom.id, request_summary_locale)
       else
         job_transcript = atom.transcripts.exists? ? nil : full_transcript
         Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)

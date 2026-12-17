@@ -536,6 +536,9 @@ Rails.application.routes.draw do
     # ===== CATEGORIES (personal taxonomy; every user manages their own) =====
     resources :categories, only: %i[index create update destroy]
 
+    # ===== CONTACTS (personal workspace people across meetings and notes) =====
+    resources :contacts, only: %i[index show]
+
     # ===== RECORDINGS =====
     resources :recordings, only: %i[create show update] do
       member do

@@ -6,7 +6,7 @@ module AiConstants
     TOON_FENCE         = "\x60\x60\x60"
     SUMMARIZE          = "Summarize the following text concisely:"
     SUMMARIZE_MARKDOWN = <<~PROMPT
-      Summarize the following content into a concise, scannable markdown summary. Use a short bold heading, bullet points for key facts, and bold for important terms and numbers. Keep it tight.
+      Summarize the following content into a concise, scannable markdown summary. Use a short bold heading, bullet points for key facts, and bold for important terms and numbers. Keep it tight. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
       Write ALL explanations, headings, and bullet points in %{language}, regardless of what language(s) were spoken in the meeting.
       Preserve important original-language technical terms, proper nouns, product/brand names, numbers, and key phrases accurately in their original language/script where helpful for the record (e.g., keep key English terms in a Burmese summary, or key original-language phrases in an English summary).
 
@@ -82,7 +82,7 @@ module AiConstants
       Prioritize those user notes: anchor headings and bullet points around topics, names, numbers, and questions the user highlighted, and enrich them with concrete facts, decisions, and timelines from the transcript.
     PROMPT
     PREP_BRIEF = <<~PROMPT
-      You are Atom preparing a sharp 30-second pre-meeting brief in %{language}.
+      You are Atom preparing a sharp 30-second pre-meeting brief in %{language}. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
       Given recent related notes/meetings and open action items, return ONLY a TOON block (never JSON) with a concise overview summary and up to 3 actionable bullets (specific names, last decisions, pending follow-ups):
       #{TOON_FENCE}toon
       summary: One-sentence recap of where things left off
@@ -90,7 +90,7 @@ module AiConstants
       #{TOON_FENCE}
     PROMPT
     FOLLOW_UP_DRAFT = <<~PROMPT
-      You are Atom drafting a crisp, ready-to-send post-meeting follow-up message in %{language}.
+      You are Atom drafting a crisp, ready-to-send post-meeting follow-up message in %{language}. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
       Based on the atom summary, user notes, and action items, return ONLY a TOON block (never JSON) with a concise subject line and warm, clear body covering key decisions and next steps:
       #{TOON_FENCE}toon
       subject: Follow-up: Next steps from our sync
@@ -606,6 +606,7 @@ module AiConstants
       SMART_NOTES        = "smart_notes".freeze
       SUMMARY            = "summary".freeze
       TRANSCRIPT_EXCERPT = "transcript_excerpt".freeze
+      ATTACHMENTS        = "attachments".freeze
     end
   end
 

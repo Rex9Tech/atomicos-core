@@ -53,6 +53,37 @@ RSpec.describe "V1::Atoms", type: :request do
       expect(response).to have_http_status(:ok)
       expect(Atom.kept.find_by(id: atom_id)).to be_nil
     end
+
+    it "keeps meeting timestamps immutable while allowing date updates on note atoms" do
+      original_time = Time.zone.parse("2026-12-17T10:00:00Z")
+      attempted_time = "2026-12-18T12:00:00Z"
+      meeting = user.atoms.create!(
+        title: "Recorded Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: original_time
+      )
+      note = user.atoms.create!(
+        title: "Planned Note",
+        source: AtomConstants::Source::NOTE,
+        status: AtomConstants::Status::PROCESSING
+      )
+
+      put "/v1/atoms/#{meeting.id}", params: {
+        atom: { title: "Recorded Sync v2", meeting_started_at: attempted_time }
+      }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(meeting.reload.title).to eq("Recorded Sync v2")
+      expect(meeting.meeting_started_at).to eq(original_time)
+
+      put "/v1/atoms/#{note.id}", params: {
+        atom: { meeting_started_at: attempted_time }
+      }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(note.reload.meeting_started_at).to eq(Time.zone.parse(attempted_time))
+    end
   end
 
   describe "GET /v1/atoms/:id/speaker-suggestions" do

@@ -18,6 +18,7 @@ my:
     asset_not_found: "ဖိုင် မတွေ့ပါ"
     asset_attached: "ဖိုင် ချိတ်ဆက်ပြီးပါပြီ"
     asset_detached: "ဖိုင် ဖယ်ရှားပြီးပါပြီ"
+    video_attachment_unsupported: "ဗီဒီယိုဖိုင် ပူးတွဲတင်ခြင်းကို မပံ့ပိုးသေးပါ။ PDF၊ Office စာရွက်စာတမ်း၊ စာသား သို့မဟုတ် ပုံဖိုင်များကိုသာ တင်ပါ။"
     assets_fetched: "ဖိုင်များ"
     default_audio_title: "အသံဖမ်းတစ်ခု"
     default_url_title: "URL မှ"
