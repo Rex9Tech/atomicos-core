@@ -166,6 +166,7 @@ Rails.application.routes.draw do
     # Requires admin role (with `_admin` suffix) + resource permissions.
     namespace :admin do
       scope "/assets/uploads", controller: :asset_uploads do
+        post "", action: :create_upload
         post :init, action: :create_init
         post ":id/parts", action: :create_parts
         post ":id/complete", action: :create_complete
@@ -175,7 +176,6 @@ Rails.application.routes.draw do
       # API-only: no new/edit needed
       resources :assets, only: %i[index show update destroy] do
         collection do
-          post :create_upload, path: "upload"
           get :read_storage_stats, path: "storage_stats"
           delete :destroy_bin, path: "bin"
           post :discard_batch
@@ -426,6 +426,7 @@ Rails.application.routes.draw do
 
     # ===== ASSETS / MEDIA =====
     scope "/assets/uploads", controller: :asset_uploads do
+      post "", action: :create_upload
       post :init, action: :create_init
       post ":id/parts", action: :create_parts
       post ":id/complete", action: :create_complete
@@ -433,21 +434,11 @@ Rails.application.routes.draw do
     end
 
     resources :assets, only: %i[index show create update destroy] do
-      collection do
-        post :create_upload, path: "upload"
-      end
-
       member do
         get :read_playback, path: "playback"
         get "subtitles/:subtitle_id", to: "assets#read_subtitle", as: :subtitle
       end
     end
-
-    # Legacy upload path kept for already-installed mobile builds, which POST
-    # to /v1/media/upload (ServerRoutes.uploadAsset). Canonical path going
-    # forward is /v1/assets/upload; both must stay served or background
-    # uploads (recordings audio, attachments) 404 on the device.
-    post "media/upload", to: "assets#create_upload"
 
     # ===== PAYMENTS - CLIENT =====
     namespace :payment do

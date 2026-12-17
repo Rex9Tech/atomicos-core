@@ -1690,11 +1690,6 @@ module Openapi
         customized: { type: :boolean },
         created_at: DATE_TIME,
         updated_at: DATE_TIME
-      ),
-      media_upload_request: object(
-        required: [ :file ],
-        file: { type: :string, format: :binary },
-        type: { type: :string, enum: AssetConstants::AssetType::ALL }
       )
     }.freeze
 
@@ -2184,14 +2179,14 @@ module Openapi
         }
       end
 
-      paths["/v1/assets/upload"] = {
+      paths["/v1/assets/uploads"] = {
         post: operation(tags: "Media", summary: "Upload and persist an asset",
                         description: "Stores the upload immediately. Compressible media and SVG-to-PNG conversion are processed asynchronously by the dedicated media queue. Upload limits are selected independently for video, audio, image, and other formats.",
                         success: 201,
                         body: ref(:asset_upload_request), errors: [ 401, 422, 500 ],
                         success_schema: ref(:asset_upload_response))
       }
-      paths["/v1/assets/upload"][:post][:requestBody] = {
+      paths["/v1/assets/uploads"][:post][:requestBody] = {
         required: true,
         content: {
           "multipart/form-data" => {
@@ -2733,14 +2728,14 @@ module Openapi
                           body: ref(:id_batch_request), errors: [ 401, 403, 404, 422 ])
         }
       end
-      paths["/v1/admin/assets/upload"] = {
+      paths["/v1/admin/assets/uploads"] = {
         post: operation(tags: "Admin / Assets", summary: "Upload and persist an asset via admin",
                         description: "Stores the upload immediately. Compressible media and SVG-to-PNG conversion are processed asynchronously by the dedicated media queue. Upload limits are selected independently for video, audio, image, and other formats.",
                         success: 201,
                         body: ref(:asset_upload_request), errors: [ 401, 403, 422, 500 ],
                         success_schema: ref(:asset_upload_response))
       }
-      paths["/v1/admin/assets/upload"][:post][:requestBody] = {
+      paths["/v1/admin/assets/uploads"][:post][:requestBody] = {
         required: true,
         content: {
           "multipart/form-data" => {
@@ -3320,16 +3315,6 @@ module Openapi
       paths["/v1/payment/mmpay/session/{order_id}"] = {
         get: operation(tags: "Payments", summary: "Check MyanMyanPay checkout session status",
                        parameters: [ path_parameter(:order_id) ], errors: [ 401, 404 ])
-      }
-      paths["/v1/media/upload"] = {
-        post: operation(tags: "Media", summary: "Upload a media asset synchronously", success: 201,
-                        errors: [ 401, 403, 422 ])
-      }
-      paths["/v1/media/upload"][:post][:requestBody] = {
-        required: true,
-        content: {
-          "multipart/form-data" => { schema: ref(:media_upload_request) }
-        }
       }
       paths["/v1/feedbacks/featured"] = {
         get: operation(tags: "Feedbacks", summary: "List featured public feedbacks", security: [])

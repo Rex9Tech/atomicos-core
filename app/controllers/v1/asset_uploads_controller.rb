@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+# Owns all user-scoped asset upload endpoints (/v1/assets/uploads and
+# /v1/assets/uploads/*), kept separate from V1::AssetsController.
 class V1::AssetUploadsController < V1::ApplicationController
   include DirectAssetUploadable
 
