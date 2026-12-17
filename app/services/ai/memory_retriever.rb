@@ -350,7 +350,7 @@ module Ai
 
         {
           fields::LINK               => "/atoms/#{atom.id}",
-          fields::TITLE              => atom.title,
+          fields::TITLE              => atom.title.to_s.gsub(/\s+/, " ").strip,
           fields::SOURCE             => atom.source,
           fields::SPACE              => space&.name,
           fields::SPACE_LINK         => space_link,

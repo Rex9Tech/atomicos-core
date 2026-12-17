@@ -162,4 +162,44 @@ RSpec.describe Recordings::SummarizeAtomJob do
       )
     )
   end
+
+  it "tracks summarized_without_audio and allows forced re-summarization after late audio lands" do
+    atom = user.atoms.create!(
+      title: "Partial Opening",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED,
+      transcript_segments: [ { "speaker" => "Speaker 1", "text" => "Opening sentence." } ]
+    )
+
+    allow(CreditsService).to receive(:sufficient_credits?).and_return(true)
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**First**\n- Partial." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**First**\n- Partial.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, nil, "en")
+    expect(atom.reload.metadata.summarized_without_audio).to be(true)
+
+    atom.assets.create!(
+      name: "recovered.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/recovered.m4a",
+      url: "https://storage.example.com/recovered.m4a"
+    )
+    atom.metadata.diarized = true
+    atom.update!(
+      metadata: atom.metadata,
+      transcript_segments: [ { "speaker" => "Rex", "text" => "Full recovered recording." } ]
+    )
+
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Full Meeting**\n- Complete." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Full Meeting**\n- Complete.")
+
+    described_class.perform_now(atom.id, nil, "en", force: true)
+    atom.reload
+    expect(atom.title).to eq("Full Meeting")
+    expect(atom.metadata.summarized_without_audio).to be(false)
+  end
 end

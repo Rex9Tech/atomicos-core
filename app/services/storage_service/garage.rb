@@ -19,7 +19,9 @@ module StorageService
         access_key_id: AppConfig::S3_ACCESS_KEY,
         secret_access_key: AppConfig::S3_SECRET_KEY,
         region: AppConfig::S3_REGION,
-        force_path_style: true
+        force_path_style: true,
+        request_checksum_calculation: "when_required",
+        response_checksum_validation: "when_required"
       }
 
       @client = Aws::S3::Client.new(

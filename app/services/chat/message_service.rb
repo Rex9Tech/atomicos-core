@@ -384,12 +384,19 @@ module Chat
         cleaned.gsub!(/\s*\(\`?(?:memory_stats|memory_scope|total_matching_atoms|total_workspace_atoms|shown_atoms)\`?\)/i, "")
         cleaned.gsub!(/\s*\(\`?(?:id:\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\`?\)/i, "")
         cleaned.gsub!(/\s*\(\`?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\`?\)/, "")
+        # Collapse literal or real newlines inside markdown link labels before normalizing URLs.
+        cleaned.gsub!(/\[([^\]]+)\]\(/) do
+          label = Regexp.last_match(1).gsub(/\\r?\\n|\r?\n/, " ").gsub(/\s+/, " ").strip
+          "[#{label}]("
+        end
         # Unwrap backtick-wrapped markdown links/URLs and angle-bracket URLs, and normalize missing leading slashes or singular paths.
         cleaned.gsub!(/`(\[[^\]]+\]\([^)]+\))`/, '\1')
         cleaned.gsub!(/\]\(\s*[`<]([^`>\s]+)[`>]\s*\)/, '](\1)')
         cleaned.gsub!(/\]\((?:\/)?atoms?\/([^)\s]+)\)/i, '](/atoms/\1)')
         cleaned.gsub!(/\]\((?:\/)?(?:spaces?|molecules?|neurons?)\/([^)\s]+)\)/i, '](/spaces/\1)')
         cleaned.gsub!(/\]\((?:\/)?contacts?\/([^)\s]+)\)/i, '](/contacts/\1)')
+        # Strip placeholder template entity links like [Title](/atoms/<id>).
+        cleaned.gsub!(/\[([^\]]+)\]\((?:atomicos:\/\/|\/)?(?:atoms|spaces|contacts)\/<[^>]+>\)/i, '\1')
         # Never allow standalone dates or non-URL targets to render as fake clickable links.
         cleaned.gsub!(/\[(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s+\d{4})\]\([^)]+\)/i, '\1')
         cleaned.gsub!(/\[([^\]]+)\]\((?!\/|https?:\/\/|atomicos:\/\/|mailto:|tel:)[^)]+\)/i, '\1')

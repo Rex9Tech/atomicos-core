@@ -161,6 +161,37 @@ RSpec.describe "V1::Recordings", type: :request do
     )
   end
 
+  it "keeps atom processing without partial fallback summary when upload failure is transient (HTTP 503)" do
+    post "/v1/recordings", params: { title: "Transient Network Drop" }, headers: headers
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    post "/v1/recordings/#{recording_id}/transcripts", params: {
+      sequence_index: 0,
+      text: "Opening sentence before network hiccup."
+    }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    post "/v1/recordings/#{recording_id}/finish", params: { duration_secs: 140, has_audio: true }, headers: headers
+    expect(response).to have_http_status(:ok)
+
+    allow(NotificationService::Center).to receive(:notify).and_call_original
+
+    expect do
+      post "/v1/recordings/#{recording_id}/upload-failed", params: {
+        reason: "Upload failed (HTTP 503)",
+        status_code: 503,
+        file_size_bytes: 600_000,
+        duration_secs: 140
+      }, headers: headers
+    end.not_to have_enqueued_job(Recordings::SummarizeAtomJob)
+
+    expect(response).to have_http_status(:ok)
+    recording = Recording.find(recording_id)
+    expect(recording.metadata.upload_failure_status).to eq(503)
+    expect(recording.atom.reload.metadata.diarization_queued).to be(true)
+    expect(recording.atom.status).to eq(AtomConstants::Status::PROCESSING)
+  end
+
   it "registers incremental audio segments and enqueues segment assembly on finish or final segment" do
     post "/v1/recordings", params: { title: "Segmented Townhall" }, headers: headers
     recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
@@ -230,5 +261,21 @@ RSpec.describe "V1::Recordings", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(Recording.find(recording_id).metadata.audio_segments.size).to eq(2)
+  end
+
+  it "keeps caption-off recording atom in processing state while waiting for uploaded audio" do
+    post "/v1/recordings", params: { title: "Captions Off Session" }, headers: headers
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+
+    post "/v1/recordings/#{recording_id}/finish", params: {
+      duration_secs: 180,
+      has_audio: true,
+      transcript: ""
+    }, headers: headers
+
+    expect(response).to have_http_status(:ok)
+    atom = Recording.find(recording_id).atom
+    expect(atom.status).to eq(AtomConstants::Status::PROCESSING)
+    expect(atom.recording_status).to eq(AtomConstants::RecordingStatus::PROCESSING)
   end
 end

@@ -169,4 +169,73 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     expect(captured_refs).to include({ label: "Guts Official", pcm: "PCM_GUTS" })
     expect(atom.atom_contacts.kept.find_by!(contact: owner_contact).speaker_label).to eq("Guts Official")
   end
+
+  it "falls back to full audio transcription when diarization covers less than 35% of a long recording" do
+    atom = user.atoms.create!(
+      title: "Long Recording",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED,
+      duration_secs: 600,
+      metadata: { "diarization_queued" => true }
+    )
+    atom.assets.create!(
+      name: "long.wav",
+      title: "Long Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/long.wav",
+      url: "https://storage.example.com/long.wav"
+    )
+
+    job = described_class.new
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
+      [ { speaker: "Rex", text: "Intro only", start_s: 0.0, end_s: 15.0 } ]
+    )
+    allow(SpeechService::Client).to receive(:speech_to_text_from_file).and_return(
+      { text: "Complete full 10-minute meeting transcript recovered from audio." }
+    )
+
+    expect do
+      job.perform(atom.id, "en")
+    end.to have_enqueued_job(Recordings::SummarizeAtomJob).with(atom.id, nil, "en")
+
+    expect(atom.reload.transcript_segments.first["text"]).to eq("Complete full 10-minute meeting transcript recovered from audio.")
+  end
+
+  it "re-enqueues forced summarization when late audio arrives after a partial no-audio fallback summary" do
+    atom = user.atoms.create!(
+      title: "Late Audio Recovery",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED,
+      summary_blocks: [ { "type" => "summary", "text" => "Partial opening summary." } ],
+      metadata: { "diarization_queued" => true, "summarized_without_audio" => true }
+    )
+    atom.assets.create!(
+      name: "late.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      storage_key: "recordings/late.m4a",
+      url: "https://storage.example.com/late.m4a"
+    )
+
+    job = described_class.new
+    allow(job).to receive(:download_to_file) do |_asset, path|
+      File.binwrite(path, "RIFFDATA")
+      true
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
+      [ { speaker: "Rex", text: "Full two-minute conversation recovered.", start_s: 0.0, end_s: 120.0 } ]
+    )
+
+    expect do
+      job.perform(atom.id, "en")
+    end.to have_enqueued_job(Recordings::SummarizeAtomJob).with(atom.id, nil, "en", force: true)
+  end
 end

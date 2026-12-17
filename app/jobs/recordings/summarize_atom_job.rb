@@ -30,11 +30,12 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     )
   end
 
-  def perform(atom_id, transcript = nil, locale = nil)
+  def perform(atom_id, transcript = nil, locale = nil, force: false)
     atom = Atom.find_by(id: atom_id)
     return if atom.nil?
-    # Idempotent: a retried finish (or a second enqueue) never re-summarizes.
-    if atom.summary_blocks.present?
+    # Idempotent: a retried finish (or a second enqueue) never re-summarizes,
+    # unless late-arriving audio explicitly forces replacement of a partial summary.
+    if atom.summary_blocks.present? && !force
       if atom.status != AtomConstants::Status::COMPLETED
         atom.update!(status: AtomConstants::Status::COMPLETED)
         broadcast_atom_updated(atom)
@@ -84,6 +85,12 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     atom.metadata.failure_reason = nil
     atom.metadata.reminders = parsed.reminders if parsed.reminders.any?
     atom.metadata.smart_notes = parsed.smart_notes if parsed.smart_notes.any?
+    has_audio_asset = atom.assets
+                          .where(format: AssetConstants::AssetFormat::AUDIO)
+                          .where.not(type: AssetConstants::AssetType::ATTACHMENT)
+                          .exists?
+    atom.metadata.summarized_without_audio =
+      atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized && !has_audio_asset
 
     updates = {
       status: AtomConstants::Status::COMPLETED,
@@ -158,7 +165,11 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       return labelled if labelled.present?
     end
 
-    Recording::TranscriptService.full_text_for(atom).presence || fallback_transcript.to_s
+    Recording::TranscriptService.full_text_for(atom).presence ||
+      fallback_transcript.to_s.presence ||
+      Array(atom.transcript_segments).filter_map do |segment|
+        segment.is_a?(Hash) ? segment["text"].to_s.strip.presence : nil
+      end.join("\n\n")
   end
 
   def broadcast_atom_updated(atom)

@@ -333,7 +333,7 @@ class V1::AtomsController < V1::ApplicationController
     metadata.reminders = reminders if reminders.any?
 
     atom = current_user.atoms.create!(
-      title: permitted[:title].presence || note.to_s.truncate(50),
+      title: derive_explicit_or_text_title(permitted[:title], note),
       source: AtomConstants::Source::NOTE,
       note: note,
       summary_blocks: summary_blocks,
@@ -477,8 +477,7 @@ class V1::AtomsController < V1::ApplicationController
 
     should_enrich_text = text.present? && url.blank? && CreditsService.sufficient_credits?(current_user)
     atom = current_user.atoms.create!(
-      title: permitted[:title].presence ||
-             text.to_s.truncate(50).presence ||
+      title: derive_explicit_or_text_title(permitted[:title], text) ||
              atom_message(MessageService::Atom::DEFAULT_SHARE_TITLE),
       source: AtomConstants::Source::SHARE,
       note: text.presence,
@@ -864,6 +863,23 @@ class V1::AtomsController < V1::ApplicationController
 
   def from_note_params
     params.permit(:note, :title, :category_id, :summary, tasks: [])
+  end
+
+  def derive_explicit_or_text_title(explicit_title, raw_text, max_length: 60)
+    clean_explicit = explicit_title.to_s.gsub(/\s+/, " ").strip
+    return clean_explicit if clean_explicit.present?
+
+    derive_note_title(raw_text, max_length: max_length)
+  end
+
+  def derive_note_title(text, max_length: 60)
+    first_line = text.to_s.each_line.map { |line| line.gsub(/\A\s*(?:\#{1,6}\s+|[-*•]\s+)/, "").strip }.find(&:present?)
+    clean = first_line.to_s.gsub(/\s+/, " ").strip
+    return nil if clean.blank?
+    return clean if clean.length <= max_length
+
+    word_cut = clean.truncate(max_length, separator: /\s+/, omission: "").strip
+    word_cut.presence || clean.truncate(max_length, omission: "")
   end
 
   def build_summary_blocks(raw_summary)

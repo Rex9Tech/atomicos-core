@@ -148,6 +148,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     end
 
     if diarized_segments.present?
+      diarized_segments = Atoms::SpeakerVoiceContext.apply_solo_owner_identity(atom, diarized_segments)
       formatted_segments = diarized_segments.map do |segment|
         {
           "speaker" => segment[:speaker],
@@ -159,6 +160,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       speaker_count = formatted_segments.map { |seg| seg["speaker"] }.uniq.length
       summary_input = formatted_segments.map { |seg| "#{seg['speaker']}: #{seg['text']}" }.join("\n")
       atom.metadata.diarized = true
+      record_batch_diarize_transcribe_run(atom, asset, summary_input)
     else
       transcript = transcribe(asset, atom)
       raise "empty transcript" if transcript.blank?
@@ -207,10 +209,15 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       StorageService::Client.download(asset.storage_key, local_path)
       return nil unless File.exist?(local_path) && File.size(local_path).positive?
 
-      SpeechService::Diarizer.diarize_audio_file(
+      segments = SpeechService::Diarizer.diarize_audio_file(
         path: local_path,
-        language: atom.metadata.stt_language.presence
+        language: atom.metadata.stt_language.presence,
+        known_speakers: Atoms::SpeakerVoiceContext.known_speakers_for(atom),
+        reference_samples: Atoms::SpeakerVoiceContext.reference_samples_for(atom)
       )
+      return nil if Atoms::SpeakerVoiceContext.truncated_or_blank_segments?(atom, segments)
+
+      segments
     end
   rescue StandardError => e
     Rails.logger.warn("#{LOG_PREFIX} Inline audio diarization fell back to STT for atom #{atom.id}: #{e.message}")
@@ -318,10 +325,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    result = SpeechService::Client.speech_to_text_from_url(
-      audio_url: asset.url,
-      language: atom.metadata.stt_language.presence
-    )
+    result = fetch_and_transcribe_asset(asset, atom)
     latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
 
     if result[:error].present?
@@ -339,6 +343,44 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
 
     transcript
+  end
+
+  def fetch_and_transcribe_asset(asset, atom)
+    language = atom.metadata.stt_language.presence
+    if asset.storage_key.blank?
+      return SpeechService::Client.speech_to_text_from_url(audio_url: asset.url, language: language)
+    end
+
+    ext = asset.extension.presence || File.extname(asset.name.to_s).delete(".").presence || "m4a"
+    Dir.mktmpdir("atom-stt-") do |dir|
+      local_path = File.join(dir, "source.#{ext}")
+      StorageService::Client.download(asset.storage_key, local_path)
+      return { error: "empty downloaded audio asset" } unless File.exist?(local_path) && File.size(local_path).positive?
+
+      File.open(local_path, "rb") do |audio_file|
+        SpeechService::Client.speech_to_text_from_file(audio: audio_file, language: language)
+      end
+    end
+  rescue StorageService::Error => e
+    { error: e.message }
+  end
+
+  def record_batch_diarize_transcribe_run(atom, asset, summary_input)
+    route = SpeechService::Client.live_transcribe_route
+    run = Ai::RunService.start_transcribe(
+      user: atom.user,
+      provider: route[:provider],
+      model: route[:model],
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ASSET_UPLOAD
+      }
+    )
+    Ai::RunService.finish_transcribe(
+      run,
+      audio_seconds: resolve_audio_seconds(atom, asset, {}),
+      transcript_chars: summary_input.length
+    )
   end
 
   def resolve_audio_seconds(atom, asset, result)

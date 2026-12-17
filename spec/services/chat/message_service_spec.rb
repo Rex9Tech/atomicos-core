@@ -200,6 +200,7 @@ RSpec.describe Chat::MessageService do
         - `[Space Link](spaces/space-uuid-1)` and [Person](contact/contact-uuid-2)
         - [App Scheme](atomicos://atoms/atom-uuid-3)
         - [Sprint Review](<atomicos://atoms/abc-123>) and [Harris](`contacts/contact-9`)
+        - [Weekly Meeting\n\nMee](/atoms/atom-uuid-4) and [Template](/atoms/<id>)
         - [Broken Link](2026-12-09)
         - Source note (52f33926-366d-437b-9d25-08a1aee6c388)
       TEXT
@@ -213,6 +214,10 @@ RSpec.describe Chat::MessageService do
       expect(assistant.content).to include("[App Scheme](atomicos://atoms/atom-uuid-3)")
       expect(assistant.content).to include("[Sprint Review](atomicos://atoms/abc-123)")
       expect(assistant.content).to include("[Harris](/contacts/contact-9)")
+      expect(assistant.content).to include("[Weekly Meeting Mee](/atoms/atom-uuid-4)")
+      expect(assistant.content).not_to include("\\n\\nMee")
+      expect(assistant.content).not_to include("/atoms/<id>")
+      expect(assistant.content).to include("Template")
       expect(assistant.content).not_to include("`[Space Link]")
       expect(assistant.content).not_to include("](2026-12-09)")
       expect(assistant.content).to include("2026-12-09")

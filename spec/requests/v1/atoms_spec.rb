@@ -91,6 +91,23 @@ RSpec.describe "V1::Atoms", type: :request do
       post "/v1/atoms/from-share", params: { text: "Shared executive brief", url: "https://example.com/brief" }, headers: headers
       expect(response).to have_http_status(:created)
     end
+
+    it "derives a clean single-line note title without newlines or broken mid-word slices" do
+      post "/v1/atoms/from-note", params: {
+        note: "# Weekly Project Planning & Development\n\nMeeting notes about QA fixes"
+      }, headers: headers
+      expect(response).to have_http_status(:created)
+      title = response_data.dig("atom", "title")
+      expect(title).not_to include("\n")
+      expect(title).to eq("Weekly Project Planning & Development")
+
+      post "/v1/atoms/from-note", params: {
+        title: "Custom Title\nLine Two",
+        note: "Body content"
+      }, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response_data.dig("atom", "title")).to eq("Custom Title Line Two")
+    end
   end
 
   describe "non-admin IAM role enforcement" do

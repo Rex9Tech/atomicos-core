@@ -35,6 +35,7 @@ class Atom
     attribute :server_stt_queued, :boolean
     attribute :diarization_queued, :boolean
     attribute :diarized, :boolean
+    attribute :summarized_without_audio, :boolean
     attribute :failure_reason, :string
 
     validate :validate_reminders_shape

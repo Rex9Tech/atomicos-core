@@ -19,6 +19,20 @@ RSpec.describe StorageService::Garage do
     described_class.new
   end
 
+  describe "#initialize" do
+    it "disables default SDK CRC32 checksum headers for Garage compatibility" do
+      expect(Aws::S3::Client).to receive(:new).with(
+        hash_including(
+          force_path_style: true,
+          request_checksum_calculation: "when_required",
+          response_checksum_validation: "when_required"
+        )
+      ).twice.and_return(s3_client)
+
+      described_class.new
+    end
+  end
+
   describe "#url" do
     it "generates a presigned URL using the public endpoint and bucket" do
       presigner = double("Aws::S3::Presigner")

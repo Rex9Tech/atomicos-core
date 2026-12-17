@@ -324,6 +324,7 @@ class V1::RecordingsController < V1::ApplicationController
     )
 
     if atom.present? &&
+        terminal_upload_failure?(permitted, status_code) &&
         atom.status == AtomConstants::Status::PROCESSING &&
         atom.summary_blocks.blank? &&
         transcript_text_for(atom).present?
@@ -383,12 +384,12 @@ class V1::RecordingsController < V1::ApplicationController
       { "speaker" => SpeechService::SpeakerNamer.for_index(1), "text" => full_transcript }
     ] if full_transcript.present?
 
-    # Keep atom.status in "processing" while SummarizeAtomJob or segment
-    # assembly/transcription is queued so the UI never prematurely shows
-    # "Completed" or a Retry button before the AI summary lands. Only mark
-    # completed immediately when live captions were off and no segments exist.
-    awaiting_pipeline = full_transcript.present? || has_segments
-    updates[:recording_status] = if full_transcript.blank? && has_segments
+    # Keep atom.status in "processing" while SummarizeAtomJob, audio upload
+    # (including caption-off meetings), or segment assembly/transcription is
+    # queued so the UI never prematurely shows "Completed" or a Retry button.
+    audio_expected = ActiveModel::Type::Boolean.new.cast(has_audio)
+    awaiting_pipeline = full_transcript.present? || has_segments || audio_expected
+    updates[:recording_status] = if full_transcript.blank? && (has_segments || audio_expected)
       AtomConstants::RecordingStatus::PROCESSING
     else
       AtomConstants::RecordingStatus::COMPLETED
@@ -519,8 +520,15 @@ class V1::RecordingsController < V1::ApplicationController
     params.permit(:asset_id, :sequence_index, :duration_secs, :started_at_secs, :ended_at_secs, :is_final)
   end
 
+  TERMINAL_UPLOAD_STATUSES = [ 403, 404, 413, 422 ].freeze
+
+  def terminal_upload_failure?(permitted, status_code)
+    TERMINAL_UPLOAD_STATUSES.include?(status_code) ||
+      ActiveModel::Type::Boolean.new.cast(permitted[:terminal]) == true
+  end
+
   def upload_failed_params
-    params.permit(:reason, :status_code, :file_size_bytes, :duration_secs)
+    params.permit(:reason, :status_code, :file_size_bytes, :duration_secs, :terminal)
   end
 
   def recording_params

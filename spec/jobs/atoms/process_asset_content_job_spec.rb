@@ -25,7 +25,11 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       url: "https://storage.example.com/sync.m4a"
     )
 
-    allow(SpeechService::Client).to receive(:speech_to_text_from_url).and_return(
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "AUDIO")
+      path
+    end
+    allow(SpeechService::Client).to receive(:speech_to_text_from_file).and_return(
       { text: "Let us finalize the ManU budget and meet again later." }
     )
     summary_text = <<~SUMMARY
@@ -289,5 +293,94 @@ RSpec.describe Atoms::ProcessAssetContentJob do
         send_push: true
       )
     )
+  end
+
+  it "downloads internal storage audio and charges transcribe credits when diarization succeeds" do
+    user.update!(name: "Harris Owner", voice_sample: "b3duZXJfY2xpcA==")
+    atom = user.atoms.create!(
+      title: "Caption-Off Sync",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING,
+      duration_secs: 240
+    )
+    atom.assets.create!(
+      name: "caption-off.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      duration_secs: 240,
+      storage_key: "recordings/caption-off.m4a",
+      url: "https://storage.example.com/caption-off.m4a"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "AUDIO")
+      path
+    end
+    allow(SpeechService::VoiceSampleService).to receive(:decode_to_pcm)
+      .with("b3duZXJfY2xpcA==")
+      .and_return("PCM_OWNER")
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
+      [ { speaker: "Blazing Fox", text: "Reviewed long roadmap.", start_s: 0.0, end_s: 230.0 } ]
+    )
+    allow(Ai::RunService).to receive(:start_transcribe).and_call_original
+    allow(Ai::RunService).to receive(:finish_transcribe).and_call_original
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Roadmap**\n- Reviewed." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Roadmap**\n- Reviewed.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    expect(SpeechService::Diarizer).to have_received(:diarize_audio_file).with(
+      hash_including(
+        known_speakers: array_including("Harris Owner"),
+        reference_samples: array_including({ label: "Harris Owner", pcm: "PCM_OWNER" })
+      )
+    )
+    expect(Ai::RunService).to have_received(:finish_transcribe).with(
+      anything,
+      hash_including(audio_seconds: 240.0)
+    )
+    expect(atom.reload.transcript_segments.first["speaker"]).to eq("Harris Owner")
+  end
+
+  it "falls back from truncated diarization to full internal audio transcription" do
+    atom = user.atoms.create!(
+      title: "Multi-Hour Audio",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING,
+      duration_secs: 3600
+    )
+    atom.assets.create!(
+      name: "two-hour.m4a",
+      title: "Voice Recording",
+      format: AssetConstants::AssetFormat::AUDIO,
+      type: AssetConstants::AssetType::GENERAL,
+      duration_secs: 3600,
+      storage_key: "recordings/two-hour.m4a",
+      url: "https://storage.example.com/two-hour.m4a"
+    )
+
+    allow(StorageService::Client).to receive(:download) do |_key, path|
+      File.binwrite(path, "AUDIO")
+      path
+    end
+    allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
+      [ { speaker: "Rex", text: "Just the intro.", start_s: 0.0, end_s: 60.0 } ]
+    )
+    allow(SpeechService::Client).to receive(:speech_to_text_from_file).and_return(
+      { text: "Complete full-hour transcript from internal object storage." }
+    )
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Hour Summary**\n- Complete." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Hour Summary**\n- Complete.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    expect(SpeechService::Client).to have_received(:speech_to_text_from_file)
+    expect(atom.reload.transcript_segments.first["text"]).to eq("Complete full-hour transcript from internal object storage.")
+    expect(atom.status).to eq(AtomConstants::Status::COMPLETED)
   end
 end
