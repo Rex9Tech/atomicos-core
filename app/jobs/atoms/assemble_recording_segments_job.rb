@@ -16,6 +16,16 @@ module Atoms
       recording = ::Recording.find_by(id: job.arguments.first)
       locale = job.arguments[1]
       atom = recording&.atom
+      Rails.error.report(
+        error,
+        handled: true,
+        context: {
+          job: job.class.name,
+          stage: "segment_assembly",
+          recording_id: job.arguments.first,
+          atom_id: atom&.id
+        }.compact
+      )
       if atom.present?
         atom.metadata.diarization_queued = false
         atom.update(metadata: atom.metadata)

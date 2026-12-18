@@ -66,7 +66,8 @@ class V1::Chat::MessagesController < V1::ApplicationController
         context: create_params[:context],
         system_prompt: create_params[:system_prompt],
         atom_id: create_params[:atom_id],
-        atom_title: create_params[:atom_title]
+        atom_title: create_params[:atom_title],
+        calendar_snapshot: create_params[:calendar_snapshot]
       )
       serialized_messages = Chat::MessageSerializer.collection(result.messages)
 
@@ -177,7 +178,10 @@ class V1::Chat::MessagesController < V1::ApplicationController
   end
 
   def create_params
-    params.permit(:message, :room_id, :profile_key, :ai, :context, :system_prompt, :atom_id, :atom_title)
+    params.permit(
+      :message, :room_id, :profile_key, :ai, :context, :system_prompt, :atom_id, :atom_title,
+      AiConstants::Calendar::PERMITTED_SNAPSHOT_PARAM
+    )
   end
 
   def update_params

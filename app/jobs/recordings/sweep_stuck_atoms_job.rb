@@ -73,6 +73,16 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
       if atom.duration_secs.to_i.positive?
+        Rails.error.report(
+          StandardError.new("No transcript or audio arrived within grace window (#{atom.duration_secs}s meeting)"),
+          handled: true,
+          context: {
+            job: self.class.name,
+            stage: "empty_recording",
+            atom_id: atom.id,
+            recording_id: atom.recording&.id
+          }.compact
+        )
         NotificationService::Center.recording_failure_alert(
           user: atom.user,
           stage: "empty_recording",

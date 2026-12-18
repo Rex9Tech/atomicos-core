@@ -275,5 +275,50 @@ RSpec.describe Ai::MemoryRetriever do
       expect(burmese_query).to include("Product Sync")
       expect(burmese_query).to include("matching: 0")
     end
+
+    it "resolves fixed UTC offsets (+07:00 / +06:30), Burmese tonight, and keeps old tomorrow-notes out of tomorrow recall" do
+      travel_to Time.utc(2026, 12, 18, 11, 27, 0) do
+        old_atom = Atom.create!(
+          user: user,
+          title: "Last Week Meeting",
+          summary_blocks: [ { "type" => "summary", "text" => "We will hold tomorrow's meeting at 10 PM." } ],
+          source: AtomConstants::Source::MEETING,
+          status: AtomConstants::Status::COMPLETED,
+          created_at: Time.utc(2026, 12, 11, 5, 0)
+        )
+        tomorrow_atom = Atom.create!(
+          user: user,
+          title: "Saturday Sync",
+          summary_blocks: [ { "type" => "summary", "text" => "Agenda finalized." } ],
+          source: AtomConstants::Source::MEETING,
+          status: AtomConstants::Status::COMPLETED,
+          created_at: Time.utc(2026, 12, 19, 3, 0)
+        )
+
+        tonight_range = described_class.extract_date_range(
+          "ဒီည meeting ဘယ်နှခု ကျန်သေးလဲ",
+          reference_time: Time.current,
+          timezone: "+07:00"
+        )
+        expect(tonight_range.begin).to eq(Time.utc(2026, 12, 17, 17, 0))
+        expect(tonight_range.end).to be_within(1.second).of(Time.utc(2026, 12, 18, 16, 59, 59))
+
+        yangon_range = described_class.extract_date_range(
+          "today",
+          reference_time: Time.current,
+          timezone: "+06:30"
+        )
+        expect(yangon_range.begin).to eq(Time.utc(2026, 12, 17, 17, 30))
+
+        tomorrow_toon = described_class.build_toon_context(
+          user: user,
+          query: "What is my tomorrow meeting?",
+          timezone: "+07:00"
+        )
+        expect(tomorrow_toon).to include("Saturday Sync")
+        expect(tomorrow_toon).not_to include("Last Week Meeting")
+        expect(old_atom.id).not_to eq(tomorrow_atom.id)
+      end
+    end
   end
 end

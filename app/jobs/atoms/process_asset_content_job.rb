@@ -25,15 +25,17 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     if atom
       atom.update(status: AtomConstants::Status::FAILED)
       broadcast_failed(atom)
-      NotificationService::Center.recording_failure_alert(
-        user: atom.user,
-        stage: "asset_processing",
-        reason: error.message,
-        atom: atom,
-        recording: atom.recording,
-        notify_user: false
-      )
     end
+    Rails.error.report(
+      error,
+      handled: true,
+      context: {
+        job: job.class.name,
+        stage: "asset_processing",
+        atom_id: job.arguments.first,
+        recording_id: atom&.recording&.id
+      }.compact
+    )
     Rails.logger.error(
       "#{LOG_PREFIX} Gave up on atom #{job.arguments.first}: #{error.message}"
     )

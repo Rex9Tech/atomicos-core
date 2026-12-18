@@ -5,8 +5,29 @@
 # Enforces Constitutional Law U10 (Strict UTC Transport) & Law U14 (Clean Parameter Contracts).
 class TimeService
   TIMEZONE = AppConfig::SERVER_TIMEZONE
+  OFFSET_REGEX = /\A([+-])(\d{2}):(\d{2})\z/.freeze
 
   class << self
+    # Resolves an IANA zone name or numeric UTC offset (`+07:00`, `+06:30`)
+    # into an ActiveSupport::TimeZone (falling back to UTC).
+    def resolve_zone(timezone)
+      return timezone if timezone.is_a?(ActiveSupport::TimeZone)
+
+      candidate = timezone.to_s.strip
+      return ActiveSupport::TimeZone["UTC"] if candidate.blank?
+
+      named = ActiveSupport::TimeZone[candidate]
+      return named if named
+
+      if (match = candidate.match(OFFSET_REGEX))
+        sign = match[1] == "-" ? -1 : 1
+        offset_seconds = sign * ((match[2].to_i * 3600) + (match[3].to_i * 60))
+        return ActiveSupport::TimeZone[offset_seconds] || ActiveSupport::TimeZone.create(candidate, offset_seconds)
+      end
+
+      ActiveSupport::TimeZone["UTC"]
+    end
+
     # Current time in configured server timezone (ActiveSupport::TimeWithZone)
     def current
       Time.current

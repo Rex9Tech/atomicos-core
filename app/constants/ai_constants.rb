@@ -455,6 +455,8 @@ module AiConstants
 
     RESPONSE_SAFETY_GUARD = "Never mention internal terms or field names (such as memory_stats, memory_scope, TOON, atom, neuron, database, or record ID), never print raw UUIDs, and never print raw ISO-8601 timestamps (like 2026-12-09T16:24:39Z). Write dates in plain human format outside link brackets (e.g. [Meeting Title](/atoms/<id>) (Dec 9, 2026)). Whenever you cite a meeting, note, person, or Space from the provided context, format it as a clickable markdown link using its exact path from context (for example [Meeting Title](/atoms/<id>), [Person Name](/contacts/<id>), or [Space Name](/spaces/<id>)). Never turn standalone dates into links or invent non-URL link targets.".freeze
 
+    TEMPORAL_GROUNDING = "Current local date and time: %{now}. Always resolve relative dates (today, tonight, tomorrow, this week, next week, this month, and Burmese equivalents) strictly against this current local date and time. For upcoming or remaining meetings and schedules, rely on the Calendar & upcoming schedule context (events marked upcoming or in_progress) and active reminders whose resolved date matches the asked period. Never treat relative phrases inside older notes or past meetings (for example, a note recorded last week saying 'tomorrow's meeting' or an earlier day's note mentioning '7:00 PM meeting') as scheduled for today, tonight, or tomorrow unless their actual resolved date matches. When calendar_status is 'connected' and no matching calendar event is found, always state the checked calendar horizon explicitly in your reply (for example, 'No Nova meeting found in your calendar over the next 180 days (through Jun 16, 2027)' or its natural Burmese equivalent) instead of claiming none exists at all. When calendar_status is 'not_connected', explicitly tell the user that device calendar access is not connected while sharing any matching reminders.".freeze
+
     STYLE_GUARD = "Output paste-ready markdown only (no intro chatter or closing fluff). Use direct human prose, exact names, human-readable dates, and clickable deep links when citing records. Never use Unicode em-dashes or vague hype words.".freeze
 
     SLASH_PROFILES = {
@@ -579,12 +581,16 @@ module AiConstants
       we you they our your their this that these those me my us
       meeting meetings note notes atom atoms talk talked discuss discussed
       recap summary summarize tell many total count give show list
-      last this past yesterday today week weeks month months day days year years
+      last this past yesterday today tomorrow tonight evening morning afternoon
+      upcoming next scheduled calendar remaining left
+      week weeks month months day days year years
     ].freeze
 
     BURMESE_STOPWORDS = %w[
-      ဒီနေ့ ယနေ့ မနေ့က မနေ့ ဒီအပတ် ယခုအပတ် ပြီးခဲ့တဲ့အပတ် အရင်အပတ် လွန်ခဲ့တဲ့အပတ်
-      ဒီလ ယခုလ ပြီးခဲ့တဲ့လ အရင်လ လွန်ခဲ့တဲ့လ အစည်းအဝေး မှတ်စု အနှစ်ချုပ် ပြောပြပါ
+      ဒီနေ့ ယနေ့ မနေ့က မနေ့ မနက်ဖြန် သန်ဘက်ခါ ဒီည ယနေ့ည ဒီညနေ ဒီမနက် ဒီနေ့လယ်
+      ဒီအပတ် ယခုအပတ် ပြီးခဲ့တဲ့အပတ် အရင်အပတ် လွန်ခဲ့တဲ့အပတ် နောက်အပတ် နောက်တစ်ပတ်
+      ဒီလ ယခုလ ပြီးခဲ့တဲ့လ အရင်လ လွန်ခဲ့တဲ့လ နောက်လ လာမည့် ကျန်သေး ကျန် ကျန်ရှိ မလုပ်ရသေး
+      အစည်းအဝေး မှတ်စု အနှစ်ချုပ် ပြောပြပါ
       ပြောပြ ဘာတွေ ဘာလဲ ဘာလွတ်သွားသလဲ ဆုံးဖြတ်ချက်များ ရှင်းပြပါ လုပ်ပေးပါ သိချင်
     ].freeze
 
@@ -660,5 +666,28 @@ module AiConstants
     MAX_SMART_NOTE_LENGTH      = 100
     MAX_TITLE_LENGTH           = 80
     MAX_REMINDER_TITLE_LENGTH  = 120
+  end
+
+  module Calendar
+    LOOKAHEAD_DAYS           = 180
+    GENERAL_HORIZON_DAYS     = 7
+    MAX_EVENTS               = 20
+    MAX_SNAPSHOT_EVENTS      = 400
+    PERMITTED_SNAPSHOT_PARAM = {
+      calendar_snapshot: [
+        :connected,
+        :horizon_days,
+        :window_start,
+        :window_end,
+        { events: [ :title, :starts_at, :ends_at, :all_day, { contacts: [] } ] }
+      ]
+    }.freeze
+    GENERIC_TERMS            = %w[
+      up call calls event events schedule agenda plan plans
+      coming going there any anything something still yet about
+      check need know got more see look
+    ].freeze
+    HEADER                   = "Calendar & upcoming schedule context (internal reference only - never print TOON field names or raw ISO timestamps). Live device calendar entries and active AtomicOS reminders follow; respect calendar_status and calendar_horizon when answering:".freeze
+    LOG_PREFIX               = "[Ai::CalendarRetriever]".freeze
   end
 end

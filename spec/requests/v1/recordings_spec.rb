@@ -116,7 +116,7 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(response_data.dig("atom", "participants_count")).to eq(3)
   end
 
-  it "records client upload failures, alerts user and super admins, and recovers saved transcripts" do
+  it "records client upload failures, notifies owner, and recovers saved transcripts" do
     super_admin_role = Iam::Role.find_or_create_by!(name: IamConstants::Role::SUPER_ADMIN) do |role|
       role.description = "Super Administrator"
       role.system = true
@@ -144,9 +144,10 @@ RSpec.describe "V1::Recordings", type: :request do
         status_code: 413,
         file_size_bytes: 200_768_000,
         duration_secs: 6274
-      }, headers: headers
+      }, headers: headers.merge("X-Platform" => "ios")
     end.to have_enqueued_job(Recordings::SummarizeAtomJob)
 
+    expect(Client::Log.count).to eq(0)
     expect(response).to have_http_status(:ok)
     recording = Recording.find(recording_id)
     expect(recording.metadata.upload_failure_status).to eq(413)
@@ -154,10 +155,10 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(recording.atom.reload.metadata.diarization_queued).to be(false)
 
     expect(NotificationService::Center).to have_received(:notify).with(
-      hash_including(user_id: user.id, send_push: true, send_socket: true)
+      hash_including(user_id: user.id, send_push: true, send_socket: true, send_email: false)
     )
-    expect(NotificationService::Center).to have_received(:notify).with(
-      hash_including(user_id: admin.id, send_email: false, send_push: true, send_socket: true)
+    expect(NotificationService::Center).not_to have_received(:notify).with(
+      hash_including(user_id: admin.id)
     )
   end
 

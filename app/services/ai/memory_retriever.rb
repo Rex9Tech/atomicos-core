@@ -30,9 +30,9 @@ module Ai
       def build_toon_context(user:, query:, room: nil, atom_id: nil, timezone: nil)
         return nil if user.nil?
 
-        zone_name = resolve_timezone(timezone)
+        zone = resolve_timezone(timezone)
         normalized_query = query.to_s.strip
-        date_range = extract_date_range(normalized_query, timezone: zone_name)
+        date_range = extract_date_range(normalized_query, timezone: zone)
         outcome = collect_records(
           user: user,
           query: normalized_query,
@@ -53,7 +53,7 @@ module Ai
             "#{date_range.begin.to_date.strftime('%b %-d, %Y')} to #{date_range.end.to_date.strftime('%b %-d, %Y')}"
         end
 
-        serialized = records.map { |atom| serialize_atom(atom, query: normalized_query, timezone: zone_name) }
+        serialized = records.map { |atom| serialize_atom(atom, query: normalized_query, timezone: zone) }
         meetings = fit_within_budget(serialized)
         counts[AiConstants::Memory::StatField::SHOWN] = meetings.size
 
@@ -76,21 +76,50 @@ module Ai
 
         zone_now = reference_time.in_time_zone(resolve_timezone(timezone))
 
-        if text.match?(/\btoday\b/) || text.include?("ဒီနေ့") || text.include?("ယနေ့")
-          return zone_now.beginning_of_day..zone_now.end_of_day
+        if text.match?(/\bday\s+after\s+tomorrow\b/) || text.include?("သန်ဘက်ခါ")
+          day = zone_now + 2.days
+          return day.beginning_of_day..day.end_of_day
+        elsif text.match?(/\btomorrow\b/) || text.include?("မနက်ဖြန်")
+          day = zone_now + 1.day
+          return day.beginning_of_day..day.end_of_day
         elsif text.match?(/\byesterday\b/) || text.include?("မနေ့")
           day = zone_now - 1.day
           return day.beginning_of_day..day.end_of_day
+        elsif text.match?(/\b(?:today|tonight|this\s+(?:evening|afternoon|morning))\b/) ||
+            text.include?("ဒီနေ့") || text.include?("ယနေ့") ||
+            text.include?("ဒီည") || text.include?("ယနေ့ည") ||
+            text.include?("ဒီမနက်")
+          return zone_now.beginning_of_day..zone_now.end_of_day
+        elsif text.match?(/\bnext\s+week\b/) || text.include?("နောက်အပတ်") || text.include?("နောက်တစ်ပတ်")
+          week = zone_now + 1.week
+          return week.beginning_of_week..week.end_of_week
         elsif text.match?(/\bthis\s+week\b/) || text.include?("ဒီအပတ်") || text.include?("ယခုအပတ်")
           return zone_now.beginning_of_week..zone_now.end_of_week
         elsif text.match?(/\blast\s+week\b/) || text.include?("ပြီးခဲ့တဲ့အပတ်") || text.include?("အရင်အပတ်") || text.include?("လွန်ခဲ့တဲ့အပတ်")
           week = zone_now - 1.week
           return week.beginning_of_week..week.end_of_week
+        elsif text.match?(/\bnext\s+month\b/) || text.include?("နောက်လ")
+          month = zone_now.next_month
+          return month.beginning_of_month..month.end_of_month
         elsif text.match?(/\bthis\s+month\b/) || text.include?("ဒီလ") || text.include?("ယခုလ")
           return zone_now.beginning_of_month..zone_now.end_of_month
         elsif text.match?(/\blast\s+month\b/) || text.include?("ပြီးခဲ့တဲ့လ") || text.include?("အရင်လ") || text.include?("လွန်ခဲ့တဲ့လ")
           month = zone_now.prev_month
           return month.beginning_of_month..month.end_of_month
+        elsif (m = text.match(/\bnext\s+(\d{1,2})\s+(day|days|week|weeks|month|months)\b/))
+          amount = m[1].to_i
+          unit = m[2]
+          return nil if amount <= 0
+
+          end_at = case unit
+          when "day", "days"
+            (zone_now + amount.days).end_of_day
+          when "week", "weeks"
+            (zone_now + amount.weeks).end_of_day
+          else
+            (zone_now + amount.months).end_of_day
+          end
+          return zone_now..end_at
         elsif (m = text.match(/\b(?:last|past)\s+(\d{1,2})\s+(day|days|week|weeks|month|months)\b/))
           amount = m[1].to_i
           unit = m[2]
@@ -116,6 +145,21 @@ module Ai
         end
 
         nil
+      end
+
+      def extract_search_terms(query)
+        downcased = query.to_s.downcase
+        latin_terms = downcased.scan(/[a-z0-9][a-z0-9_-]{1,}/)
+        myanmar_terms = downcased.scan(/\p{Myanmar}{2,}/)
+        other_script_terms = downcased.scan(/[\p{L}\p{M}]{2,}/).reject do |term|
+          term.match?(/\A[a-z0-9_-]+\z/) || term.match?(/\p{Myanmar}/)
+        end
+        raw_terms = (latin_terms + myanmar_terms + other_script_terms).uniq
+        stopwords = AiConstants::Memory::STOPWORDS + AiConstants::Memory::BURMESE_STOPWORDS
+        meaningful = (raw_terms - stopwords).reject do |term|
+          MONTH_NAMES.key?(term) || term.match?(/\A\d+\z/)
+        end
+        meaningful.first(AiConstants::Memory::MAX_SEARCH_TERMS)
       end
 
       private
@@ -247,21 +291,6 @@ module Ai
           date_range.begin.utc,
           date_range.end.utc
         )
-      end
-
-      def extract_search_terms(query)
-        downcased = query.to_s.downcase
-        latin_terms = downcased.scan(/[a-z0-9][a-z0-9_-]{1,}/)
-        myanmar_terms = downcased.scan(/\p{Myanmar}{2,}/)
-        other_script_terms = downcased.scan(/[\p{L}\p{M}]{2,}/).reject do |term|
-          term.match?(/\A[a-z0-9_-]+\z/) || term.match?(/\p{Myanmar}/)
-        end
-        raw_terms = (latin_terms + myanmar_terms + other_script_terms).uniq
-        stopwords = AiConstants::Memory::STOPWORDS + AiConstants::Memory::BURMESE_STOPWORDS
-        meaningful = (raw_terms - stopwords).reject do |term|
-          MONTH_NAMES.key?(term) || term.match?(/\A\d+\z/)
-        end
-        meaningful.first(AiConstants::Memory::MAX_SEARCH_TERMS)
       end
 
       def find_matching_ids(scope, terms)
@@ -418,8 +447,10 @@ module Ai
       end
 
       def resolve_timezone(timezone)
+        return timezone if timezone.is_a?(ActiveSupport::TimeZone)
+
         candidate = timezone.to_s.strip.presence || Current.timezone.to_s.strip.presence || "UTC"
-        ActiveSupport::TimeZone[candidate] ? candidate : "UTC"
+        TimeService.resolve_zone(candidate)
       end
 
       def fit_within_budget(serialized_atoms)

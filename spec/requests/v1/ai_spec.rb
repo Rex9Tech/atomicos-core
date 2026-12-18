@@ -118,6 +118,55 @@ RSpec.describe "V1::AiController", type: :request do
       post "/v1/ai/chat", params: { room_id: room.id, message: "Queue check" }, headers: headers
       expect(response).to have_http_status(:service_unavailable)
     end
+
+    it "forwards calendar_snapshot transiently into the background job without persisting it" do
+      snapshot = {
+        connected: true,
+        horizon_days: 180,
+        window_start: "2026-12-17T17:00:00Z",
+        window_end: "2027-06-16T16:59:59Z",
+        events: [
+          {
+            title: "Nova Quarterly Review",
+            starts_at: "2027-02-01T03:00:00Z",
+            ends_at: "2027-02-01T04:00:00Z",
+            all_day: false,
+            contacts: [ "Harris" ]
+          }
+        ]
+      }
+
+      post "/v1/ai/chat",
+           params: {
+             room_id: room.id,
+             message: "When is my next Nova meeting?",
+             calendar_snapshot: snapshot
+           },
+           as: :json,
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      created_message = room.messages.where(role: AiConstants::ChatRole::USER).order(:created_at).last
+      expect(created_message.metadata).not_to have_key("calendar_snapshot")
+      expect(Chat::ProcessMessageJob).to have_been_enqueued.with(
+        created_message.id,
+        calendar_snapshot: {
+          "connected" => true,
+          "horizon_days" => 180,
+          "window_start" => "2026-12-17T17:00:00Z",
+          "window_end" => "2027-06-16T16:59:59Z",
+          "events" => [
+            {
+              "title" => "Nova Quarterly Review",
+              "starts_at" => "2027-02-01T03:00:00Z",
+              "ends_at" => "2027-02-01T04:00:00Z",
+              "all_day" => false,
+              "contacts" => [ "Harris" ]
+            }
+          ]
+        }
+      )
+    end
   end
 
   describe "GET /v1/ai/history" do

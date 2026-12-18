@@ -46,7 +46,8 @@ class V1::AiController < V1::ApplicationController
       context: permitted[:context],
       atom_id: permitted[:atom_id],
       atom_title: permitted[:atom_title],
-      locale: request_locale
+      locale: request_locale,
+      calendar_snapshot: permitted[:calendar_snapshot]
     )
 
     render_json_response(
@@ -757,7 +758,11 @@ class V1::AiController < V1::ApplicationController
   end
 
   def chat_params
-    params.permit(:message, :system_prompt, :context, :atom_id, :atom_title, :profile_key, :category_id, :topic_key, :contact_name, :room_title)
+    params.permit(
+      :message, :system_prompt, :context, :atom_id, :atom_title,
+      :profile_key, :category_id, :topic_key, :contact_name, :room_title,
+      AiConstants::Calendar::PERMITTED_SNAPSHOT_PARAM
+    )
   end
 
   def voice_command_params

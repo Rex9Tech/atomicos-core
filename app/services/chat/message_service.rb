@@ -94,7 +94,7 @@ module Chat
         messages.size > 1 ? messages : messages.first
       end
 
-      def queue_ai_response!(user:, room:, content:, profile_key: nil, context: nil, system_prompt: nil, atom_id: nil, atom_title: nil, locale: nil)
+      def queue_ai_response!(user:, room:, content:, profile_key: nil, context: nil, system_prompt: nil, atom_id: nil, atom_title: nil, locale: nil, calendar_snapshot: nil)
         slash = profile_key.blank? ? Ai::ProfileService.resolve_slash_command(content) : nil
         resolved_key = profile_key.presence || slash&.dig(:profile_key)
         profile = Ai::ProfileService.resolve!(resolved_key)
@@ -146,7 +146,12 @@ module Chat
             messages << message
           end
 
-          job = Chat::ProcessMessageJob.perform_later(message.id)
+          normalized_calendar = Ai::CalendarRetriever.normalize_snapshot(calendar_snapshot)
+          job = if normalized_calendar.present?
+                  Chat::ProcessMessageJob.perform_later(message.id, calendar_snapshot: normalized_calendar)
+          else
+                  Chat::ProcessMessageJob.perform_later(message.id)
+          end
           operation_id = operation_id_for(message)
           link = link_for(room)
         end
@@ -154,7 +159,7 @@ module Chat
         Result.new(message: message, job: job, operation_id: operation_id, link: link, messages: messages)
       end
 
-      def process_ai_response!(message_id)
+      def process_ai_response!(message_id, calendar_snapshot: nil)
         message = Chat::Message.find(message_id)
         return if message.ai_status == Chat::Message::STATUSES[:completed]
 
@@ -164,7 +169,7 @@ module Chat
           user: message.room.user,
           feature: AiConstants::RunFeature::CHAT,
           profile_key: message.ai_profile&.key || AiConstants::ProfileKey::CHAT,
-          messages: conversation_for(message),
+          messages: conversation_for(message, calendar_snapshot: calendar_snapshot),
           chat_message: message,
           metadata: { AiConstants::RequestMetadata::ROOM_ID => message.room_id }
         )
@@ -233,7 +238,7 @@ module Chat
         message.save!
       end
 
-      def conversation_for(message)
+      def conversation_for(message, calendar_snapshot: nil)
         history_limit = message.ai_profile&.history_max_messages || AiConstants::Defaults::HISTORY_MAX_MESSAGES
         history = message.room.messages
                          .where("created_at < :time OR (created_at = :time AND id < :id)", time: message.created_at, id: message.id)
@@ -269,12 +274,23 @@ module Chat
         system_prompt = message.ai_system_prompt.presence || message.ai_profile&.system_prompt
         response_language = LocaleService.language_name(message.metadata&.dig("locale"))
         mmi_directive = format(AiConstants::AiPrompt::MMI_OUTPUT_GUIDANCE, language: response_language)
+        timezone = message.metadata&.dig("timezone").presence || Current.timezone.presence || "UTC"
+        zone_now = Time.current.in_time_zone(TimeService.resolve_zone(timezone))
+        temporal_grounding = format(
+          AiConstants::Defaults::TEMPORAL_GROUNDING,
+          now: zone_now.strftime("%A, %b %-d, %Y, %-I:%M %p (%:z)")
+        )
         context = message.ai_context.presence
-        server_context = server_note_context_for(message, client_context: context)
+        server_context = server_note_context_for(
+          message,
+          client_context: context,
+          calendar_snapshot: calendar_snapshot
+        )
 
         combined_system = [
           system_prompt,
           mmi_directive,
+          temporal_grounding,
           AiConstants::Defaults::RESPONSE_SAFETY_GUARD,
           context,
           server_context
@@ -364,7 +380,7 @@ module Chat
       # 2. If the client sent no context at all (e.g. web chat or unpinned Ask
       #    Atomic), load notes from the room's neuron (category) or the user's
       #    recent noted atoms so AI can answer questions about user notes.
-      def server_note_context_for(message, client_context:)
+      def server_note_context_for(message, client_context:, calendar_snapshot: nil)
         user = message.room&.user
         return nil if user.nil?
 
@@ -376,7 +392,8 @@ module Chat
           query: message.content,
           room: message.room,
           atom_id: atom_id,
-          timezone: timezone
+          timezone: timezone,
+          calendar_snapshot: calendar_snapshot
         )
       rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} server_note_context_for skipped: #{e.message}")

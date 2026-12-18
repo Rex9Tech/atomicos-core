@@ -110,4 +110,22 @@ RSpec.describe TimeService, type: :service do
       expect(described_class.iso8601("invalid")).to be_nil
     end
   end
+
+  describe ".resolve_zone" do
+    it "resolves valid IANA timezone names" do
+      zone = described_class.resolve_zone("Asia/Bangkok")
+      expect(zone.utc_offset).to eq(7 * 3600)
+    end
+
+    it "resolves numeric UTC offset strings including +07:00 and +06:30" do
+      expect(described_class.resolve_zone("+07:00").utc_offset).to eq(7 * 3600)
+      expect(described_class.resolve_zone("+06:30").utc_offset).to eq((6 * 3600) + (30 * 60))
+      expect(described_class.resolve_zone("-05:00").utc_offset).to eq(-5 * 3600)
+    end
+
+    it "falls back to UTC for nil or unknown inputs" do
+      expect(described_class.resolve_zone(nil).utc_offset).to eq(0)
+      expect(described_class.resolve_zone("Not/A_Zone").utc_offset).to eq(0)
+    end
+  end
 end

@@ -67,9 +67,6 @@ en:
     recording_processing_failed:
       user_title: "Meeting processing issue"
       user_body: "\"%{title}\" hit a processing issue (%{reason}). Open the note to retry."
-    recording_failure_admin:
-      title: "Recording %{stage} failure (%{user_email})"
-      body: "User %{user_email} hit a %{stage} failure on \"%{title}\" (%{details})."
     atom_sources:
       meeting: "Meeting"
       asset: "File"

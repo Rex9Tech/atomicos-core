@@ -71,9 +71,38 @@ RSpec.describe NotificationService::Discord do
 end
 
 RSpec.describe NotificationService::Center do
+  let(:user) { create(:user) }
+  let!(:super_admin) { create(:user, :super_admin) }
+
+  describe ".client_error_alert" do
+    it "queues a red Discord embed pointing to /admin/logs/:id" do
+      stub_const("AppConfig::DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123/abc")
+      client_log = create(
+        :log_client,
+        user: user,
+        message: "Upload failure: type 'Null' is not a subtype of type 'String'",
+        severity: LogConstants::Severity::ERROR,
+        platform: LogConstants::Platform::IOS,
+        environment: LogConstants::Environment::PRODUCTION
+      )
+
+      expect do
+        described_class.client_error_alert(client_log)
+      end.to have_enqueued_job(Notification::DeliverJob).with(
+        channel: :discord,
+        payload: hash_including(
+          title: include("[Client ERROR] ios (production)"),
+          url: include("/admin/logs/#{client_log.id}"),
+          fields: array_including(
+            hash_including(name: "User", value: user.email, inline: true),
+            hash_including(name: "Platform", value: "ios", inline: true)
+          )
+        )
+      )
+    end
+  end
+
   describe ".recording_failure_alert" do
-    let(:user) { create(:user) }
-    let!(:super_admin) { create(:user, :super_admin) }
     let(:atom) do
       user.atoms.create!(
         title: "Live meeting",
@@ -98,36 +127,37 @@ RSpec.describe NotificationService::Center do
       Rails.cache = original_cache
     end
 
-    it "alerts super admins without sending email and queues a red Discord webhook embed" do
+    it "notifies only the recording owner user without emailing or posting a separate VIP Discord alert" do
       stub_const("AppConfig::DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123/abc")
+      allow(described_class).to receive(:notify).and_call_original
 
-      expect do
-        described_class.recording_failure_alert(
-          user: user,
-          stage: "upload",
-          reason: "HTTP 503",
-          atom: atom,
-          recording: recording,
-          status_code: 503,
-          file_size_bytes: 512.kilobytes
-        )
-      end.to have_enqueued_job(Notification::DeliverJob).with(
-        channel: :discord,
-        payload: hash_including(
-          title: include(user.email),
-          url: include("/admin/atoms/#{atom.id}"),
-          fields: array_including(
-            hash_including(name: "User", value: user.email, inline: true),
-            hash_including(name: "Stage", value: "upload", inline: true)
-          )
-        )
+      described_class.recording_failure_alert(
+        user: user,
+        stage: "upload",
+        reason: "HTTP 503",
+        atom: atom,
+        recording: recording,
+        status_code: 503,
+        file_size_bytes: 512.kilobytes
       )
 
-      email_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select do |job|
+      expect(described_class).to have_received(:notify).with(
+        hash_including(
+          user_id: user.id,
+          send_socket: true,
+          send_push: true,
+          send_email: false
+        )
+      ).once
+      expect(described_class).not_to have_received(:notify).with(
+        hash_including(user_id: super_admin.id)
+      )
+
+      discord_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select do |job|
         job[:job] == Notification::DeliverJob &&
-          job[:args].first&.dig("channel") == "email"
+          job[:args].first&.dig("channel") == "discord"
       end
-      expect(email_jobs).to be_empty
+      expect(discord_jobs).to be_empty
     end
   end
 end

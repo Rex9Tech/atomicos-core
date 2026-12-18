@@ -51,8 +51,6 @@ module MessageService
     RECORDING_UPLOAD_FAILED_USER_BODY = "notification.recording_upload_failed.user_body"
     RECORDING_PROCESSING_FAILED_USER_TITLE = "notification.recording_processing_failed.user_title"
     RECORDING_PROCESSING_FAILED_USER_BODY = "notification.recording_processing_failed.user_body"
-    RECORDING_FAILURE_ADMIN_TITLE = "notification.recording_failure_admin.title"
-    RECORDING_FAILURE_ADMIN_BODY = "notification.recording_failure_admin.body"
     ATOM_SOURCE_MEETING = "notification.atom_sources.meeting"
     ATOM_SOURCE_ASSET = "notification.atom_sources.asset"
     ATOM_SOURCE_NOTE = "notification.atom_sources.note"

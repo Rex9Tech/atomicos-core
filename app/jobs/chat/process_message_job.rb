@@ -5,7 +5,7 @@ class Chat::ProcessMessageJob < ApplicationJob
 
   limits_concurrency(
     to: 1,
-    key: ->(message_id) { message_id },
+    key: ->(message_id, **_kwargs) { message_id },
     duration: 30.minutes
   )
 
@@ -17,7 +17,7 @@ class Chat::ProcessMessageJob < ApplicationJob
 
   discard_on ActiveRecord::RecordNotFound
 
-  def perform(message_id)
-    Chat::MessageService.process_ai_response!(message_id)
+  def perform(message_id, calendar_snapshot: nil)
+    Chat::MessageService.process_ai_response!(message_id, calendar_snapshot: calendar_snapshot)
   end
 end

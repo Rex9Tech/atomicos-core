@@ -11,7 +11,7 @@ module Ai
 
     class << self
       def default_providers
-        @default_providers ||= [ Ai::MemoryRetriever ]
+        @default_providers ||= [ Ai::MemoryRetriever, Ai::CalendarRetriever ]
       end
 
       def register_provider(provider)
@@ -20,11 +20,19 @@ module Ai
         default_providers << provider
       end
 
-      def build_context(user:, query:, room: nil, atom_id: nil, timezone: nil, providers: default_providers)
+      def build_context(user:, query:, room: nil, atom_id: nil, timezone: nil, calendar_snapshot: nil, providers: default_providers)
         return nil if user.nil?
 
         sections = Array(providers).filter_map do |provider|
-          fetch_from_provider(provider, user: user, query: query, room: room, atom_id: atom_id, timezone: timezone)
+          fetch_from_provider(
+            provider,
+            user: user,
+            query: query,
+            room: room,
+            atom_id: atom_id,
+            timezone: timezone,
+            calendar_snapshot: calendar_snapshot
+          )
         end
 
         sections.compact_blank.join("\n\n").presence
@@ -32,9 +40,11 @@ module Ai
 
       private
 
-      def fetch_from_provider(provider, user:, query:, room:, atom_id:, timezone: nil)
+      def fetch_from_provider(provider, user:, query:, room:, atom_id:, timezone: nil, calendar_snapshot: nil)
         kwargs = { user: user, query: query, room: room, atom_id: atom_id }
-        kwargs[:timezone] = timezone if provider == Ai::MemoryRetriever
+        params = provider.method(:fetch).parameters
+        kwargs[:timezone] = timezone if params.any? { |_, name| name == :timezone }
+        kwargs[:calendar_snapshot] = calendar_snapshot if params.any? { |_, name| name == :calendar_snapshot }
         provider.fetch(**kwargs)
       rescue StandardError => e
         Rails.logger.warn("#{LOG_PREFIX} #{provider} skipped: #{e.message}")

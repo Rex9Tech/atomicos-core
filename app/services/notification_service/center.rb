@@ -579,7 +579,7 @@ module NotificationService
         )
       end
 
-      def recording_failure_alert(user:, stage:, reason:, atom: nil, recording: nil, status_code: nil, file_size_bytes: nil, notify_user: true)
+      def recording_failure_alert(user:, stage:, reason:, atom: nil, recording: nil, status_code: nil, file_size_bytes: nil)
         return if user.nil?
 
         target_id = recording&.id || atom&.id || user.id
@@ -591,11 +591,6 @@ module NotificationService
         is_upload = stage.to_s == "upload"
         event_type = is_upload ? NotificationConstants::NotificationType::RECORDING_UPLOAD_FAILED : NotificationConstants::NotificationType::RECORDING_PROCESSING_FAILED
 
-        details_parts = [ clean_reason ]
-        details_parts << "HTTP #{status_code}" if status_code.present?
-        details_parts << "#{(file_size_bytes.to_f / 1.megabyte).round(1)} MB" if file_size_bytes.to_i.positive?
-        details = details_parts.join(" | ")
-
         payload_data = {
           type: event_type,
           stage: stage.to_s,
@@ -606,88 +601,32 @@ module NotificationService
           reason: clean_reason
         }.compact
 
-        if notify_user
-          user_title, user_body = with_user_locale(user, locale: atom&.metadata&.locale) do
-            [
-              notification_message(
-                is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_TITLE : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_TITLE
-              ),
-              notification_message(
-                is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_BODY : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_BODY,
-                title: title,
-                reason: clean_reason
-              )
-            ]
-          end
-          notify(
-            user_id: user.id,
-            user_email: user.email,
-            title: user_title,
-            message: user_body,
-            push_title: user_title,
-            push_body: user_body,
-            link: atom.present? ? "/atoms/#{atom.id}" : NotificationConstants::Link::HOME,
-            clients: NotificationConstants::Client::DEFAULT,
-            data: payload_data,
-            send_socket: true,
-            send_push: true,
-            send_email: false
-          )
+        user_title, user_body = with_user_locale(user, locale: atom&.metadata&.locale) do
+          [
+            notification_message(
+              is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_TITLE : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_TITLE
+            ),
+            notification_message(
+              is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_BODY : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_BODY,
+              title: title,
+              reason: clean_reason
+            )
+          ]
         end
-
-        admin_title = notification_message(
-          MessageService::Notification::RECORDING_FAILURE_ADMIN_TITLE,
-          stage: stage.to_s,
-          user_email: user.email
-        )
-        admin_body = notification_message(
-          MessageService::Notification::RECORDING_FAILURE_ADMIN_BODY,
+        notify(
+          user_id: user.id,
           user_email: user.email,
-          stage: stage.to_s,
-          title: title,
-          details: details
+          title: user_title,
+          message: user_body,
+          push_title: user_title,
+          push_body: user_body,
+          link: atom.present? ? "/atoms/#{atom.id}" : NotificationConstants::Link::HOME,
+          clients: NotificationConstants::Client::DEFAULT,
+          data: payload_data,
+          send_socket: true,
+          send_push: true,
+          send_email: false
         )
-        admin_link = if atom.present?
-          "#{NotificationConstants::Link::ADMIN_ATOMS}/#{atom.id}"
-        elsif recording.present?
-          "#{NotificationConstants::Link::ADMIN_RECORDINGS}/#{recording.id}"
-        else
-          NotificationConstants::Link::ADMIN_RECORDINGS
-        end
-
-        super_admins = User.kept.joins(:roles).where(iam_roles: { name: IamConstants::Role::SUPER_ADMIN }).distinct
-        super_admins.find_each do |admin|
-          notify(
-            user_id: admin.id,
-            user_email: admin.email,
-            title: admin_title,
-            message: admin_body,
-            push_title: admin_title,
-            push_body: admin_body,
-            link: admin_link,
-            clients: NotificationConstants::Client::DEFAULT,
-            data: payload_data.merge(owner_email: user.email),
-            send_socket: true,
-            send_push: true,
-            send_email: false
-          )
-        end
-
-        if AppConfig::DISCORD_WEBHOOK_URL.present?
-          enqueue(:discord) do
-            {
-              title: admin_title,
-              description: admin_body,
-              url: "#{AppConfig::CLIENT_BASE_URL}#{admin_link}",
-              fields: [
-                { name: "User", value: user.email, inline: true },
-                { name: "Stage", value: stage.to_s, inline: true },
-                { name: "Recording", value: title, inline: true },
-                { name: "Details", value: details, inline: false }
-              ]
-            }
-          end
-        end
       rescue StandardError => error
         Rails.logger.warn("#{LOG_PREFIX} recording_failure_alert failed: #{error.message}")
       end

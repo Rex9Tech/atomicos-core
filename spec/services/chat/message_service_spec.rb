@@ -253,5 +253,54 @@ RSpec.describe Chat::MessageService do
       system_msg = payload.find { |entry| entry[:role] == AiConstants::ChatRole::SYSTEM }
       expect(system_msg[:content]).to include("Burmese (Myanmar language)", "Mixed-Multilingual Intelligence (MMI)")
     end
+
+    it "passes live calendar_snapshot transiently via job arguments without persisting to metadata" do
+      snapshot = {
+        connected: true,
+        horizon_days: 180,
+        window_start: "2026-12-18T00:00:00Z",
+        window_end: "2027-06-16T23:59:59Z",
+        events: [
+          {
+            title: "Nova Sprint Planning",
+            starts_at: (Time.current + 2.hours).utc.iso8601,
+            ends_at: (Time.current + 3.hours).utc.iso8601,
+            all_day: false
+          }
+        ]
+      }
+
+      result = described_class.queue_ai_response!(
+        user: user,
+        room: room,
+        content: "When is my next Nova meeting?",
+        calendar_snapshot: snapshot
+      )
+
+      expect(result.message.metadata).not_to have_key("calendar_snapshot")
+      expect(Chat::ProcessMessageJob).to have_been_enqueued.with(
+        result.message.id,
+        calendar_snapshot: hash_including("connected" => true, "horizon_days" => 180)
+      )
+
+      captured_messages = nil
+      allow(Ai::RunService).to receive(:execute_chat) do |args|
+        captured_messages = args[:messages]
+        {
+          "id" => "resp-cal",
+          "choices" => [ { "message" => { "content" => "Nova Sprint Planning is coming up." } } ],
+          "usage" => { "prompt_tokens" => 10, "completion_tokens" => 8, "total_tokens" => 18 }
+        }
+      end
+
+      described_class.process_ai_response!(
+        result.message.id,
+        calendar_snapshot: Ai::CalendarRetriever.normalize_snapshot(snapshot)
+      )
+
+      system_msg = captured_messages.find { |entry| entry[:role] == AiConstants::ChatRole::SYSTEM }
+      expect(system_msg[:content]).to include("Nova Sprint Planning")
+      expect(system_msg[:content]).to include("calendar_status: connected")
+    end
   end
 end

@@ -24,15 +24,17 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
       else
         job.send(:broadcast, atom)
       end
-      NotificationService::Center.recording_failure_alert(
-        user: atom.user,
-        stage: "diarization",
-        reason: error.message,
-        atom: atom,
-        recording: atom.recording,
-        notify_user: false
-      )
     end
+    Rails.error.report(
+      error,
+      handled: true,
+      context: {
+        job: job.class.name,
+        stage: "diarization",
+        atom_id: job.arguments.first,
+        recording_id: atom&.recording&.id
+      }.compact
+    )
     Rails.logger.error(
       "#{LOG_PREFIX} gave up on atom #{job.arguments.first}: #{error.message}"
     )
