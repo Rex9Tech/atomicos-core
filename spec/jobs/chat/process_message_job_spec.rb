@@ -25,6 +25,10 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
     allow(NotificationService::Center).to receive(:operation)
   end
 
+  let(:mmi_directive) do
+    format(AiConstants::AiPrompt::MMI_OUTPUT_GUIDANCE, language: "English")
+  end
+
   it "persists the response, completes the request, and broadcasts readiness" do
     allow(Ai::Providers::Client).to receive(:chat).and_return(result)
 
@@ -41,7 +45,10 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
     expect(room.reload.title).to eq("How are you?")
     expect(Ai::Providers::Client).to have_received(:chat).with(
       messages: [
-        { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::Defaults::RESPONSE_SAFETY_GUARD },
+        {
+          role: AiConstants::ChatRole::SYSTEM,
+          content: "#{mmi_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
+        },
         { role: "user", content: "How are you?" }
       ],
       model: user_message.ai_profile.model,
@@ -77,7 +84,7 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
       messages: [
         {
           role: AiConstants::ChatRole::SYSTEM,
-          content: "You are a helpful assistant.\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
+          content: "You are a helpful assistant.\n\n#{mmi_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
         },
         { role: "user", content: "How are you?" }
       ],

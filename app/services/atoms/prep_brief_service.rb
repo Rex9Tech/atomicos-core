@@ -158,7 +158,7 @@ module Atoms
         fallback = deterministic_fallback(matches: matches, open_actions: open_actions)
         return fallback unless CreditsService.sufficient_credits?(user)
 
-        language = summary_language_for(locale)
+        language = LocaleService.language_name(locale)
         prompt = format(AiConstants::AiPrompt::PREP_BRIEF, language: language)
         context = build_context_text(title: title, contacts: contacts, start_at: start_at, matches: matches, open_actions: open_actions)
 
@@ -278,11 +278,6 @@ module Atoms
         Ai::ToonService.decode(inner)
       rescue StandardError
         nil
-      end
-
-      def summary_language_for(locale)
-        code = (locale.presence || I18n.locale).to_s.downcase.split(/[-_,;\s]/).first
-        code == "my" ? "Burmese (Myanmar language)" : "English"
       end
     end
   end

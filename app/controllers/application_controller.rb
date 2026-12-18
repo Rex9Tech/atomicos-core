@@ -1,7 +1,6 @@
 # app/controllers/application_controller.rb
 class ApplicationController < ActionController::API
   AUTH_LOG_PREFIX = "[Auth]".freeze
-  SUPPORTED_LOCALES = %w[en my].freeze
 
   include Pagy::Method
   include Authorization
@@ -28,8 +27,8 @@ class ApplicationController < ActionController::API
     ]
 
     candidates.each do |candidate|
-      locale = candidate.to_s.split(";").first.to_s.strip.downcase.split(/[-_]/).first
-      return locale if SUPPORTED_LOCALES.include?(locale)
+      locale = LocaleService.extract(candidate)
+      return locale if locale.present?
     end
 
     I18n.default_locale

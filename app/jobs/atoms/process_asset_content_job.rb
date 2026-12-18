@@ -39,39 +39,41 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
   end
 
-  def self.source_label_for(atom, capitalized: false)
-    label = case atom&.source
-    when AtomConstants::Source::MEETING then "meeting"
-    when AtomConstants::Source::ASSET then "file"
-    else "note"
+  def self.default_title_key_for(atom)
+    case atom&.source
+    when AtomConstants::Source::MEETING then MessageService::Notification::ATOM_DEFAULT_TITLE_MEETING
+    when AtomConstants::Source::ASSET then MessageService::Notification::ATOM_DEFAULT_TITLE_ASSET
+    else MessageService::Notification::ATOM_DEFAULT_TITLE_NOTE
     end
-    capitalized ? label.capitalize : label
   end
 
   def self.broadcast_failed(atom)
-    label = source_label_for(atom)
-    title = atom.title.presence || "Your #{label}"
-    notify_atom_status(
-      atom,
-      operation_id: "atom_asset_failed:#{atom.id}",
-      title: "Processing failed",
-      message: "Could not process \"#{title}\". Open it to retry.",
-      push_body: "Could not process \"#{title}\". Tap to retry.",
-      operation_status: NotificationConstants::OperationStatus::FAILED
-    )
+    NotificationService::Center.with_user_locale(atom.user, locale: atom.metadata&.locale) do
+      title = atom.title.presence || MessageService::Notification.t(default_title_key_for(atom))
+      notify_atom_status(
+        atom,
+        operation_id: "atom_asset_failed:#{atom.id}",
+        title: MessageService::Notification.t(MessageService::Notification::ATOM_PROCESSING_FAILED_TITLE),
+        message: MessageService::Notification.t(MessageService::Notification::ATOM_PROCESSING_FAILED_BODY, title: title),
+        push_body: MessageService::Notification.t(MessageService::Notification::ATOM_PROCESSING_FAILED_PUSH_BODY, title: title),
+        operation_status: NotificationConstants::OperationStatus::FAILED
+      )
+    end
   end
 
   def self.notify_insufficient_credits(atom)
-    label = source_label_for(atom)
-    title = atom.title.presence || "Your #{label}"
-    notify_atom_status(
-      atom,
-      operation_id: "atom_asset:#{atom.id}",
-      title: "Not enough credits",
-      message: "Add credits to finish processing \"#{title}\".",
-      push_body: "Add credits to finish processing \"#{title}\".",
-      operation_status: NotificationConstants::OperationStatus::FAILED
-    )
+    NotificationService::Center.with_user_locale(atom.user, locale: atom.metadata&.locale) do
+      title = atom.title.presence || MessageService::Notification.t(default_title_key_for(atom))
+      body = MessageService::Notification.t(MessageService::Notification::ATOM_INSUFFICIENT_CREDITS_PROCESSING_BODY, title: title)
+      notify_atom_status(
+        atom,
+        operation_id: "atom_asset:#{atom.id}",
+        title: MessageService::Notification.t(MessageService::Notification::ATOM_INSUFFICIENT_CREDITS_TITLE),
+        message: body,
+        push_body: body,
+        operation_status: NotificationConstants::OperationStatus::FAILED
+      )
+    end
   end
 
   def self.notify_atom_status(atom, operation_id:, title:, message:, push_body:, operation_status:)
@@ -115,10 +117,12 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       return
     end
 
+    effective_locale = locale.presence || atom.metadata&.locale.presence
+
     if asset.format == AssetConstants::AssetFormat::DOC || asset.format == AssetConstants::AssetFormat::IMAGE
-      process_document(atom, asset, locale: locale)
+      process_document(atom, asset, locale: effective_locale)
     else
-      process_audio(atom, asset, locale: locale)
+      process_audio(atom, asset, locale: effective_locale)
     end
   rescue ActiveRecord::RecordNotFound
     # Atom deleted while queued - nothing to do.
@@ -129,6 +133,8 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   def recover_missing_asset(atom, locale)
     return if atom.status != AtomConstants::Status::PROCESSING
 
+    effective_locale = locale.presence || atom.metadata&.locale.presence
+
     if atom.metadata.diarization_queued
       atom.metadata.diarization_queued = false
     end
@@ -138,7 +144,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
     if has_transcript && atom.summary_blocks.blank?
       atom.update!(metadata: atom.metadata)
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, effective_locale)
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
       SocketService::Client.broadcast(
@@ -209,7 +215,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     update_asset_title_if_present(asset, parsed.title)
     Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
 
-    notify_completed(atom)
+    notify_completed(atom, locale: locale)
   end
 
   def diarize_audio(asset, atom)
@@ -243,7 +249,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       atom.metadata.failure_reason = nil
       atom.metadata.document_notice ||= "No readable text could be extracted from this .#{ext} file."
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
-      notify_completed(atom)
+      notify_completed(atom, locale: locale)
       return
     end
 
@@ -269,7 +275,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     update_asset_title_if_present(asset, parsed.title)
     Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
 
-    notify_completed(atom)
+    notify_completed(atom, locale: locale)
   end
 
   def extract_document_text(asset, atom: nil)
@@ -430,16 +436,11 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     Ai::Providers::Client.text_from(result).to_s.strip
   end
 
-  def notify_completed(atom)
-    label = self.class.source_label_for(atom)
-    title = atom.title.presence || "your #{label}"
-    self.class.notify_atom_status(
+  def notify_completed(atom, locale: nil)
+    NotificationService::Center.atom_ready(
       atom,
-      operation_id: "atom_asset:#{atom.id}",
-      title: "#{self.class.source_label_for(atom, capitalized: true)} ready",
-      message: "\"#{title}\" is ready to view or share.",
-      push_body: "\"#{title}\" is ready to view or share.",
-      operation_status: NotificationConstants::OperationStatus::COMPLETED
+      locale: locale,
+      operation_id: "atom_asset:#{atom.id}"
     )
   end
 end

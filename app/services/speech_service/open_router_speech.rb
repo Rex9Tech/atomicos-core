@@ -51,8 +51,13 @@ module SpeechService
 
     # Live transcription has no OpenRouter transport - the Gemini Live
     # session (direct API) handles it.
-    def start_live_stt(language: nil, on_event:, socket: nil)
-      gemini_provider.start_live_stt(language: language, on_event: on_event, socket: socket)
+    def start_live_stt(language: nil, on_event:, socket: nil, custom_vocabulary: [])
+      gemini_provider.start_live_stt(
+        language: language,
+        on_event: on_event,
+        socket: socket,
+        custom_vocabulary: custom_vocabulary
+      )
     end
 
     def speech_to_text_from_file(audio:, language: nil)

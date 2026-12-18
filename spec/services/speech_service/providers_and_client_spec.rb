@@ -43,6 +43,38 @@ RSpec.describe "SpeechService providers and client" do
       allow(SpeechService::GeminiSession).to receive(:new).and_return(fake_session)
       expect(speech.start_live_stt(language: "en-US", on_event: ->(_) { })).to eq(fake_session)
     end
+
+    it "sends audioTranscriptionConfig for transcribe models and strips it when falling back to Flash" do
+      stub_const("AppConfig::GEMINI_API_KEY", "test-gemini-key")
+      stub_const("AppConfig::GEMINI_STT_MODEL", "gemini-3.5-transcribe")
+      stub_const("AppConfig::GEMINI_STT_FALLBACK_MODEL", "gemini-3.5-flash")
+
+      speech = described_class.new
+      calls = []
+      allow(speech).to receive(:audio_duration_seconds).and_return(8.0)
+      allow(speech).to receive(:post_json_with_retry) do |path, payload|
+        calls << { path: path, payload: payload }
+        if path.include?("gemini-3.5-transcribe")
+          nil
+        else
+          { "candidates" => [ { "content" => { "parts" => [ { "text" => "Fallback verbatim text" } ] } } ] }
+        end
+      end
+
+      tmp = Tempfile.new([ "clip", ".wav" ])
+      tmp.write("RIFFfakeaudio")
+      tmp.rewind
+      result = speech.speech_to_text_from_file(audio: tmp, language: "my-MM")
+
+      expect(result).to eq(text: "Fallback verbatim text")
+      expect(calls.size).to eq(2)
+      expect(calls[0][:path]).to eq("models/gemini-3.5-transcribe:generateContent")
+      expect(calls[0][:payload].dig("generationConfig", "audioTranscriptionConfig", "languageCodes")).to eq(%w[my-MM en-US])
+      expect(calls[1][:path]).to eq("models/gemini-3.5-flash:generateContent")
+      expect(calls[1][:payload]).not_to have_key("generationConfig")
+    ensure
+      tmp&.close!
+    end
   end
 
   describe SpeechService::OpenRouterSpeech do

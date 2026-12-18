@@ -41,6 +41,9 @@ class V1::SettingsController < V1::ApplicationController
         User::Preferences::MAX_LEAD_MINUTES
       )
     end
+    if permitted[:locale].present?
+      prefs.locale = LocaleService.normalize(permitted[:locale])
+    end
 
     if current_user.save
       render_json_response(
@@ -64,6 +67,6 @@ class V1::SettingsController < V1::ApplicationController
   end
 
   def preferences_params
-    params.permit(:alerts_enabled, :alert_lead_minutes)
+    params.permit(:alerts_enabled, :alert_lead_minutes, :locale)
   end
 end

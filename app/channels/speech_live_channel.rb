@@ -46,6 +46,10 @@ class SpeechLiveChannel < ApplicationCable::Channel
     teardown
   end
 
+  def cancel
+    teardown(immediate: true)
+  end
+
   private
 
   def stream_name
@@ -64,6 +68,7 @@ class SpeechLiveChannel < ApplicationCable::Channel
   def start_live_session!
     @session = SpeechService::Client.start_live_stt(
       language: params[:language],
+      custom_vocabulary: SpeechService::MmiLanguage.vocabulary_for(current_user),
       on_event: ->(event) { push_event(event) }
     )
   end
@@ -139,7 +144,7 @@ class SpeechLiveChannel < ApplicationCable::Channel
     session_to_stop&.stop
   end
 
-  def teardown
+  def teardown(immediate: false)
     return if @teardown
 
     @teardown = true
@@ -148,7 +153,11 @@ class SpeechLiveChannel < ApplicationCable::Channel
       session_to_stop = @session
       @session = nil
     end
-    session_to_stop&.stop
+    if immediate && session_to_stop.respond_to?(:cancel)
+      session_to_stop.cancel
+    else
+      session_to_stop&.stop
+    end
     finalize_run
     @idle_thread&.kill unless Thread.current == @idle_thread
   end

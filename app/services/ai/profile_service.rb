@@ -197,18 +197,55 @@ module Ai
         DEFAULTS.each_key { |key| create_default!(key) }
       end
 
-      def slash_presets
+      MY_PRESET_LABELS = {
+        AiConstants::SlashPresetKey::EXEC_BRIEF => {
+          name: "အမှုဆောင် အနှစ်ချုပ်",
+          description: "စက္ကန့် ၃၀ အတွင်း အနှစ်ချုပ် - အဓိကရလဒ်၊ ဆုံးဖြတ်ချက်နှင့် ရှေ့ဆက်ရန်"
+        },
+        AiConstants::SlashPresetKey::FOLLOW_UP => {
+          name: "နောက်ဆက်တွဲ အီးမေးလ်",
+          description: "တာဝန်ခံနှင့် ရက်စွဲများပါဝင်သော ပေးပို့ရန်အသင့် နောက်ဆက်တွဲစာ"
+        },
+        AiConstants::SlashPresetKey::DECISIONS => {
+          name: "ဆုံးဖြတ်ချက် မှတ်တမ်း",
+          description: "အတည်ပြုပြီး ဆုံးဖြတ်ချက်များ၊ တာဝန်ခံနှင့် မပြတ်သားသေးသည့် အချက်များ"
+        },
+        AiConstants::SlashPresetKey::ACTION_PLAN => {
+          name: "လုပ်ဆောင်ရန် အစီအစဉ်",
+          description: "ဦးစားပေးအလိုက် တာဝန်ခံနှင့် ပြီးစီးရမည့်ရက် စာရင်း"
+        },
+        AiConstants::SlashPresetKey::BOARD_UPDATE => {
+          name: "ဘုတ်အဖွဲ့ အစီရင်ခံစာ",
+          description: "ရလဒ်ကိန်းဂဏန်းများ၊ အောင်မြင်မှု၊ အန္တရာယ်နှင့် လိုအပ်ချက်များ"
+        },
+        AiConstants::SlashPresetKey::RISK_AUDIT => {
+          name: "အန္တရာယ် စစ်ဆေးချက်",
+          description: "မမြင်ရသေးသော ယူဆချက်များ၊ အတားအဆီးများနှင့် ဖြေရှင်းချက်"
+        },
+        AiConstants::SlashPresetKey::CLIENT_RECAP => {
+          name: "Client အနှစ်ချုပ်",
+          description: "အတွင်းရေးစကားများမပါဘဲ Client ထံ ပေးပို့နိုင်သော အနှစ်ချုပ်"
+        },
+        AiConstants::SlashPresetKey::ONE_ON_ONE => {
+          name: "1:1 ပြင်ဆင်ချက်",
+          description: "အဖွဲ့ဝင်နှင့် တွေ့ဆုံရန် အကြောင်းအရာ၊ ကတိကဝတ်နှင့် အတားအဆီးများ"
+        }
+      }.freeze
+
+      def slash_presets(locale: nil)
         ensure_defaults!
+        lang = LocaleService.normalize(locale)
         order_index = AiConstants::SlashPresetKey::ALL.each_with_index.to_h
         profiles = Ai::Profile.kept.enabled.where.not(key: AiConstants::ProfileKey::ALL).to_a
         profiles.sort_by! { |p| [ order_index.fetch(p.key, 999), p.name.to_s.downcase ] }
 
         profiles.map do |profile|
+          localized = lang == "my" ? MY_PRESET_LABELS[profile.key] : nil
           {
             key: profile.key,
             command: command_for(profile.key),
-            name: profile.name,
-            description: preset_description_for(profile)
+            name: localized ? localized[:name] : profile.name,
+            description: localized ? localized[:description] : preset_description_for(profile)
           }
         end
       end

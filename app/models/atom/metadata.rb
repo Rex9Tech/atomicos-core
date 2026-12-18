@@ -13,6 +13,9 @@ class Atom
     # Preferred spoken language code for STT / diarization (e.g. "en", "my").
     attribute :stt_language, :string
 
+    # Active UI locale captured at creation ("en" or "my") for background AI and notifications.
+    attribute :locale, :string
+
     # Client IANA timezone or UTC offset captured when creating/processing the atom.
     attribute :timezone, :string
 

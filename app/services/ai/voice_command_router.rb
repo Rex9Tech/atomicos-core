@@ -13,25 +13,26 @@ module Ai
     START_RECORDING_PATTERNS = [
       /\A(?:please\s+)?(?:start|begin|new|open|launch)\s+(?:a\s+|an\s+|new\s+)?(?:live\s+)?(?:meeting\s+|voice\s+)?recording\b/i,
       /\A(?:please\s+)?(?:record|start)\s+(?:a\s+|new\s+)?meeting\b/i,
-      /\A(?:အသံသွင်း(?:\s*(?:စတင်|ဖွင့်))?(?:ပါ|မယ်)?|အစည်းအဝေး\s*(?:စတင်|အသံသွင်း)(?:ပါ|မယ်)?)\z/
+      /\A(?:(?:recording|meeting)\s*(?:စတင်|ဖွင့်)(?:ပါ|မယ်)?|အသံသွင်း(?:\s*(?:စတင်|ဖွင့်))?(?:ပါ|မယ်)?|အစည်းအဝေး\s*(?:စတင်|အသံသွင်း)(?:ပါ|မယ်)?)\z/i
     ].freeze
 
     OPEN_REMINDERS_PATTERNS = [
       /\A(?:please\s+)?(?:open|show|check|go\s+to|view)\s+(?:my\s+)?(?:reminders?|agenda|calendar|schedule|tasks?)\b/i,
-      /\A(?:သတိပေးချက်(?:များ|တွေ)?|အစီအစဉ်(?:များ|တွေ)?)(?:\s*(?:ဖွင့်|ပြ|ကြည့်|သွား)(?:ပေး)?(?:ပါ|မယ်)?)?\z/
+      /\A(?:reminders?|agenda|calendar|schedule|tasks?|သတိပေးချက်(?:များ|တွေ)?|အစီအစဉ်(?:များ|တွေ)?)(?:\s*(?:တွေ|များ)?\s*(?:ဖွင့်|ပြ|ကြည့်|သွား)(?:ပေး)?(?:ပါ|မယ်)?)?\z/i
     ].freeze
 
     OPEN_CONTACTS_PATTERNS = [
       /\A(?:please\s+)?(?:open|show|go\s+to|view)\s+(?:my\s+)?(?:contacts?|people|directory)\b/i,
-      /\Aဆက်သွယ်ရန်(?:များ|စာရင်း)?(?:\s*(?:ဖွင့်|ပြ|ကြည့်|သွား)(?:ပေး)?(?:ပါ|မယ်)?)?\z/
+      /\A(?:contacts?|people|ဆက်သွယ်ရန်(?:များ|စာရင်း)?)(?:\s*(?:တွေ|များ)?\s*(?:ဖွင့်|ပြ|ကြည့်|သွား)(?:ပေး)?(?:ပါ|မယ်)?)?\z/i
     ].freeze
 
     OPEN_SEARCH_PATTERNS = [
       /\A(?:please\s+)?(?:open|go\s+to|show)\s+search\b/i,
-      /\Aရှာဖွေ(?:ရန်|မည်)?\z/
+      /\A(?:search|ရှာဖွေ(?:ရန်|မည်)?)(?:\s*(?:ဖွင့်|ပြ|သွား)(?:ပေး)?(?:ပါ|မယ်)?)?\z/i
     ].freeze
 
     NAVIGATION_VERB_PREFIX = /\A(?:please\s+)?(?:open|go\s+to|show(?:\s+me)?|switch\s+to|take\s+me\s+to)\s+(.+)\z/i
+    BURMESE_NAVIGATION_SUFFIX = /\A(.+?)\s*(?:ကို|သို့)?\s*(?:ဖွင့်|ပြ|ကြည့်|သွား)(?:ပေး)?(?:ပါ|မယ်)?\z/i
 
     PROFILE_RULES = [
       [
@@ -171,7 +172,7 @@ module Ai
       def resolve_navigation_target(user, clean)
         return nil if question_or_ask_intent?(clean)
 
-        match = clean.match(NAVIGATION_VERB_PREFIX)
+        match = clean.match(NAVIGATION_VERB_PREFIX) || clean.match(BURMESE_NAVIGATION_SUFFIX)
         return nil unless match
 
         target = match[1].to_s.strip

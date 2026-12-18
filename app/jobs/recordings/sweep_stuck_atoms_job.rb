@@ -32,10 +32,11 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
   private
 
   def recover!(atom)
+    locale = atom.metadata.locale.presence
     if atom.summary_blocks.present?
       atom.metadata.diarization_queued = false
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)
-      Recordings::SummarizeAtomJob.notify_completed(atom)
+      Recordings::SummarizeAtomJob.notify_completed(atom, locale: locale)
       Rails.logger.info("#{LOG_PREFIX} Finalized atom #{atom.id} with existing summary")
       return
     end
@@ -48,7 +49,9 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
 
     if audio_asset.present? && !atom.metadata.diarized && audio_asset.created_at > AUDIO_DIARIZATION_GRACE.ago
       atom.touch
-      Atoms::DiarizeTranscriptJob.perform_later(atom.id)
+      diarize_args = [ atom.id ]
+      diarize_args << locale if locale
+      Atoms::DiarizeTranscriptJob.perform_later(*diarize_args)
       Rails.logger.info("#{LOG_PREFIX} Re-enqueued diarization for atom #{atom.id}")
       return
     end
@@ -57,11 +60,15 @@ class Recordings::SweepStuckAtomsJob < ApplicationJob
 
     if transcript_present?(atom)
       atom.update!(metadata: atom.metadata, updated_at: Time.current)
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil)
+      summarize_args = [ atom.id, nil ]
+      summarize_args << locale if locale
+      Recordings::SummarizeAtomJob.perform_later(*summarize_args)
       Rails.logger.info("#{LOG_PREFIX} Enqueued summarize recovery for atom #{atom.id}")
     elsif audio_asset.present?
       atom.update!(metadata: atom.metadata, updated_at: Time.current)
-      Atoms::ProcessAssetContentJob.perform_later(atom.id)
+      asset_args = [ atom.id ]
+      asset_args << locale if locale
+      Atoms::ProcessAssetContentJob.perform_later(*asset_args)
       Rails.logger.info("#{LOG_PREFIX} Enqueued audio asset recovery for atom #{atom.id}")
     else
       atom.update!(status: AtomConstants::Status::COMPLETED, metadata: atom.metadata)

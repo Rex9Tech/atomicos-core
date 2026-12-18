@@ -68,7 +68,9 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
         user_id: user.id,
-        push_body: "\"Budget Review\" is ready to view or share.",
+        title: "Meeting ready - 1 reminder to confirm",
+        push_body: 'We found a reminder in "Budget Review": "ManU follow-up". Tap to confirm and add it to your schedule.',
+        data: hash_including(proposed_reminders_count: 1),
         send_socket: true,
         send_push: true
       )

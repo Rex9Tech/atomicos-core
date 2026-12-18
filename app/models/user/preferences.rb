@@ -14,12 +14,19 @@ class User
     # Minutes before an exact scheduled meeting reminder when the push notification fires.
     attribute :alert_lead_minutes, :integer, default: DEFAULT_LEAD_MINUTES
 
+    # Preferred UI/notification locale ("en" or "my"), synced from client settings.
+    attribute :locale, :string
+
     validates :alert_lead_minutes,
               numericality: {
                 only_integer: true,
                 greater_than_or_equal_to: MIN_LEAD_MINUTES,
                 less_than_or_equal_to: MAX_LEAD_MINUTES
               },
+              allow_nil: true
+
+    validates :locale,
+              inclusion: { in: LocaleService::SUPPORTED },
               allow_nil: true
   end
 end

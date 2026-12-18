@@ -20,6 +20,7 @@ class V1::RecordingsController < V1::ApplicationController
       status: RecordingConstants::Status::RECORDING,
       started_at: Time.current,
       metadata: Recording::Metadata.new(
+        stt_language: SpeechService::MmiLanguage.normalize_bcp47(create_recording_params[:language]),
         contacts: Contacts::SyncService.normalize_contacts(
           create_recording_params[:contacts],
           owner_email: current_user.email
@@ -147,7 +148,7 @@ class V1::RecordingsController < V1::ApplicationController
 
     is_final = ActiveModel::Type::Boolean.new.cast(permitted[:is_final])
     if is_final && @recording.atom.present? && !@recording.metadata.segments_finalized
-      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_summary_locale)
+      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_locale)
     end
 
     render_json_response(
@@ -179,10 +180,18 @@ class V1::RecordingsController < V1::ApplicationController
       end
 
       ended_at = Time.current
+      resolved_stt_language = SpeechService::MmiLanguage.normalize_bcp47(permitted[:language]) ||
+        @recording.metadata.stt_language.presence ||
+        SpeechService::MmiLanguage.default_for_locale(request_locale)
+      if resolved_stt_language.present? && @recording.metadata.stt_language != resolved_stt_language
+        @recording.metadata.stt_language = resolved_stt_language
+      end
+
       @recording.update!(
         status: RecordingConstants::Status::PROCESSING,
         ended_at: ended_at,
-        duration_secs: permitted[:duration_secs].presence || @recording.duration_secs
+        duration_secs: permitted[:duration_secs].presence || @recording.duration_secs,
+        metadata: @recording.metadata
       )
 
       atom = @recording.user.atoms.create!(
@@ -192,7 +201,12 @@ class V1::RecordingsController < V1::ApplicationController
         recording_status: AtomConstants::RecordingStatus::PROCESSING,
         duration_secs: @recording.duration_secs,
         meeting_started_at: @recording.started_at,
-        meeting_ended_at: ended_at
+        meeting_ended_at: ended_at,
+        metadata: Atom::Metadata.new(
+          locale: LocaleService.normalize(request_locale),
+          stt_language: resolved_stt_language,
+          timezone: Current.timezone.presence
+        )
       )
 
       @recording.update!(atom: atom, status: RecordingConstants::Status::COMPLETED)
@@ -204,7 +218,7 @@ class V1::RecordingsController < V1::ApplicationController
           !atom.metadata.diarization_queued &&
           transcript_text_for(atom).present? &&
           atom.updated_at < 1.minute.ago
-        Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_summary_locale)
+        Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_locale)
       end
 
       loaded_atom = preload_atom_for_response(atom)
@@ -238,7 +252,7 @@ class V1::RecordingsController < V1::ApplicationController
 
     segments_complete = permitted.key?(:segments_complete) ? ActiveModel::Type::Boolean.new.cast(permitted[:segments_complete]) : true
     if has_registered_segments && !@recording.metadata.segments_finalized && segments_complete
-      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_summary_locale)
+      Atoms::AssembleRecordingSegmentsJob.perform_later(@recording.id, request_locale)
     end
 
     loaded_atom = preload_atom_for_response(atom)
@@ -288,7 +302,7 @@ class V1::RecordingsController < V1::ApplicationController
     atom.metadata.failure_reason = nil
     atom.metadata.diarization_queued = false
     atom.update!(status: AtomConstants::Status::PROCESSING, metadata: atom.metadata)
-    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_summary_locale)
+    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, request_locale)
 
     render_json_response(
       status_code: 200,
@@ -330,7 +344,7 @@ class V1::RecordingsController < V1::ApplicationController
         transcript_text_for(atom).present?
       atom.metadata.diarization_queued = false
       atom.update!(metadata: atom.metadata)
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_summary_locale)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, request_locale)
     end
 
     render_json_response(
@@ -417,10 +431,10 @@ class V1::RecordingsController < V1::ApplicationController
 
     if full_transcript.present?
       if defer_summary_for_audio
-        Recordings::SummarizeFallbackJob.set(wait: 90.seconds).perform_later(atom.id, request_summary_locale)
+        Recordings::SummarizeFallbackJob.set(wait: 90.seconds).perform_later(atom.id, request_locale)
       else
         job_transcript = atom.transcripts.exists? ? nil : full_transcript
-        Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_summary_locale)
+        Recordings::SummarizeAtomJob.perform_later(atom.id, job_transcript, request_locale)
       end
     end
   rescue StandardError => e
@@ -441,12 +455,6 @@ class V1::RecordingsController < V1::ApplicationController
     Array(atom.transcript_segments)
       .filter_map { |segment| segment["text"].presence }
       .join("\n\n")
-  end
-
-  def request_summary_locale
-    (request.headers["X-Locale"].presence ||
-      request.headers["Accept-Language"].presence ||
-      I18n.locale).to_s
   end
 
   # Live diarization trails the captions by a window. When its last labelled
@@ -501,7 +509,7 @@ class V1::RecordingsController < V1::ApplicationController
   end
 
   def create_recording_params
-    params.permit(:title, contacts: [ :email, :name, :rsvp_status, :is_current_user ])
+    params.permit(:title, :language, contacts: [ :email, :name, :rsvp_status, :is_current_user ])
   end
 
   def transcript_params
@@ -510,7 +518,7 @@ class V1::RecordingsController < V1::ApplicationController
 
   def finish_params
     params.permit(
-      :transcript, :note, :duration_secs, :has_audio, :segments_complete,
+      :transcript, :note, :duration_secs, :has_audio, :segments_complete, :language,
       segments: [ :speaker, :text, :start, :end ],
       contacts: [ :email, :name, :rsvp_status, :is_current_user ]
     )

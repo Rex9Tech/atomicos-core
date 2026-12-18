@@ -50,9 +50,38 @@ RSpec.describe Recordings::SummarizeAtomJob do
     expect(NotificationService::Center).to have_received(:notify).with(
       hash_including(
         user_id: user.id,
+        title: "Meeting ready - 1 reminder to confirm",
+        push_title: "Meeting ready - 1 reminder to confirm",
+        push_body: 'We found a reminder in "ManU Campaign Sync": "Campaign sync". Tap to confirm and add it to your schedule.',
+        data: hash_including(proposed_reminders_count: 1),
+        send_socket: true,
+        send_push: true
+      )
+    )
+  end
+
+  it "sends standard ready notification when meeting has no proposed reminders" do
+    atom = user.atoms.create!(
+      title: "Quick Catchup",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::PROCESSING,
+      transcript_segments: [ { "speaker" => "Rex", "text" => "Quick team check-in." } ]
+    )
+
+    allow(CreditsService).to receive(:sufficient_credits?).and_return(true)
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**Team Catchup**\n- Checked progress." })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**Team Catchup**\n- Checked progress.")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "Quick team check-in.", "en")
+
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
         title: "Meeting ready",
         push_title: "Meeting ready",
-        push_body: '"ManU Campaign Sync" is ready to view or share.',
+        push_body: '"Team Catchup" is ready to view or share.',
         send_socket: true,
         send_push: true
       )
@@ -203,5 +232,33 @@ RSpec.describe Recordings::SummarizeAtomJob do
     atom.reload
     expect(atom.title).to eq("Full Meeting")
     expect(atom.metadata.summarized_without_audio).to be(false)
+  end
+
+  it "preserves atom.metadata.locale when invoked with nil locale during recovery or retry" do
+    atom = user.atoms.create!(
+      title: "Myanmar Recovery Call",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::PROCESSING,
+      recording_status: AtomConstants::RecordingStatus::COMPLETED,
+      metadata: Atom::Metadata.new(locale: "my"),
+      transcript_segments: [ { "speaker" => "Rex", "text" => "Sprint plan reviewed." } ]
+    )
+
+    allow(CreditsService).to receive(:sufficient_credits?).and_return(true)
+    allow(Ai::RunService).to receive(:execute_summarize).and_return({ text: "**အစီအစဉ်**\n- ပြီးစီးပါပြီ။" })
+    allow(Ai::Providers::Client).to receive(:text_from).and_return("**အစီအစဉ်**\n- ပြီးစီးပါပြီ။")
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, nil, nil)
+
+    expect(Ai::RunService).to have_received(:execute_summarize).with(
+      hash_including(locale: "my")
+    )
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        title: "အစည်းအဝေး အသင့်ဖြစ်ပါပြီ"
+      )
+    )
   end
 end

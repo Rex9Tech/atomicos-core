@@ -20,6 +20,7 @@ RSpec.describe Chat::MessageService do
         expect(result.message.role).to eq(AiConstants::ChatRole::USER)
         expect(result.message.ai_status).to eq(Chat::Message::STATUSES[:queued])
         expect(result.message.ai_profile).to eq(profile)
+        expect(result.message.metadata["locale"]).to eq("en")
         expect(result.job).to be_present
       }.to have_enqueued_job(Chat::ProcessMessageJob)
     end
@@ -235,6 +236,22 @@ RSpec.describe Chat::MessageService do
       expect(assistant.content).not_to include("(memory_stats)")
       expect(assistant.content).not_to include("2026-12-09T16:24:39Z")
       expect(assistant.content).not_to include("(#{kept_atom.id})")
+    end
+  end
+
+  describe "MMI locale injection" do
+    it "persists requested locale and injects Burmese MMI directive into conversation_for" do
+      result = described_class.queue_ai_response!(
+        user: user,
+        room: room,
+        content: "What did I miss?",
+        locale: "my"
+      )
+
+      expect(result.message.metadata["locale"]).to eq("my")
+      payload = described_class.send(:conversation_for, result.message)
+      system_msg = payload.find { |entry| entry[:role] == AiConstants::ChatRole::SYSTEM }
+      expect(system_msg[:content]).to include("Burmese (Myanmar language)", "Mixed-Multilingual Intelligence (MMI)")
     end
   end
 end

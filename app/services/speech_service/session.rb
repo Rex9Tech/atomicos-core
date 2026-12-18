@@ -77,6 +77,21 @@ module SpeechService
         Rails.logger.error("#{SpeechService::AzureSpeech::LOG_PREFIX} Close Error: #{e.message}")
       end
 
+      def cancel
+        socket_to_close = nil
+        @mutex.synchronize do
+          return if @stopped
+
+          @stopped = true
+          socket_to_close = @socket
+          @socket = nil
+          @open = false
+        end
+        socket_to_close&.close
+      rescue => e
+        Rails.logger.error("#{SpeechService::AzureSpeech::LOG_PREFIX} Cancel Error: #{e.message}")
+      end
+
       # Azure drops frames sent before the handshake completes, so anything
       # queued during connect is flushed here.
       def mark_open

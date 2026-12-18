@@ -14,7 +14,7 @@ module SpeechService
       raise NotImplementedError, "#{self.class.name} does not support #speech_to_text_from_url"
     end
 
-    def start_live_stt(language: nil, on_event:, socket: nil)
+    def start_live_stt(language: nil, on_event:, socket: nil, custom_vocabulary: [])
       raise NotImplementedError, "#{self.class.name} does not support #start_live_stt"
     end
   end

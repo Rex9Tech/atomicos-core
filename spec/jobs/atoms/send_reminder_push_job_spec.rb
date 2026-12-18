@@ -249,4 +249,40 @@ RSpec.describe Atoms::SendReminderPushJob do
     described_class.perform_now(atom.id, "rem_done", remind_utc.to_i)
     expect(NotificationService::Center).not_to have_received(:notify)
   end
+
+  it "uses user.preferences.locale when delivering scheduled smart reminder notifications" do
+    user.preferences.locale = "my"
+    user.save!
+    due_utc = 45.minutes.from_now.utc.change(usec: 0)
+    remind_utc = due_utc - 30.minutes
+
+    atom = Atom.create!(
+      user: user,
+      title: "Product Roadmap",
+      source: AtomConstants::Source::MEETING,
+      status: AtomConstants::Status::COMPLETED,
+      metadata: {
+        "reminders" => [
+          {
+            "id" => "rem_my",
+            "title" => "Design check-in",
+            "kind" => "meeting",
+            "due_at" => due_utc.iso8601,
+            "remind_at" => remind_utc.iso8601
+          }
+        ]
+      }
+    )
+
+    allow(NotificationService::Center).to receive(:notify)
+    described_class.perform_now(atom.id, "rem_my", remind_utc.to_i)
+
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        title: "နောက်ဆက်တွဲ အစည်းအဝေး သတိပေးချက်",
+        push_body: '"Product Roadmap" တွင် "Design check-in" ကို ဖော်ပြခဲ့ပါသည်။ မှတ်တမ်းတင်ရန် နှိပ်ပါ။'
+      )
+    )
+  end
 end

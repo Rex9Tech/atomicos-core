@@ -10,7 +10,7 @@ module Atoms
         fallback = deterministic_fallback(atom)
         return fallback unless CreditsService.sufficient_credits?(user)
 
-        language = summary_language_for(locale)
+        language = LocaleService.language_name(locale)
         prompt = format(AiConstants::AiPrompt::FOLLOW_UP_DRAFT, language: language)
         content = build_atom_context(atom)
 
@@ -107,11 +107,6 @@ module Atoms
         Ai::ToonService.decode(inner)
       rescue StandardError
         nil
-      end
-
-      def summary_language_for(locale)
-        code = (locale.presence || I18n.locale).to_s.downcase.split(/[-_,;\s]/).first
-        code == "my" ? "Burmese (Myanmar language)" : "English"
       end
     end
   end

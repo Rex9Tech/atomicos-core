@@ -71,7 +71,7 @@ module Ai
 
       def execute_summarize(user:, text:, profile_key: nil, locale: nil, timezone: nil, user_notes: nil, contacts: [], atom: nil, metadata: {})
         profile = Ai::ProfileService.resolve!(profile_key.presence || AiConstants::ProfileKey::SUMMARIZE)
-        language = summary_language_for(locale)
+        language = LocaleService.language_name(locale)
         clean_text = text.to_s.strip
         clean_notes = user_notes.to_s.strip.presence
         clean_contacts = Array(contacts).filter_map { |name| name.to_s.strip.presence }.uniq
@@ -160,16 +160,6 @@ module Ai
       end
 
       private
-
-      SUMMARY_LANGUAGES = {
-        "en" => "English",
-        "my" => "Burmese (Myanmar language)"
-      }.freeze
-
-      def summary_language_for(locale)
-        code = (locale.presence || I18n.locale).to_s.downcase.split(/[-_,;\s]/).first
-        SUMMARY_LANGUAGES.fetch(code, "English")
-      end
 
       def summarize_single_pass(user:, profile:, text:, language:, timezone: nil, system_prompt: nil, user_notes: nil, contacts: [], metadata: {})
         today_label = Ai::SummaryParser.current_local_time(timezone).to_date.strftime("%A, %Y-%m-%d")

@@ -27,7 +27,7 @@ module SpeechService
       }
     end
 
-    def start_live_stt(language: nil, on_event:, socket: nil)
+    def start_live_stt(language: nil, on_event:, socket: nil, custom_vocabulary: [])
       Session.new(
         language: language.presence || SettingService.get(SettingConstants::Keys::SPEECH_AZURE_LANGUAGE),
         on_event: on_event,

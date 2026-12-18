@@ -70,3 +70,35 @@ en:
     recording_failure_admin:
       title: "Recording %{stage} failure (%{user_email})"
       body: "User %{user_email} hit a %{stage} failure on \"%{title}\" (%{details})."
+    atom_sources:
+      meeting: "Meeting"
+      asset: "File"
+      note: "Note"
+    atom_default_titles:
+      meeting: "your meeting"
+      asset: "your file"
+      note: "your note"
+    atom_ready:
+      title: "%{label} ready"
+      body: "\"%{title}\" is ready to view or share."
+      one_reminder_title: "%{label} ready - 1 reminder to confirm"
+      one_reminder_body: "We found a reminder in \"%{title}\": \"%{reminder_title}\". Tap to confirm and add it to your schedule."
+      many_reminders_title: "%{label} ready - %{count} reminders to confirm"
+      many_reminders_body: "We found %{count} reminders in \"%{title}\". Tap to review, confirm, and add them to your schedule."
+    atom_reminder:
+      meeting_title: "Follow-up meeting reminder"
+      meeting_body: "You mentioned \"%{reminder_title}\" in \"%{atom_title}\". Tap to start recording."
+      task_title: "Smart reminder"
+      task_body: "From \"%{atom_title}\": %{reminder_title}"
+    atom_summary_failed:
+      title: "Summary failed"
+      body: "Could not summarize \"%{title}\". Open it to retry."
+      push_body: "Could not summarize \"%{title}\". Tap to retry."
+    atom_processing_failed:
+      title: "Processing failed"
+      body: "Could not process \"%{title}\". Open it to retry."
+      push_body: "Could not process \"%{title}\". Tap to retry."
+    atom_insufficient_credits:
+      title: "Not enough credits"
+      summary_body: "Add credits to generate the AI summary for \"%{title}\"."
+      processing_body: "Add credits to finish processing \"%{title}\"."

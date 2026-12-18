@@ -51,6 +51,8 @@ module SpeechService
       - keep the spoken language unchanged (do not translate);
       - never summarize, never add commentary, never invent words;
       - do NOT split one voice into multiple speakers due to pauses, laughter, volume, or tone shifts; only assign a second speaker when a genuinely distinct human voice is heard.
+
+      #{SpeechConstants::Mmi::TRANSCRIPTION_RULES}
     TXT
 
     # Returns an array of hashes:
@@ -245,8 +247,7 @@ module SpeechService
 
     def build_prompt(language, samples, known_speakers: [])
       prompt = INSTRUCTION.dup
-      lang = language.to_s.strip
-      prompt << "\nThe audio language is #{lang}."
+      prompt << "\n#{SpeechService::MmiLanguage.language_hint_sentence(language)}"
 
       cleaned_speakers = Array(known_speakers).filter_map { |name| name.to_s.strip.presence }.uniq
       if cleaned_speakers.any?

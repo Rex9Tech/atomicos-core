@@ -33,10 +33,11 @@ module SpeechService
     HANDSHAKE_TIMEOUT_SECONDS = 10.0
     SILENT_STALL_SECONDS = 45.0
 
-    def initialize(language:, on_event:, socket: nil)
+    def initialize(language:, on_event:, socket: nil, custom_vocabulary: [])
       @language = language
       @on_event = on_event
       @socket = socket
+      @custom_vocabulary = Array(custom_vocabulary).filter_map { |term| term.to_s.strip.presence }.uniq.first(100)
       @mutex = Mutex.new
       @stopped = false
       @starting = false
@@ -170,6 +171,24 @@ module SpeechService
       @socket&.close
     rescue => e
       Rails.logger.error("#{LOG_PREFIX} Close Error: #{e.message}")
+    end
+
+    # Immediate abort used when the user cancels dictation or discards capture.
+    # Skips the silence pump and final-phrase flush so cancellation returns in 0ms.
+    def cancel
+      socket_to_close = nil
+      @mutex.synchronize do
+        return if @stopped
+
+        @stopped = true
+        @pending_final = nil
+        socket_to_close = @socket
+        @socket = nil
+        @open = false
+      end
+      close_socket_safely(socket_to_close, send_end: false)
+    rescue => e
+      Rails.logger.error("#{LOG_PREFIX} Cancel Error: #{e.message}")
     end
 
     # Flips to open after the WebSocket handshake, sends the setup frame and
@@ -494,12 +513,12 @@ module SpeechService
       model = AppConfig::GEMINI_LIVE_MODEL.to_s
       model = "models/#{model}" unless model.start_with?("models/")
 
-      # The client's language pins recognition (BCP-47, e.g. "my-MM"). Without
-      # it the model guesses: Burmese audio came back as Spanish / Chinese /
-      # Vietnamese fragments during quiet stretches.
-      transcription = {}
-      language = @language.to_s.strip
-      transcription["languageCodes"] = [ language ] unless language.empty?
+      # Enable bilingual MMI recognition (e.g. my-MM + en-US) and user vocabulary
+      # biasing so mixed-language speech stays in Myanmar Unicode + English verbatim.
+      transcription = {
+        "languageCodes" => SpeechService::MmiLanguage.language_codes_for(@language)
+      }
+      transcription["customVocabulary"] = @custom_vocabulary if @custom_vocabulary.any?
 
       JSON.generate(
         "setup" => {

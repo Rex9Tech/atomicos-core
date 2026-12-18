@@ -15,7 +15,8 @@ module Ai
     TIMEOUT_SECONDS = 90
     OCR_PROMPT = <<~PROMPT.strip.freeze
       Extract ALL readable text from this document or image verbatim.
-      Preserve headings, bullet points, table rows, numbers, dates, emails, and names in their original language and script (English, Burmese/Myanmar, etc.).
+      Preserve headings, bullet points, table rows, numbers, dates, emails, URLs, code, and names in their original language and script.
+      When Burmese/Myanmar text is present, output strictly in standard Myanmar Unicode script (never Zawgyi encoding and never Latin romanization), while keeping mixed English or foreign terms verbatim in their original script.
       Return ONLY the extracted text without commentary or markdown code fences.
     PROMPT
 

@@ -50,10 +50,12 @@ class Atoms::EnrichTextAtomJob < ApplicationJob
       return
     end
 
+    effective_locale = locale.presence || atom.metadata&.locale.presence
+
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: combined_input,
-      locale: locale,
+      locale: effective_locale,
       timezone: atom.metadata.timezone,
       user_notes: nil,
       atom: atom,
@@ -96,7 +98,12 @@ class Atoms::EnrichTextAtomJob < ApplicationJob
     atom.update!(updates)
     people = Array(updates[:entities]&.dig("people"))
     Contacts::SyncService.link_named_people!(atom: atom, names: people)
-    broadcast_atom_updated(atom)
+    NotificationService::Center.atom_ready(
+      atom,
+      locale: effective_locale,
+      operation_id: "atom_enrich:#{atom.id}",
+      notify_when_no_reminders: false
+    )
   end
 
   private

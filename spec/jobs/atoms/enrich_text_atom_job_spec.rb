@@ -51,6 +51,7 @@ RSpec.describe Atoms::EnrichTextAtomJob do
       ]
     )
     allow(SocketService::Client).to receive(:broadcast)
+    allow(NotificationService::Center).to receive(:notify)
 
     described_class.perform_now(atom.id, "en")
 
@@ -61,10 +62,52 @@ RSpec.describe Atoms::EnrichTextAtomJob do
     expect(atom.metadata.reminders.size).to eq(2)
     expect(atom.metadata.reminders.first["due_at"]).to be_present
     expect(atom.metadata.reminders.all? { |r| r["status"] == AtomConstants::ReminderStatus::PROPOSED }).to be(true)
+    expect(NotificationService::Center).to have_received(:notify).with(
+      hash_including(
+        user_id: user.id,
+        title: "Note ready - 2 reminders to confirm",
+        data: hash_including(proposed_reminders_count: 2),
+        send_push: true,
+        send_socket: true
+      )
+    )
+  end
+
+  it "broadcasts silent update without push notification when enriched note has no proposed reminders" do
+    atom = user.atoms.create!(
+      title: "Architecture thoughts",
+      source: AtomConstants::Source::NOTE,
+      note: "Keep voice bar animation smooth at 60fps.",
+      status: AtomConstants::Status::PROCESSING
+    )
+
+    ai_response = <<~MARKDOWN
+      # Architecture Notes
+
+      - Maintain smooth 60fps voice bar waveform rendering.
+
+      Keywords: animation, voice
+    MARKDOWN
+
+    allow(Ai::RunService).to receive(:execute_summarize).and_return(
+      AiConstants::ResponseKeys::CHOICES => [
+        {
+          AiConstants::ResponseKeys::MESSAGE => {
+            AiConstants::ResponseKeys::CONTENT => ai_response
+          }
+        }
+      ]
+    )
+    allow(SocketService::Client).to receive(:broadcast)
+    allow(NotificationService::Center).to receive(:notify)
+
+    described_class.perform_now(atom.id, "en")
+
+    expect(NotificationService::Center).not_to have_received(:notify)
     expect(SocketService::Client).to have_received(:broadcast).with(
       hash_including(
         user_id: user.id,
-        data: hash_including(type: NotificationConstants::NotificationType::ATOM_UPDATED, atom_id: atom.id)
+        data: hash_including(type: NotificationConstants::NotificationType::ATOM_UPDATED, atom_id: atom.id, silent: true)
       )
     )
   end

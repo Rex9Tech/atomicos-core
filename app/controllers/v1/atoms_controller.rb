@@ -175,7 +175,7 @@ class V1::AtomsController < V1::ApplicationController
       title: title,
       contacts: Array(brief_args[:contacts]),
       start_at: brief_args[:start_at],
-      locale: request_summary_locale
+      locale: request_locale
     )
 
     render_json_response(
@@ -283,7 +283,7 @@ class V1::AtomsController < V1::ApplicationController
     draft = Atoms::FollowUpDraftService.generate(
       user: current_user,
       atom: @atom,
-      locale: request_summary_locale
+      locale: request_locale
     )
 
     render_json_response(
@@ -334,7 +334,10 @@ class V1::AtomsController < V1::ApplicationController
     should_enrich = CreditsService.sufficient_credits?(current_user)
     initial_status = (summary_blocks.blank? && should_enrich) ? AtomConstants::Status::PROCESSING : AtomConstants::Status::COMPLETED
 
-    metadata = Atom::Metadata.new(timezone: Current.timezone.presence)
+    metadata = Atom::Metadata.new(
+      locale: LocaleService.normalize(request_locale),
+      timezone: Current.timezone.presence
+    )
     metadata.reminders = reminders if reminders.any?
 
     atom = current_user.atoms.create!(
@@ -347,7 +350,7 @@ class V1::AtomsController < V1::ApplicationController
       metadata: metadata
     )
 
-    Atoms::EnrichTextAtomJob.perform_later(atom.id, request_summary_locale) if should_enrich
+    Atoms::EnrichTextAtomJob.perform_later(atom.id, request_locale) if should_enrich
 
     broadcast_atom_event(
       NotificationConstants::NotificationType::ATOM_UPDATED,
@@ -379,7 +382,10 @@ class V1::AtomsController < V1::ApplicationController
       title: permitted[:title].presence || atom_message(MessageService::Atom::DEFAULT_URL_TITLE),
       source: AtomConstants::Source::URL,
       status: AtomConstants::Status::DRAFT,
-      metadata: Atom::Metadata.new(url: url),
+      metadata: Atom::Metadata.new(
+        locale: LocaleService.normalize(request_locale),
+        url: url
+      ),
       category_id: resolved_category_id
     )
 
@@ -424,7 +430,10 @@ class V1::AtomsController < V1::ApplicationController
       status: AtomConstants::Status::DRAFT,
       duration_secs: asset.duration_secs,
       category_id: resolved_category_id,
-      metadata: Atom::Metadata.new(stt_language: permitted[:language].presence)
+      metadata: Atom::Metadata.new(
+        locale: LocaleService.normalize(request_locale),
+        stt_language: permitted[:language].presence
+      )
     )
     asset.update!(assetable: atom)
 
@@ -448,7 +457,7 @@ class V1::AtomsController < V1::ApplicationController
       end
 
       atom.update!(status: AtomConstants::Status::PROCESSING)
-      Atoms::ProcessAssetContentJob.perform_later(atom.id, request_summary_locale)
+      Atoms::ProcessAssetContentJob.perform_later(atom.id, request_locale)
     else
       atom.update!(status: AtomConstants::Status::COMPLETED)
     end
@@ -487,14 +496,18 @@ class V1::AtomsController < V1::ApplicationController
       source: AtomConstants::Source::SHARE,
       note: text.presence,
       status: should_enrich_text ? AtomConstants::Status::PROCESSING : AtomConstants::Status::DRAFT,
-      metadata: Atom::Metadata.new(url: url, timezone: Current.timezone.presence),
+      metadata: Atom::Metadata.new(
+        locale: LocaleService.normalize(request_locale),
+        url: url,
+        timezone: Current.timezone.presence
+      ),
       category_id: resolved_category_id
     )
 
     if url.present? && text.blank?
       process_url_content(atom, url)
     elsif text.present? && should_enrich_text
-      Atoms::EnrichTextAtomJob.perform_later(atom.id, request_summary_locale)
+      Atoms::EnrichTextAtomJob.perform_later(atom.id, request_locale)
     elsif text.present?
       atom.update!(status: AtomConstants::Status::COMPLETED)
     end
@@ -728,7 +741,7 @@ class V1::AtomsController < V1::ApplicationController
         recording_status: AtomConstants::RecordingStatus::PROCESSING,
         metadata: @atom.metadata
       )
-      Atoms::ProcessAssetContentJob.perform_later(@atom.id, request_summary_locale)
+      Atoms::ProcessAssetContentJob.perform_later(@atom.id, request_locale)
       return
     end
 
@@ -741,7 +754,7 @@ class V1::AtomsController < V1::ApplicationController
 
     @atom.metadata.diarization_queued = true
     @atom.update!(metadata: @atom.metadata)
-    Atoms::DiarizeTranscriptJob.perform_later(@atom.id, request_summary_locale)
+    Atoms::DiarizeTranscriptJob.perform_later(@atom.id, request_locale)
   end
 
   def maybe_queue_attachment_extraction(asset)
@@ -816,7 +829,7 @@ class V1::AtomsController < V1::ApplicationController
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: text,
-      locale: request_summary_locale,
+      locale: request_locale,
       metadata: {
         AiConstants::RequestMetadata::ATOM_ID => atom.id,
         AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::URL_IMPORT
@@ -828,12 +841,6 @@ class V1::AtomsController < V1::ApplicationController
     Ai::Providers::Client.text_from(result)
   rescue StandardError
     ""
-  end
-
-  def request_summary_locale
-    (request.headers["X-Locale"].presence ||
-      request.headers["Accept-Language"].presence ||
-      I18n.locale).to_s
   end
 
   def atom_params

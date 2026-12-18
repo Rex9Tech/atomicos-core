@@ -83,7 +83,8 @@ class V1::Admin::RecordingsController < V1::ApplicationController
     atom.metadata.failure_reason = nil
     atom.metadata.diarization_queued = false
     atom.update!(status: AtomConstants::Status::PROCESSING, metadata: atom.metadata)
-    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, I18n.locale.to_s)
+    resolved_locale = atom.metadata&.locale.presence || I18n.locale.to_s
+    Recordings::SummarizeAtomJob.perform_later(atom.id, transcript, resolved_locale)
 
     render_json_response(
       status_code: 200,

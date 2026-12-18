@@ -50,11 +50,12 @@ module SpeechService
       @last_http_status = nil
     end
 
-    def start_live_stt(language: nil, on_event:, socket: nil)
+    def start_live_stt(language: nil, on_event:, socket: nil, custom_vocabulary: [])
       GeminiSession.new(
         language: language,
         on_event: on_event,
-        socket: socket
+        socket: socket,
+        custom_vocabulary: custom_vocabulary
       ).tap(&:start)
     end
 
@@ -122,11 +123,11 @@ module SpeechService
         { "fileData" => { "mimeType" => uploaded["mimeType"].presence || mime_type, "fileUri" => uploaded["uri"] } }
       end
 
-      payload = build_stt_payload(part, language)
       models = [ @stt_model ]
       models << @fallback_model if fallback_model_usable?
 
       models.each_with_index do |model, index|
+        payload = build_stt_payload(part, language, model: model)
         response = post_json_with_retry("models/#{model}:generateContent", payload)
         text = extract_text(response)
         return { text: text } if text.present?
@@ -164,7 +165,8 @@ module SpeechService
 
         text = ""
         order.each do |model|
-          response = post_json_with_retry("models/#{model}:generateContent", build_stt_payload(build_audio_part(chunk, "audio/wav"), language))
+          payload = build_stt_payload(build_audio_part(chunk, "audio/wav"), language, model: model)
+          response = post_json_with_retry("models/#{model}:generateContent", payload)
           text = extract_text(response)
           if text.present?
             resolved_model = model
@@ -196,24 +198,25 @@ module SpeechService
 
     # A bare audio part makes the model answer with an EMPTY candidate
     # (finishReason STOP, no content) - it needs to be told what to do.
-    STT_INSTRUCTION = "Transcribe this audio verbatim. Output only the transcript text. " \
-      "Do not add commentary, headings, speaker labels, or translations.".freeze
+    STT_INSTRUCTION = <<~TXT.freeze
+      Transcribe this audio verbatim. Output only the transcript text.
+      Do not add commentary, headings, speaker labels, or translations.
+      #{SpeechConstants::Mmi::TRANSCRIPTION_RULES}
+    TXT
 
-    def build_stt_payload(part, language)
-      hint = language.to_s.strip
-      instruction = STT_INSTRUCTION.dup
-      # Pin the language when the caller knows it (BCP-47, e.g. "my-MM") -
-      # without a hint the model can mis-detect Burmese on noisy audio.
-      instruction << " The audio language is #{hint}."
+    def build_stt_payload(part, language, model:)
+      instruction = "#{STT_INSTRUCTION.strip} #{SpeechService::MmiLanguage.language_hint_sentence(language)}"
 
       payload = {
         "contents" => [ { "role" => "user", "parts" => [ { "text" => instruction }, part ] } ]
       }
       # Only the dedicated transcription model understands
       # audioTranscriptionConfig; flash models reject unknown config fields.
-      if hint.present? && @stt_model.to_s.include?("transcribe")
+      if model.to_s.include?("transcribe")
         payload["generationConfig"] = {
-          "audioTranscriptionConfig" => { "languageCodes" => [ hint ] }
+          "audioTranscriptionConfig" => {
+            "languageCodes" => SpeechService::MmiLanguage.language_codes_for(language)
+          }
         }
       end
       payload

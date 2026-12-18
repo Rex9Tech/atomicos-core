@@ -75,12 +75,13 @@ RSpec.describe "V1 Public Settings API", type: :request do
     expect(response_data["alert_lead_minutes"]).to eq(30)
 
     put "/v1/settings/preferences",
-        params: { alerts_enabled: false, alert_lead_minutes: 15 },
+        params: { alerts_enabled: false, alert_lead_minutes: 15, locale: "my_MM" },
         headers: headers
     expect(response).to have_http_status(:ok)
     user.reload
     expect(user.preferences.alerts_enabled).to be(false)
     expect(user.preferences.alert_lead_minutes).to eq(15)
+    expect(user.preferences.locale).to eq("my")
 
     restricted = create(:user)
     restricted_token = jwt_for(restricted)

@@ -8,7 +8,7 @@ class V1::AiController < V1::ApplicationController
       status_code: 200,
       message: ai_message(MessageService::Ai::ROOMS_FETCHED),
       data: {
-        presets: Ai::ProfileService.slash_presets
+        presets: Ai::ProfileService.slash_presets(locale: request_locale)
       }
     )
   end
@@ -45,7 +45,8 @@ class V1::AiController < V1::ApplicationController
       system_prompt: resolved_system_prompt,
       context: permitted[:context],
       atom_id: permitted[:atom_id],
-      atom_title: permitted[:atom_title]
+      atom_title: permitted[:atom_title],
+      locale: request_locale
     )
 
     render_json_response(
@@ -212,8 +213,9 @@ class V1::AiController < V1::ApplicationController
     end
     return unless ensure_sufficient_credits!
 
+    language = LocaleService.language_name(request_locale)
     messages = [
-      { role: AiConstants::ChatRole::SYSTEM, content: AiConstants::AiPrompt::SUMMARIZE },
+      { role: AiConstants::ChatRole::SYSTEM, content: format(AiConstants::AiPrompt::SUMMARIZE, language: language) },
       { role: AiConstants::ChatRole::USER, content: text }
     ]
 
@@ -310,16 +312,17 @@ class V1::AiController < V1::ApplicationController
     end
     return unless ensure_sufficient_credits!
 
+    language = LocaleService.language_name(request_locale)
     toon_fence = AiConstants::AiPrompt::TOON_FENCE
     system_prompt = case analysis_type
     when "sentiment"
       "Analyze the sentiment of the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\nsentiment: positive\nconfidence: 85\nkey_emotions[2]: optimistic,focused\n#{toon_fence}"
     when "entities"
-      "Extract named entities from the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\npeople[1]: Alice\nplaces[1]: Singapore\norganizations[1]: Acme\ndates[1]: 2026-12-08\n#{toon_fence}"
+      "Extract named entities from the following text in their original language/script. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\npeople[1]: Alice\nplaces[1]: Singapore\norganizations[1]: Acme\ndates[1]: 2026-12-08\n#{toon_fence}"
     when "keywords"
-      "Extract key topics and keywords from the following text. Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\ntopics[2]: launch,pricing\nkeywords[2]: Q2,roadmap\n#{toon_fence}"
+      "Extract key topics and keywords from the following text (keep technical/brand terms verbatim). Return ONLY a TOON block (never JSON):\n#{toon_fence}toon\ntopics[2]: launch,pricing\nkeywords[2]: Q2,roadmap\n#{toon_fence}"
     else
-      "Analyze the following text and provide concise insights:"
+      "Analyze the following text in #{language} and provide concise, evidence-backed insights:"
     end
 
     messages = [
@@ -358,8 +361,9 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
+    language = LocaleService.language_name(request_locale)
     result = run_structured_prompt(
-      AiConstants::AiPrompt::DECISIONS,
+      format(AiConstants::AiPrompt::DECISIONS, language: language),
       text,
       flow: AiConstants::RunFlow::AI_DECISIONS,
       profile_key: AiConstants::SlashPresetKey::DECISIONS
@@ -396,8 +400,9 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
+    language = LocaleService.language_name(request_locale)
     result = run_structured_prompt(
-      AiConstants::AiPrompt::TASKS,
+      format(AiConstants::AiPrompt::TASKS, language: language),
       text,
       flow: AiConstants::RunFlow::AI_TASKS,
       profile_key: AiConstants::SlashPresetKey::ACTION_PLAN
@@ -434,8 +439,9 @@ class V1::AiController < V1::ApplicationController
     return render_ai_text_required if text.blank?
     return unless ensure_sufficient_credits!
 
+    language = LocaleService.language_name(request_locale)
     result = run_structured_prompt(
-      AiConstants::AiPrompt::REPORT,
+      format(AiConstants::AiPrompt::REPORT, language: language),
       text,
       flow: AiConstants::RunFlow::AI_REPORT,
       profile_key: AiConstants::SlashPresetKey::EXEC_BRIEF

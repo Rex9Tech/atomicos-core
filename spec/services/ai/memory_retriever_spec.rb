@@ -224,5 +224,56 @@ RSpec.describe Ai::MemoryRetriever do
       expect(context).to include("AtomicOS QA Plan")
       expect(context).to include("verify multi-speaker diarization")
     end
+
+    it "parses Burmese date expressions and falls back cross-lingually when Burmese queries target English meetings" do
+      yesterday_meeting = Atom.create!(
+        user: user,
+        title: "Q4 Sprint Roadmap Alignment",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: 1.day.ago,
+        summary_blocks: [ { "type" => "summary", "text" => "Approved release gate for December." } ]
+      )
+      old_meeting = Atom.create!(
+        user: user,
+        title: "Old Kickoff",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        meeting_started_at: 10.days.ago,
+        summary_blocks: [ { "type" => "summary", "text" => "Initial brainstorm." } ]
+      )
+
+      context = described_class.build_toon_context(
+        user: user,
+        query: "မနေ့က ဆွေးနွေးခဲ့တဲ့ အချက်တွေ ပြောပြပါ"
+      )
+
+      expect(context).to include("/atoms/#{yesterday_meeting.id}")
+      expect(context).not_to include("/atoms/#{old_meeting.id}")
+    end
+
+    it "returns matching 0 for pure-English unmatched keywords without date range, while still surfacing cross-lingual Burmese queries" do
+      Atom.create!(
+        user: user,
+        title: "Product Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        summary_blocks: [ { "type" => "summary", "text" => "Reviewed release blockers." } ]
+      )
+
+      unmatched_english = described_class.build_toon_context(
+        user: user,
+        query: "How many meetings did I have with Batman?"
+      )
+      expect(unmatched_english).to include("matching: 0")
+      expect(unmatched_english).to include("shown: 0")
+
+      burmese_query = described_class.build_toon_context(
+        user: user,
+        query: "ကုန်ပစ္စည်း အစီအစဉ်"
+      )
+      expect(burmese_query).to include("Product Sync")
+      expect(burmese_query).to include("matching: 0")
+    end
   end
 end

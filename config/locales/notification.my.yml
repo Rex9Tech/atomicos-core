@@ -70,3 +70,35 @@ my:
     recording_failure_admin:
       title: "Recording %{stage} မအောင်မြင်ပါ (%{user_email})"
       body: "အသုံးပြုသူ %{user_email} ၏ \"%{title}\" တွင် %{stage} မအောင်မြင်ပါ (%{details})။"
+    atom_sources:
+      meeting: "အစည်းအဝေး"
+      asset: "ဖိုင်"
+      note: "မှတ်စု"
+    atom_default_titles:
+      meeting: "သင့်အစည်းအဝေး"
+      asset: "သင့်ဖိုင်"
+      note: "သင့်မှတ်စု"
+    atom_ready:
+      title: "%{label} အသင့်ဖြစ်ပါပြီ"
+      body: "\"%{title}\" ကို ကြည့်ရှု သို့မဟုတ် မျှဝေနိုင်ပါပြီ။"
+      one_reminder_title: "%{label} အသင့်ဖြစ်ပြီး သတိပေးချက် ၁ ခု အတည်ပြုရန်ရှိသည်"
+      one_reminder_body: "\"%{title}\" မှ \"%{reminder_title}\" သတိပေးချက် တွေ့ရှိထားပါသည်။ အတည်ပြုပြီး သင့်အစီအစဉ်ထဲ ထည့်ရန် နှိပ်ပါ။"
+      many_reminders_title: "%{label} အသင့်ဖြစ်ပြီး သတိပေးချက် %{count} ခု အတည်ပြုရန်ရှိသည်"
+      many_reminders_body: "\"%{title}\" မှ သတိပေးချက် %{count} ခု တွေ့ရှိထားပါသည်။ စစ်ဆေးအတည်ပြုပြီး သင့်အစီအစဉ်ထဲ ထည့်ရန် နှိပ်ပါ။"
+    atom_reminder:
+      meeting_title: "နောက်ဆက်တွဲ အစည်းအဝေး သတိပေးချက်"
+      meeting_body: "\"%{atom_title}\" တွင် \"%{reminder_title}\" ကို ဖော်ပြခဲ့ပါသည်။ မှတ်တမ်းတင်ရန် နှိပ်ပါ။"
+      task_title: "သတိပေးချက်"
+      task_body: "\"%{atom_title}\" မှ - %{reminder_title}"
+    atom_summary_failed:
+      title: "အနှစ်ချုပ်ခြင်း မအောင်မြင်ပါ"
+      body: "\"%{title}\" ကို အနှစ်ချုပ်၍ မရပါ။ ပြန်လည်ကြိုးစားရန် ဖွင့်ကြည့်ပါ။"
+      push_body: "\"%{title}\" ကို အနှစ်ချုပ်၍ မရပါ။ ပြန်လည်ကြိုးစားရန် နှိပ်ပါ။"
+    atom_processing_failed:
+      title: "စီမံဆောင်ရွက်မှု မအောင်မြင်ပါ"
+      body: "\"%{title}\" ကို စီမံဆောင်ရွက်၍ မရပါ။ ပြန်လည်ကြိုးစားရန် ဖွင့်ကြည့်ပါ။"
+      push_body: "\"%{title}\" ကို စီမံဆောင်ရွက်၍ မရပါ။ ပြန်လည်ကြိုးစားရန် နှိပ်ပါ။"
+    atom_insufficient_credits:
+      title: "Credit မလုံလောက်ပါ"
+      summary_body: "\"%{title}\" အတွက် AI အနှစ်ချုပ် ပြုလုပ်ရန် Credit ဖြည့်သွင်းပါ။"
+      processing_body: "\"%{title}\" ကို ဆက်လက်စီမံဆောင်ရွက်ရန် Credit ဖြည့်သွင်းပါ။"

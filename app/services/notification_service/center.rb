@@ -163,6 +163,65 @@ module NotificationService
         results
       end
 
+      # ===== ATOM NOTIFICATIONS =====
+
+      def with_user_locale(user, locale: nil, &block)
+        pref_locale = user.respond_to?(:preferences) ? user.preferences&.locale : nil
+        effective = locale.presence || pref_locale.presence
+        lang = effective.present? ? LocaleService.normalize(effective) : I18n.locale.to_s
+        I18n.with_locale(lang, &block)
+      end
+
+      def atom_ready(atom, locale: nil, operation_id: nil, notify_when_no_reminders: true)
+        return if atom.nil?
+
+        proposed = pending_proposed_reminders(atom)
+        if proposed.empty? && !notify_when_no_reminders
+          SocketService::Client.broadcast(
+            user_id: atom.user_id,
+            message: "",
+            data: {
+              type: NotificationConstants::NotificationType::ATOM_UPDATED,
+              atom_id: atom.id,
+              silent: true
+            }
+          )
+          return
+        end
+
+        resolved_locale = locale.presence || atom.metadata&.locale.presence
+        subject, body = with_user_locale(atom.user, locale: resolved_locale) do
+          source_key, default_title_key = atom_source_keys(atom)
+          label = notification_message(source_key)
+          title_text = atom.title.presence || notification_message(default_title_key)
+          build_atom_ready_copy(label: label, title: title_text, proposed: proposed)
+        end
+
+        data = {
+          type: NotificationConstants::NotificationType::ATOM_UPDATED,
+          atom_id: atom.id
+        }
+        data[:proposed_reminders_count] = proposed.size if proposed.any?
+
+        notify(
+          user_id: atom.user_id,
+          title: subject,
+          message: body,
+          push_title: subject,
+          push_body: body,
+          link: "/atoms/#{atom.id}",
+          clients: NotificationConstants::Client::DEFAULT,
+          operation_id: operation_id.presence || "atom_ready:#{atom.id}",
+          operation_type: NotificationConstants::OperationType::AI_RESPONSE,
+          operation_status: NotificationConstants::OperationStatus::COMPLETED,
+          data: data,
+          send_socket: true,
+          send_push: true
+        )
+      rescue StandardError => error
+        Rails.logger.warn("#{LOG_PREFIX} atom_ready failed for atom #{atom&.id}: #{error.message}")
+      end
+
       # ===== PAYMENT NOTIFICATIONS =====
 
       def payment_success(user, product, purchase, **kwargs)
@@ -173,8 +232,12 @@ module NotificationService
           date: purchase.paid_at.strftime("%B %d, %Y")
         }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_SUCCESS_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_SUCCESS_BODY, product_name: product.name, amount: product.display_price)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_SUCCESS_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_SUCCESS_BODY, product_name: product.name, amount: product.display_price)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PAYMENT)
@@ -212,8 +275,12 @@ module NotificationService
           active_until: format_date(subscription.current_period_end)
         }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CREATED_TITLE, product_name: product.name)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CREATED_BODY)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CREATED_TITLE, product_name: product.name),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CREATED_BODY)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PAYMENT)
@@ -252,8 +319,14 @@ module NotificationService
           active_until: active_until ? TimeService.parse_utc(active_until)&.strftime("%B %d, %Y") : nil
         }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CANCELED_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : subscription_canceled_message(product, active_until)
+        title, message, canceled_on, valid_until = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_CANCELED_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : subscription_canceled_message(product, active_until),
+            subscription.canceled_at ? format_date(subscription.canceled_at) : payment_message(MessageService::Payment::TODAY),
+            active_until ? TimeService.parse_utc(active_until)&.strftime("%B %d, %Y") : payment_message(MessageService::Payment::END_OF_PERIOD)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PAYMENT)
@@ -280,8 +353,8 @@ module NotificationService
           email_template_data: {
             user_name: user.name || user.username,
             product_name: product.name,
-            canceled_on: subscription.canceled_at ? format_date(subscription.canceled_at) : payment_message(MessageService::Payment::TODAY),
-            valid_until: active_until ? TimeService.parse_utc(active_until)&.strftime("%B %d, %Y") : payment_message(MessageService::Payment::END_OF_PERIOD)
+            canceled_on: canceled_on,
+            valid_until: valid_until
           },
           **kwargs
         )
@@ -291,8 +364,12 @@ module NotificationService
         template = template_for(NotificationConstants::NotificationType::SUBSCRIPTION_RESUMED)
         context = { product_name: product.name }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_RESUMED_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_RESUMED_BODY, product_name: product.name)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_RESUMED_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::SUBSCRIPTION_RESUMED_BODY, product_name: product.name)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PAYMENT)
@@ -330,8 +407,12 @@ module NotificationService
           due_date: due_date
         }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_FAILED_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_FAILED_BODY, product_name: product.name, amount: product.display_price)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_FAILED_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : payment_message(MessageService::Payment::PAYMENT_FAILED_BODY, product_name: product.name, amount: product.display_price)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PAYMENT)
@@ -368,8 +449,12 @@ module NotificationService
         template = template_for(NotificationConstants::NotificationType::WELCOME)
         context = { user_name: user_name }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : notification_message(MessageService::Notification::WELCOME_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : notification_message(MessageService::Notification::WELCOME_BODY, name: user_name)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : notification_message(MessageService::Notification::WELCOME_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : notification_message(MessageService::Notification::WELCOME_BODY, name: user_name)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::HOME)
@@ -403,8 +488,12 @@ module NotificationService
         template = template_for(NotificationConstants::NotificationType::SIGN_IN_ALERT)
         context = { user_name: user_name, time: time_str }
 
-        title = template ? template.render_text(template.in_app_title, user: user, context: context) : notification_message(MessageService::Notification::SIGN_IN_ALERT_TITLE)
-        message = template ? template.render_text(template.in_app_body, user: user, context: context) : notification_message(MessageService::Notification::SIGN_IN_ALERT_BODY, name: user_name)
+        title, message = with_user_locale(user) do
+          [
+            template ? template.render_text(template.in_app_title, user: user, context: context) : notification_message(MessageService::Notification::SIGN_IN_ALERT_TITLE),
+            template ? template.render_text(template.in_app_body, user: user, context: context) : notification_message(MessageService::Notification::SIGN_IN_ALERT_BODY, name: user_name)
+          ]
+        end
         push_title = template ? template.render_text(template.push_title.presence || template.in_app_title, user: user, context: context) : title
         push_body = template ? template.render_text(template.push_body.presence || template.in_app_body, user: user, context: context) : message
         link = template_link(template, NotificationConstants::Link::PROFILE)
@@ -433,10 +522,16 @@ module NotificationService
       end
 
       def iam_updated(user)
+        title, body = with_user_locale(user) do
+          [
+            notification_message(MessageService::Notification::IAM_UPDATED_TITLE),
+            notification_message(MessageService::Notification::IAM_UPDATED_BODY)
+          ]
+        end
         notify(
           user_id: user.id,
-          title: notification_message(MessageService::Notification::IAM_UPDATED_TITLE),
-          message: notification_message(MessageService::Notification::IAM_UPDATED_BODY),
+          title: title,
+          message: body,
           data: { type: NotificationConstants::NotificationType::IAM_UPDATED },
           send_socket: true
         )
@@ -512,14 +607,18 @@ module NotificationService
         }.compact
 
         if notify_user
-          user_title = notification_message(
-            is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_TITLE : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_TITLE
-          )
-          user_body = notification_message(
-            is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_BODY : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_BODY,
-            title: title,
-            reason: clean_reason
-          )
+          user_title, user_body = with_user_locale(user, locale: atom&.metadata&.locale) do
+            [
+              notification_message(
+                is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_TITLE : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_TITLE
+              ),
+              notification_message(
+                is_upload ? MessageService::Notification::RECORDING_UPLOAD_FAILED_USER_BODY : MessageService::Notification::RECORDING_PROCESSING_FAILED_USER_BODY,
+                title: title,
+                reason: clean_reason
+              )
+            ]
+          end
           notify(
             user_id: user.id,
             user_email: user.email,
@@ -677,6 +776,53 @@ module NotificationService
       end
 
       private
+
+      def pending_proposed_reminders(atom)
+        Array(atom.metadata&.reminders).select do |item|
+          next false unless item.is_a?(Hash)
+          next false if item[AtomConstants::ReminderKey::TITLE].to_s.strip.blank?
+
+          Atom::Metadata.reminder_status_for(item) == AtomConstants::ReminderStatus::PROPOSED
+        end
+      end
+
+      def atom_source_keys(atom)
+        case atom&.source
+        when AtomConstants::Source::MEETING
+          [ MessageService::Notification::ATOM_SOURCE_MEETING, MessageService::Notification::ATOM_DEFAULT_TITLE_MEETING ]
+        when AtomConstants::Source::ASSET
+          [ MessageService::Notification::ATOM_SOURCE_ASSET, MessageService::Notification::ATOM_DEFAULT_TITLE_ASSET ]
+        else
+          [ MessageService::Notification::ATOM_SOURCE_NOTE, MessageService::Notification::ATOM_DEFAULT_TITLE_NOTE ]
+        end
+      end
+
+      def build_atom_ready_copy(label:, title:, proposed:)
+        count = proposed.size
+        if count.zero?
+          return [
+            notification_message(MessageService::Notification::ATOM_READY_TITLE, label: label),
+            notification_message(MessageService::Notification::ATOM_READY_BODY, title: title)
+          ]
+        end
+
+        if count == 1
+          first_title = proposed.first[AtomConstants::ReminderKey::TITLE].to_s.strip.truncate(60)
+          return [
+            notification_message(MessageService::Notification::ATOM_READY_ONE_REMINDER_TITLE, label: label),
+            notification_message(
+              MessageService::Notification::ATOM_READY_ONE_REMINDER_BODY,
+              title: title,
+              reminder_title: first_title
+            )
+          ]
+        end
+
+        [
+          notification_message(MessageService::Notification::ATOM_READY_MANY_REMINDERS_TITLE, label: label, count: count),
+          notification_message(MessageService::Notification::ATOM_READY_MANY_REMINDERS_BODY, title: title, count: count)
+        ]
+      end
 
       def notification_clients(clients, link)
         explicit = Array(clients).map(&:to_s).reject(&:blank?).uniq

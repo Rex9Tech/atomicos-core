@@ -123,7 +123,7 @@ erDiagram
 | `stripe_customer_id`     | `string`   |    ✔️    | `NULL`              | Stripe Customer ID (`cus_...`)           |
 | `credits`                | `decimal`  |    ❌    | `0.0`               | Unified decimal credit balance `(14,4)`  |
 | `voice_sample`           | `text`     |    ✔️    | `NULL`              | Base64 MP3 owner voice reference clip for diarization |
-| `preferences`            | `jsonb`    |    ❌    | `{}`                | Typed `User::Preferences` (`alerts_enabled`, `alert_lead_minutes`) |
+| `preferences`            | `jsonb`    |    ❌    | `{}`                | Typed `User::Preferences` (`alerts_enabled`, `alert_lead_minutes`, `locale`) |
 | `provider`               | `string`   |    ✔️    | `NULL`              | Auth provider (e.g. OAuth)               |
 | `confirmation_token`     | `string`   |    ✔️    | `NULL`              | Devise confirmation token                |
 | `confirmation_code`      | `string`   |    ✔️    | `NULL`              | 6-digit numeric verification code        |
@@ -1254,7 +1254,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `transcript_segments`| `jsonb`    |    ✔️    | `[]`                | Speaker-attributed transcript turns                                           |
 | `note`               | `text`     |    ✔️    | `NULL`              | User-authored note body                                                       |
 | `recording_status`   | `string`   |    ✔️    | `NULL`              | Mirror of linked recording state                                              |
-| `metadata`           | `jsonb`    |    ✔️    | `{}`                | Typed `Atom::Metadata` (`timezone`, `reminders`, `smart_notes`, `document_truncated`, `document_ocr_used`, `document_notice`, `summary_chunks`, `suggested_speakers`, etc.) |
+| `metadata`           | `jsonb`    |    ✔️    | `{}`                | Typed `Atom::Metadata` (`locale`, `stt_language`, `timezone`, `reminders`, `smart_notes`, `document_truncated`, `document_ocr_used`, `document_notice`, `summary_chunks`, `suggested_speakers`, etc.) |
 | `meeting_started_at` | `datetime` |    ✔️    | `NULL`              | Meeting start timestamp (UTC)                                                 |
 | `meeting_ended_at`   | `datetime` |    ✔️    | `NULL`              | Meeting end timestamp (UTC)                                                   |
 | `keywords`           | `string[]` |    ❌    | `{}`                | Extracted topics for workspace recall (GIN indexed)                           |
@@ -1312,7 +1312,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 | `duration_secs`   | `integer`  |    ✔️    | `NULL`              | Captured recording duration in seconds              |
 | `started_at`      | `datetime` |    ✔️    | `NULL`              | Session start timestamp (UTC)                       |
 | `ended_at`        | `datetime` |    ✔️    | `NULL`              | Session finish timestamp (UTC)                      |
-| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `contacts`, `upload_failure_reason`, `upload_failure_status`, `upload_failed_at`, `upload_file_size_bytes`, `audio_segments`, `segments_finalized`) |
+| `metadata`        | `jsonb`    |    ✔️    | `{}`                | Auxiliary session state (`Recording::Metadata`: `client_platform`, `stt_language`, `contacts`, `upload_failure_reason`, `upload_failure_status`, `upload_failed_at`, `upload_file_size_bytes`, `audio_segments`, `segments_finalized`) |
 | `created_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Creator                                   |
 | `updated_by_id`   | `uuid`     |    ✔️    | `NULL`              | Auditing: Modifier                                  |
 | `discarded_by_id` | `uuid`     |    ✔️    | `NULL`              | Auditing: Discarder                                 |

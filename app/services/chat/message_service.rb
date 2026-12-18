@@ -94,7 +94,7 @@ module Chat
         messages.size > 1 ? messages : messages.first
       end
 
-      def queue_ai_response!(user:, room:, content:, profile_key: nil, context: nil, system_prompt: nil, atom_id: nil, atom_title: nil)
+      def queue_ai_response!(user:, room:, content:, profile_key: nil, context: nil, system_prompt: nil, atom_id: nil, atom_title: nil, locale: nil)
         slash = profile_key.blank? ? Ai::ProfileService.resolve_slash_command(content) : nil
         resolved_key = profile_key.presence || slash&.dig(:profile_key)
         profile = Ai::ProfileService.resolve!(resolved_key)
@@ -128,6 +128,7 @@ module Chat
               metadata["atom_id"] = atom_id.presence
               metadata["atom_title"] = atom_title.presence&.to_s&.truncate(120)
               metadata["timezone"] = Current.timezone.presence
+              metadata["locale"] = LocaleService.normalize(locale)
 
               message = room.messages.create!(
                 role: AiConstants::ChatRole::USER,
@@ -266,11 +267,14 @@ module Chat
         end
 
         system_prompt = message.ai_system_prompt.presence || message.ai_profile&.system_prompt
+        response_language = LocaleService.language_name(message.metadata&.dig("locale"))
+        mmi_directive = format(AiConstants::AiPrompt::MMI_OUTPUT_GUIDANCE, language: response_language)
         context = message.ai_context.presence
         server_context = server_note_context_for(message, client_context: context)
 
         combined_system = [
           system_prompt,
+          mmi_directive,
           AiConstants::Defaults::RESPONSE_SAFETY_GUARD,
           context,
           server_context

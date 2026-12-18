@@ -71,8 +71,13 @@ module SpeechService
         s.strip
       end
 
-      def start_live_stt(language: nil, on_event:, socket: nil)
-        stt_provider.start_live_stt(language: language, on_event: on_event, socket: socket)
+      def start_live_stt(language: nil, on_event:, socket: nil, custom_vocabulary: [])
+        stt_provider.start_live_stt(
+          language: language,
+          on_event: on_event,
+          socket: socket,
+          custom_vocabulary: custom_vocabulary
+        )
       end
 
       def enqueue_message_tts(message)

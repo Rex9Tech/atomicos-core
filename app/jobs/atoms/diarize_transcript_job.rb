@@ -15,7 +15,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
   retry_on StandardError, wait: 30.seconds, attempts: 4 do |job, error|
     atom = Atom.find_by(id: job.arguments.first)
-    locale = job.arguments[1]
+    locale = job.arguments[1].presence || atom&.metadata&.locale.presence
     if atom
       atom.metadata.diarization_queued = false
       atom.update(metadata: atom.metadata)
@@ -40,12 +40,13 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
   def perform(atom_id, locale = nil)
     atom = Atom.find(atom_id)
+    effective_locale = locale.presence || atom.metadata&.locale.presence
     unless atom.source == AtomConstants::Source::MEETING
-      clear_diarization_queue(atom, locale)
+      clear_diarization_queue(atom, effective_locale)
       return
     end
     if atom.metadata.diarized
-      clear_diarization_queue(atom, locale)
+      clear_diarization_queue(atom, effective_locale)
       return
     end
 
@@ -55,7 +56,7 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
                 .order(created_at: :desc)
                 .first
     if asset.blank?
-      clear_diarization_queue(atom, locale)
+      clear_diarization_queue(atom, effective_locale)
       return
     end
 
@@ -123,9 +124,9 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     end
 
     if atom.summary_blocks.blank?
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, effective_locale)
     elsif atom.metadata.summarized_without_audio
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale, force: true)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, effective_locale, force: true)
     else
       broadcast(atom)
     end
@@ -241,12 +242,13 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
   end
 
   def clear_diarization_queue(atom, locale = nil)
+    effective_locale = locale.presence || atom.metadata&.locale.presence
     if atom.metadata.diarization_queued
       atom.metadata.diarization_queued = false
       atom.update!(metadata: atom.metadata)
     end
     if atom.summary_blocks.blank?
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, effective_locale)
     else
       broadcast(atom)
     end

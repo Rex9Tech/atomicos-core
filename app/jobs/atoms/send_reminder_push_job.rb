@@ -57,13 +57,27 @@ class Atoms::SendReminderPushJob < ApplicationJob
 
     is_meeting = reminder[AtomConstants::ReminderKey::KIND].to_s == AtomConstants::ReminderKind::MEETING
     reminder_title = reminder[AtomConstants::ReminderKey::TITLE].to_s.strip.presence || atom.title
-    push_title = is_meeting ? "Follow-up meeting reminder" : "Smart reminder"
-    body =
+    push_title, body = NotificationService::Center.with_user_locale(atom.user, locale: atom.metadata&.locale) do
       if is_meeting
-        "You mentioned \"#{reminder_title}\" in \"#{atom.title}\". Tap to start recording."
+        [
+          MessageService::Notification.t(MessageService::Notification::ATOM_REMINDER_MEETING_TITLE),
+          MessageService::Notification.t(
+            MessageService::Notification::ATOM_REMINDER_MEETING_BODY,
+            reminder_title: reminder_title,
+            atom_title: atom.title
+          )
+        ]
       else
-        "From \"#{atom.title}\": #{reminder_title}"
+        [
+          MessageService::Notification.t(MessageService::Notification::ATOM_REMINDER_TASK_TITLE),
+          MessageService::Notification.t(
+            MessageService::Notification::ATOM_REMINDER_TASK_BODY,
+            atom_title: atom.title,
+            reminder_title: reminder_title
+          )
+        ]
       end
+    end
     link = is_meeting ? "/live-activity" : "/atoms/#{atom.id}"
 
     NotificationService::Center.notify(

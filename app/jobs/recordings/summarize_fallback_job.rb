@@ -27,7 +27,8 @@ class Recordings::SummarizeFallbackJob < ApplicationJob
     clear_diarization_queue!(atom)
 
     if transcript_present?(atom)
-      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, locale)
+      effective_locale = locale.presence || atom.metadata&.locale.presence
+      Recordings::SummarizeAtomJob.perform_later(atom.id, nil, effective_locale)
       Rails.logger.info("#{LOG_PREFIX} Enqueued fallback summary for atom #{atom.id}")
     else
       atom.update!(status: AtomConstants::Status::COMPLETED)

@@ -31,6 +31,16 @@ RSpec.describe SpeechService::Diarizer do
       expect(described_class::INSTRUCTION).to include("```toon")
       expect(described_class::INSTRUCTION).not_to include("otherwise label them Unknown 1")
       expect(described_class::INSTRUCTION).not_to include("Return ONLY JSON")
+      expect(described_class::INSTRUCTION).to include("standard Myanmar Unicode script")
+    end
+
+    it "builds MMI language hints without empty blank placeholders" do
+      diarizer = described_class.new
+      blank_lang_prompt = diarizer.send(:build_prompt, nil, [])
+      burmese_prompt = diarizer.send(:build_prompt, "my-MM", [])
+
+      expect(blank_lang_prompt).not_to include("The audio language is .")
+      expect(burmese_prompt).to include("Burmese (my-MM)", "never Latin romanization")
     end
   end
 

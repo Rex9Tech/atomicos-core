@@ -3,7 +3,7 @@ require "base64"
 
 RSpec.describe SpeechLiveChannel, type: :channel do
   let(:user) { create(:user) }
-  let(:session) { instance_double(SpeechService::Session, write_audio: true, stop: true, idle?: false, stopped?: false) }
+  let(:session) { instance_double(SpeechService::Session, write_audio: true, stop: true, cancel: true, idle?: false, stopped?: false) }
 
   before do
     allow(SpeechService::Client).to receive(:start_live_stt).and_return(session)
@@ -29,7 +29,7 @@ RSpec.describe SpeechLiveChannel, type: :channel do
       expect(subscription).to be_confirmed
       expect(subscription).to have_stream_from("speech_live_user_#{user.id}")
       expect(SpeechService::Client).to have_received(:start_live_stt).with(
-        hash_including(language: "en-US")
+        hash_including(language: "en-US", custom_vocabulary: array_including("AtomicOS", "latest version"))
       )
     end
 
@@ -45,6 +45,13 @@ RSpec.describe SpeechLiveChannel, type: :channel do
       perform :stop
 
       expect(session).to have_received(:stop)
+    end
+
+    it "immediately cancels the session on cancel" do
+      subscribe
+      perform :cancel
+
+      expect(session).to have_received(:cancel)
     end
 
     it "stops the Azure session on unsubscribe" do

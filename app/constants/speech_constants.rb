@@ -116,4 +116,29 @@ module SpeechConstants
 
     ALL = [ USER, CONTACT ].freeze
   end
+
+  module Mmi
+    VOCABULARY_LIMIT = 80
+    VOCABULARY_MAX_LENGTH = 60
+    SPACE_VOCABULARY_LIMIT = 15
+    CONTACT_VOCABULARY_LIMIT = 25
+
+    CORE_VOCABULARY = [
+      "AtomicOS", "Atom", "Atom go", "Space", "meeting", "meeting note",
+      "summary", "transcript", "reminder", "screenshot", "PDF", "file",
+      "document", "upload", "deadline", "follow-up", "action items", "sprint",
+      "QA", "API", "AI", "latest version", "version", "deploy", "production",
+      "staging", "review", "budget", "invoice", "client", "roadmap", "ticket",
+      "bug", "portal", "dashboard"
+    ].freeze
+
+    TRANSCRIPTION_RULES = <<~RULES.freeze
+      Mixed-Multilingual Intelligence (MMI) transcription rules:
+      - Speakers often code-switch rapidly within the same sentence (for example: သားကြီး AI latest version က အရမ်းလန်းနေရောပဲ မင်း try ပြီးပြီလား).
+      - ALWAYS transcribe Burmese/Myanmar speech strictly in standard Myanmar Unicode script (မြန်မာ).
+      - NEVER romanize or phonetically transliterate Burmese into Latin letters (never write approximations like "Mingla ba", "chan lo ro ga", or "ba be ya").
+      - Keep English, Chinese, adopted/loan words, acronyms, brand/product names, and technical terms verbatim in their original script (such as AI, latest version, try, meeting note, File, screenshot, QA, API).
+      - NEVER drift into unrelated languages or scripts (such as Hindi/Devanagari, Thai, or Spanish) on Burmese/English mixed audio.
+    RULES
+  end
 end

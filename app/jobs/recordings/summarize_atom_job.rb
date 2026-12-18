@@ -62,10 +62,12 @@ class Recordings::SummarizeAtomJob < ApplicationJob
       return
     end
 
+    effective_locale = locale.presence || atom.metadata&.locale.presence
+
     result = Ai::RunService.execute_summarize(
       user: atom.user,
       text: combine_with_attachments(full_transcript, atom),
-      locale: locale,
+      locale: effective_locale,
       timezone: atom.metadata.timezone,
       user_notes: atom.note,
       contacts: verified_contact_names(atom),
@@ -103,18 +105,14 @@ class Recordings::SummarizeAtomJob < ApplicationJob
     atom.update!(updates)
     Contacts::SyncService.link_named_people!(atom: atom, names: Array(parsed.entities&.dig("people")))
     Atoms::AutoCategorizer.assign!(atom)
-    self.class.notify_completed(atom)
+    self.class.notify_completed(atom, locale: effective_locale)
   end
 
-  def self.notify_completed(atom)
-    title = atom.title.presence || "your meeting"
-    notify_summary_status(
+  def self.notify_completed(atom, locale: nil)
+    NotificationService::Center.atom_ready(
       atom,
-      title: "Meeting ready",
-      message: "\"#{title}\" is ready to view or share.",
-      push_title: "Meeting ready",
-      push_body: "\"#{title}\" is ready to view or share.",
-      status: NotificationConstants::OperationStatus::COMPLETED
+      locale: locale,
+      operation_id: "atom_summary:#{atom.id}"
     )
   end
 
@@ -199,26 +197,33 @@ class Recordings::SummarizeAtomJob < ApplicationJob
   end
 
   def notify_insufficient_credits(atom)
-    title = atom.title.presence || "your recording"
-    self.class.notify_summary_status(
-      atom,
-      title: "Not enough credits",
-      message: "Add credits to generate the AI summary for \"#{title}\".",
-      push_title: "Not enough credits",
-      push_body: "Add credits to generate the AI summary for \"#{title}\".",
-      status: NotificationConstants::OperationStatus::FAILED
-    )
+    NotificationService::Center.with_user_locale(atom.user, locale: atom.metadata&.locale) do
+      title = atom.title.presence || MessageService::Notification.t(MessageService::Notification::ATOM_DEFAULT_TITLE_MEETING)
+      heading = MessageService::Notification.t(MessageService::Notification::ATOM_INSUFFICIENT_CREDITS_TITLE)
+      body = MessageService::Notification.t(MessageService::Notification::ATOM_INSUFFICIENT_CREDITS_SUMMARY_BODY, title: title)
+      self.class.notify_summary_status(
+        atom,
+        title: heading,
+        message: body,
+        push_title: heading,
+        push_body: body,
+        status: NotificationConstants::OperationStatus::FAILED
+      )
+    end
   end
 
   def notify_failed(atom)
-    title = atom.title.presence || "your recording"
-    self.class.notify_summary_status(
-      atom,
-      title: "Summary failed",
-      message: "Could not summarize \"#{title}\". Open it to retry.",
-      push_title: "Summary failed",
-      push_body: "Could not summarize \"#{title}\". Tap to retry.",
-      status: NotificationConstants::OperationStatus::FAILED
-    )
+    NotificationService::Center.with_user_locale(atom.user, locale: atom.metadata&.locale) do
+      title = atom.title.presence || MessageService::Notification.t(MessageService::Notification::ATOM_DEFAULT_TITLE_MEETING)
+      heading = MessageService::Notification.t(MessageService::Notification::ATOM_SUMMARY_FAILED_TITLE)
+      self.class.notify_summary_status(
+        atom,
+        title: heading,
+        message: MessageService::Notification.t(MessageService::Notification::ATOM_SUMMARY_FAILED_BODY, title: title),
+        push_title: heading,
+        push_body: MessageService::Notification.t(MessageService::Notification::ATOM_SUMMARY_FAILED_PUSH_BODY, title: title),
+        status: NotificationConstants::OperationStatus::FAILED
+      )
+    end
   end
 end

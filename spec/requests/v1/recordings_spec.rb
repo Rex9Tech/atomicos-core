@@ -278,4 +278,18 @@ RSpec.describe "V1::Recordings", type: :request do
     expect(atom.status).to eq(AtomConstants::Status::PROCESSING)
     expect(atom.recording_status).to eq(AtomConstants::RecordingStatus::PROCESSING)
   end
+
+  it "propagates recording stt_language and request locale from create and finish to the atom for MMI diarization" do
+    my_headers = headers.merge("X-Locale" => "my")
+    post "/v1/recordings", params: { title: "MMI Burmese Sync", language: "my-MM" }, headers: my_headers
+    expect(response).to have_http_status(:created)
+    recording_id = response_data.dig("recording", "id") || response_data.dig("recording", "data", "id")
+    expect(Recording.find(recording_id).metadata.stt_language).to eq("my-MM")
+
+    post "/v1/recordings/#{recording_id}/finish", params: { duration_secs: 45, has_audio: true }, headers: my_headers
+    expect(response).to have_http_status(:ok)
+    atom = Recording.find(recording_id).atom
+    expect(atom.metadata.stt_language).to eq("my-MM")
+    expect(atom.metadata.locale).to eq("my")
+  end
 end

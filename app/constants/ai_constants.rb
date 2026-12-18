@@ -3,14 +3,19 @@
 # app/constants/ai_constants.rb
 module AiConstants
   module AiPrompt
-    TOON_FENCE         = "\x60\x60\x60"
-    SUMMARIZE          = "Summarize the following text concisely:"
+    TOON_FENCE = "\x60\x60\x60"
+    MMI_OUTPUT_GUIDANCE = <<~GUIDANCE.strip.freeze
+      Mixed-Multilingual Intelligence (MMI): source transcripts, notes, or attached files may be in English, Burmese, Chinese, or rapid mixed code-switching. Write ALL explanations, headings, bullets, and analysis in natural, idiomatic %{language} (use modern Myanmar Unicode script when writing Burmese, never stiff literal translation and never romanized Burmese). Keep important foreign or adopted technical terms, product/brand names, acronyms, proper nouns, metrics, and quoted key phrases verbatim in their original script, adding brief context in %{language} only where helpful. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
+    GUIDANCE
+    SUMMARIZE = <<~PROMPT
+      Summarize the following content concisely in %{language}. Lead with the main outcome or takeaway, then state key facts, decisions, owners, and numbers.
+      #{MMI_OUTPUT_GUIDANCE}
+    PROMPT
     SUMMARIZE_MARKDOWN = <<~PROMPT
-      Summarize the following content into a concise, scannable markdown summary. Use a short bold heading, bullet points for key facts, and bold for important terms and numbers. Keep it tight. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
-      Write ALL explanations, headings, and bullet points in %{language}, regardless of what language(s) were spoken in the meeting.
-      Preserve important original-language technical terms, proper nouns, product/brand names, numbers, and key phrases accurately in their original language/script where helpful for the record (e.g., keep key English terms in a Burmese summary, or key original-language phrases in an English summary).
+      Summarize the following content into a concise, scannable markdown brief. Lead with a short bold heading and sharp bullet points covering key outcomes, concrete decisions, owners, metrics/numbers, dates/deadlines, open risks or blockers, and relevant facts from any attached files. Keep it tight and high-signal.
+      #{MMI_OUTPUT_GUIDANCE}
 
-      Today's date is %{today}. Scan the ENTIRE conversation in ANY language spoken (including English, Burmese/Myanmar, or mixed languages) for ANY future follow-up meetings, schedules, deadlines, tasks, errands, or personal reminders, even when the spoken language differs from %{language}. Resolve every relative time expression in any language (such as "tomorrow morning", "next Tuesday evening", or Burmese "မနက်ဖြန်", "သန်ဘက်ခါ", "နောက်တစ်ပတ်") against today's date and append a TOON block:
+      Today's date is %{today}. Scan the ENTIRE conversation in ANY language spoken (including English, Burmese/Myanmar, Chinese, or mixed languages) for ANY future follow-up meetings, schedules, deadlines, tasks, errands, or personal reminders, even when the spoken language differs from %{language}. Resolve every relative time expression in any language (such as "tomorrow morning", "next Tuesday evening", or Burmese "မနက်ဖြန်", "သန်ဘက်ခါ", "နောက်တစ်ပတ်") against today's date and append a TOON block:
       #{TOON_FENCE}toon
       reminders[2]{title,kind,date,time,window}:
         "Sweep the floor",task,2026-12-07,,morning
@@ -35,38 +40,41 @@ module AiConstants
     PROMPT
     SUMMARIZE_CHUNK = <<~PROMPT
       You are summarizing section %{chunk_number} of %{total_chunks} of a longer meeting transcript (today's date is %{today}).
-      Extract all key decisions, action items, dates/times, metrics, and discussion points without omitting details.
-      Write ALL explanations and bullet points in %{language}, regardless of the spoken language(s), while accurately preserving important original-language technical terms, proper nouns, product names, numbers, and key quotes/phrases for the record.
+      Extract all key decisions, action items, owners, dates/times, metrics, risks, and discussion points without omitting details.
+      #{MMI_OUTPUT_GUIDANCE}
     PROMPT
     TRANSLATE        = "Translate the following text to %{language}:"
     DEFAULT_ANALYSIS = "sentiment"
     DECISIONS        = <<~PROMPT
-      You are a meeting assistant. Extract the key decisions and action items from the following content. Return ONLY a TOON block (never JSON) with a decisions table containing title (the decision) and detail (context), e.g.:
+      You are a meeting assistant. Extract the key decisions and approved calls from the following content. Return ONLY a TOON block (never JSON) with a decisions table containing ASCII keys title and detail (with title and detail values written in %{language}), e.g.:
       #{TOON_FENCE}toon
       decisions[1]{title,detail}:
         Approve budget,"Team signed off on Q1 spend"
       #{TOON_FENCE}
+      #{MMI_OUTPUT_GUIDANCE}
     PROMPT
     TASKS            = <<~PROMPT
-      You are a meeting assistant. Extract actionable tasks from the following content. Return ONLY a TOON block (never JSON) with a tasks table containing title (the task), e.g.:
+      You are a meeting assistant. Extract actionable tasks from the following content. Return ONLY a TOON block (never JSON) with a tasks table containing ASCII key title (with each task value written in %{language}), e.g.:
       #{TOON_FENCE}toon
       tasks[1]{title}:
         Draft release notes
       #{TOON_FENCE}
+      #{MMI_OUTPUT_GUIDANCE}
     PROMPT
     REPORT           = <<~PROMPT
-      You are a meeting assistant. Generate a structured report from the following content. Return ONLY a TOON block (never JSON) with summary (string), key_points (array), action_items (array), and risks (array), e.g.:
+      You are a meeting assistant. Generate a structured report from the following content. Return ONLY a TOON block (never JSON) with ASCII keys summary (string), key_points (array), action_items (array), and risks (array), with all text values written in %{language}, e.g.:
       #{TOON_FENCE}toon
       summary: Concise recap
       key_points[1]: Point one
       action_items[1]: Next step
       risks[0]:
       #{TOON_FENCE}
+      #{MMI_OUTPUT_GUIDANCE}
     PROMPT
     SPEAKER_SUGGESTIONS = <<~PROMPT
       Read the following transcript and extract ONLY the real person names or clear speaker roles (e.g., Host, Commentator, Interviewer, Doctor, or actual names of people speaking or directly addressed) of the people speaking in this conversation.
       Rules:
-      - Match the language of the transcript (Burmese or English).
+      - Preserve each name in its natural script (Myanmar Unicode for Burmese names or Latin for English/international names; NEVER romanize Burmese names into Latin letters).
       - NEVER include generic labels like "Speaker 1", "Unknown 1", team names, leagues, companies, or random words.
       - Return ONLY TOON format inside a TOON block (never JSON), with up to 5 short names:
       #{TOON_FENCE}toon
@@ -82,16 +90,18 @@ module AiConstants
       Prioritize those user notes: anchor headings and bullet points around topics, names, numbers, and questions the user highlighted, and enrich them with concrete facts, decisions, and timelines from the transcript.
     PROMPT
     PREP_BRIEF = <<~PROMPT
-      You are Atom preparing a sharp 30-second pre-meeting brief in %{language}. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
-      Given recent related notes/meetings and open action items, return ONLY a TOON block (never JSON) with a concise overview summary and up to 3 actionable bullets (specific names, last decisions, pending follow-ups):
+      You are Atom preparing a sharp 30-second pre-meeting brief in %{language}.
+      #{MMI_OUTPUT_GUIDANCE}
+      Given recent related notes/meetings and open action items, return ONLY a TOON block (never JSON) with ASCII keys summary (string) and bullets (up to 3 actionable bullets naming specific people, last decisions, and pending follow-ups):
       #{TOON_FENCE}toon
       summary: One-sentence recap of where things left off
       bullets[2]: "Confirmed Q2 budget scope with Sarah","Pending: finalize launch checklist before Friday"
       #{TOON_FENCE}
     PROMPT
     FOLLOW_UP_DRAFT = <<~PROMPT
-      You are Atom drafting a crisp, ready-to-send post-meeting follow-up message in %{language}. Never use Unicode em-dashes; use regular hyphens (-) or commas instead.
-      Based on the atom summary, user notes, and action items, return ONLY a TOON block (never JSON) with a concise subject line and warm, clear body covering key decisions and next steps:
+      You are Atom drafting a crisp, ready-to-send post-meeting follow-up message in %{language}.
+      #{MMI_OUTPUT_GUIDANCE}
+      Based on the atom summary, user notes, and action items, return ONLY a TOON block (never JSON) with ASCII keys subject and body covering key decisions and next steps in a warm, clear tone:
       #{TOON_FENCE}toon
       subject: Follow-up: Next steps from our sync
       body: "Hi team,\\n\\nThanks for the conversation today. Here are the key takeaways and next steps..."
@@ -415,7 +425,7 @@ module AiConstants
         max_output_tokens:    MAX_OUTPUT_TOKENS,
         context_max_tokens:   CONTEXT_MAX_TOKENS,
         history_max_messages: HISTORY_MAX_MESSAGES,
-        system_prompt:        "Answer directly in clean, copy-ready markdown using facts, dates, people, and numbers from the user's meetings and notes. Link cited records with their markdown links. Omit filler phrases, apologies, em-dashes, and hollow summary wrap-ups.".freeze
+        system_prompt:        "Lead directly with the answer or decision, then synthesize supporting evidence across the user's meetings, notes, contacts, and attached files in clean, copy-ready markdown. Surface exact owners, dates, metrics, and open risks or missing owners when relevant. Link cited records with their markdown links, never fabricate facts not present in context, and omit filler phrases, apologies, em-dashes, and hollow summary wrap-ups.".freeze
       }.freeze,
       ProfileKey::SUMMARIZE => {
         name:                 "Summarize".freeze,
@@ -570,6 +580,12 @@ module AiConstants
       meeting meetings note notes atom atoms talk talked discuss discussed
       recap summary summarize tell many total count give show list
       last this past yesterday today week weeks month months day days year years
+    ].freeze
+
+    BURMESE_STOPWORDS = %w[
+      ဒီနေ့ ယနေ့ မနေ့က မနေ့ ဒီအပတ် ယခုအပတ် ပြီးခဲ့တဲ့အပတ် အရင်အပတ် လွန်ခဲ့တဲ့အပတ်
+      ဒီလ ယခုလ ပြီးခဲ့တဲ့လ အရင်လ လွန်ခဲ့တဲ့လ အစည်းအဝေး မှတ်စု အနှစ်ချုပ် ပြောပြပါ
+      ပြောပြ ဘာတွေ ဘာလဲ ဘာလွတ်သွားသလဲ ဆုံးဖြတ်ချက်များ ရှင်းပြပါ လုပ်ပေးပါ သိချင်
     ].freeze
 
     module Scope

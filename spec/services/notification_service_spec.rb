@@ -316,5 +316,109 @@ RSpec.describe NotificationService::Center do
         described_class.welcome("non-existent-id")
       end.not_to raise_error
     end
+
+    it "localizes domain notifications from user.preferences.locale when called outside HTTP requests" do
+      user.preferences.locale = "my"
+      user.save!
+
+      described_class.welcome(user)
+
+      expect(Notification::DeliverJob).to have_been_enqueued.with(
+        channel: :socket,
+        payload: hash_including(title: "ကြိုဆိုပါတယ်! 🎉")
+      )
+    end
+  end
+
+  describe ".atom_ready" do
+    let(:user) { create(:user) }
+
+    def build_reminder(title:, status: AtomConstants::ReminderStatus::PROPOSED)
+      {
+        "id" => SecureRandom.uuid,
+        "title" => title,
+        "kind" => AtomConstants::ReminderKind::TASK,
+        "status" => status,
+        "completed" => false
+      }
+    end
+
+    it "dispatches standard ready notifications, single/many reminder CTAs, and honors user.preferences.locale & atom.metadata.locale" do
+      allow(described_class).to receive(:notify).and_call_original
+      allow(SocketService::Client).to receive(:broadcast)
+
+      meeting = user.atoms.create!(
+        title: "Board Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED
+      )
+      described_class.atom_ready(meeting, locale: "en", operation_id: "atom_summary:#{meeting.id}")
+      expect(described_class).to have_received(:notify).with(
+        hash_including(
+          user_id: user.id,
+          title: "Meeting ready",
+          push_body: '"Board Sync" is ready to view or share.',
+          send_push: true,
+          send_socket: true
+        )
+      )
+
+      spec_file = user.atoms.create!(
+        title: "Product Spec",
+        source: AtomConstants::Source::ASSET,
+        status: AtomConstants::Status::COMPLETED,
+        metadata: Atom::Metadata.new(
+          reminders: [
+            build_reminder(title: "Finalize Figma frames"),
+            build_reminder(title: "Book QA review"),
+            build_reminder(title: "Confirmed already", status: AtomConstants::ReminderStatus::CONFIRMED)
+          ]
+        )
+      )
+      described_class.atom_ready(spec_file, locale: "en", operation_id: "atom_asset:#{spec_file.id}")
+      expect(described_class).to have_received(:notify).with(
+        hash_including(
+          title: "File ready - 2 reminders to confirm",
+          push_body: 'We found 2 reminders in "Product Spec". Tap to review, confirm, and add them to your schedule.',
+          data: hash_including(proposed_reminders_count: 2)
+        )
+      )
+
+      user.preferences.locale = "my"
+      user.save!
+      my_meeting = user.atoms.create!(
+        title: "Yangon Sync",
+        source: AtomConstants::Source::MEETING,
+        status: AtomConstants::Status::COMPLETED,
+        metadata: Atom::Metadata.new(reminders: [ build_reminder(title: "Send invoice") ])
+      )
+      described_class.atom_ready(my_meeting, locale: nil, operation_id: "atom_summary:#{my_meeting.id}")
+      expect(described_class).to have_received(:notify).with(
+        hash_including(
+          title: "အစည်းအဝေး အသင့်ဖြစ်ပြီး သတိပေးချက် ၁ ခု အတည်ပြုရန်ရှိသည်",
+          data: hash_including(proposed_reminders_count: 1)
+        )
+      )
+    end
+
+    it "keeps notes silent when notify_when_no_reminders is false and 0 proposed reminders exist" do
+      allow(described_class).to receive(:notify).and_call_original
+      allow(SocketService::Client).to receive(:broadcast)
+
+      plain_note = user.atoms.create!(
+        title: "Quick Note",
+        source: AtomConstants::Source::NOTE,
+        status: AtomConstants::Status::COMPLETED
+      )
+      described_class.atom_ready(plain_note, locale: "en", notify_when_no_reminders: false)
+
+      expect(described_class).not_to have_received(:notify)
+      expect(SocketService::Client).to have_received(:broadcast).with(
+        hash_including(
+          user_id: user.id,
+          data: hash_including(type: NotificationConstants::NotificationType::ATOM_UPDATED, atom_id: plain_note.id, silent: true)
+        )
+      )
+    end
   end
 end

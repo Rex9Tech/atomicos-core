@@ -202,4 +202,32 @@ RSpec.describe SpeechService::GeminiSession do
       expect(events.select { |e| e[:type] == SpeechConstants::Live::TYPE_ERROR }).to be_empty
     end
   end
+
+  describe "MMI language setup and immediate cancel" do
+    it "configures bilingual languageCodes and customVocabulary in setup payload" do
+      session = described_class.new(
+        language: "my-MM",
+        custom_vocabulary: %w[AtomicOS Hysan],
+        on_event: ->(event) { events << event }
+      )
+      payload = JSON.parse(session.send(:setup_message))
+
+      expect(payload.dig("setup", "inputAudioTranscription", "languageCodes")).to eq(%w[my-MM en-US])
+      expect(payload.dig("setup", "inputAudioTranscription", "customVocabulary")).to eq(%w[AtomicOS Hysan])
+    end
+
+    it "aborts immediately on cancel without sending audioStreamEnd or pumping silence" do
+      socket = build_mock_socket
+      session = described_class.new(language: "en-US", on_event: ->(event) { events << event }, socket: socket)
+      session.mark_open
+      session.write_audio("pcm-chunk")
+
+      expect(session).not_to receive(:flush_pending_turn)
+      session.cancel
+
+      expect(session.stopped?).to be(true)
+      expect(socket).not_to have_received(:send).with(include("audioStreamEnd"))
+      expect(socket).to have_received(:close).once
+    end
+  end
 end
