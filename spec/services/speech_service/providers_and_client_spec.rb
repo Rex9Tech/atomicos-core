@@ -66,7 +66,7 @@ RSpec.describe "SpeechService providers and client" do
       tmp.rewind
       result = speech.speech_to_text_from_file(audio: tmp, language: "my-MM")
 
-      expect(result).to eq(text: "Fallback verbatim text")
+      expect(result).to eq(text: "Fallback verbatim text", model: "gemini-3.5-flash", duration_seconds: 8.0)
       expect(calls.size).to eq(2)
       expect(calls[0][:path]).to eq("models/gemini-3.5-transcribe:generateContent")
       expect(calls[0][:payload].dig("generationConfig", "audioTranscriptionConfig", "languageCodes")).to eq(%w[my-MM en-US])

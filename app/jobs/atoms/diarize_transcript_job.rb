@@ -63,19 +63,25 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
     end
 
     segments = nil
+    diarize_result = nil
     Dir.mktmpdir("atom-diarize-") do |dir|
       ext = asset.extension.presence || "wav"
       local_path = File.join(dir, "source.#{ext}")
       downloaded = download_to_file(asset, local_path)
       raise "download failed for #{asset.storage_key.presence || asset.url}" unless downloaded
 
-      segments = SpeechService::Diarizer.diarize_audio_file(
+      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      diarize_result = SpeechService::Diarizer.diarize_audio_file(
         path: local_path,
         language: atom.metadata.stt_language,
         known_speakers: Atoms::SpeakerVoiceContext.known_speakers_for(atom),
         reference_samples: Atoms::SpeakerVoiceContext.reference_samples_for(atom)
       )
-      if Atoms::SpeakerVoiceContext.truncated_or_blank_segments?(atom, segments)
+      latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+      segments = diarize_result.is_a?(Hash) ? diarize_result[:segments] : diarize_result
+      if segments.present? && !Atoms::SpeakerVoiceContext.truncated_or_blank_segments?(atom, segments)
+        record_diarization_run(atom, diarize_result, segments, latency_ms)
+      elsif Atoms::SpeakerVoiceContext.truncated_or_blank_segments?(atom, segments)
         fallback_segments = fallback_full_transcription(atom, local_path)
         segments = fallback_segments if fallback_segments.present?
       end
@@ -138,21 +144,76 @@ class Atoms::DiarizeTranscriptJob < ApplicationJob
 
   private
 
+  def record_diarization_run(atom, diarize_result, segments, latency_ms)
+    return if atom.user.nil?
+
+    route = SpeechService::Client.diarization_route
+    model = diarize_result.is_a?(Hash) ? (diarize_result[:model].presence || route[:model]) : route[:model]
+    usage = diarize_result.is_a?(Hash) ? diarize_result[:usage] : nil
+    audio_seconds = if diarize_result.is_a?(Hash) && diarize_result[:audio_seconds].to_f.positive?
+      diarize_result[:audio_seconds].to_f
+    else
+      atom.duration_secs.to_f
+    end
+    output_chars = Array(segments).sum { |seg| seg[:text].to_s.length }
+
+    Ai::RunService.record_direct_run!(
+      user: atom.user,
+      feature: AiConstants::RunFeature::DIARIZE,
+      provider: route[:provider],
+      model: model,
+      output_chars: output_chars,
+      usage: usage,
+      audio_seconds: audio_seconds.positive? ? audio_seconds : nil,
+      latency_ms: latency_ms,
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::POST_FINISH_DIARIZE
+      }
+    )
+  end
+
   def fallback_full_transcription(atom, local_path)
     return nil unless File.exist?(local_path) && File.size(local_path).positive?
 
+    route = SpeechService::Client.batch_transcribe_route
+    run = Ai::RunService.start_transcribe(
+      user: atom.user,
+      provider: route[:provider],
+      model: route[:model],
+      metadata: {
+        AiConstants::RequestMetadata::ATOM_ID => atom.id,
+        AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::POST_FINISH_DIARIZE
+      }
+    )
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     result = File.open(local_path, "rb") do |audio_file|
       SpeechService::Client.speech_to_text_from_file(
         audio: audio_file,
         language: atom.metadata.stt_language.presence
       )
     end
-    return nil if result[:error].present?
+    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+    if result[:error].present?
+      Ai::RunService.finish_transcribe(run, latency_ms: latency_ms, error: result[:error])
+      return nil
+    end
 
     text = result[:text].to_s.strip
-    return nil if text.blank?
+    if text.blank?
+      Ai::RunService.finish_transcribe(run, latency_ms: latency_ms, error: "empty transcript")
+      return nil
+    end
 
-    end_s = atom.duration_secs.to_f.positive? ? atom.duration_secs.to_f : 0.0
+    end_s = result[:duration_seconds].to_f.positive? ? result[:duration_seconds].to_f : atom.duration_secs.to_f
+    Ai::RunService.finish_transcribe(
+      run,
+      audio_seconds: end_s.positive? ? end_s : nil,
+      transcript_chars: text.length,
+      latency_ms: latency_ms,
+      usage: result[:usage],
+      model: result[:model]
+    )
     [ { speaker: SpeechService::SpeakerNamer.for_index(1), text: text, start_s: 0.0, end_s: end_s } ]
   rescue StandardError => e
     Rails.logger.warn("#{LOG_PREFIX} fallback_full_transcription failed for atom #{atom.id}: #{e.message}")

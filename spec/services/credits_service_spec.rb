@@ -105,8 +105,20 @@ RSpec.describe CreditsService do
       expect { described_class.charge_summary(user: user, prompt_tokens: 0, completion_tokens: 0) }
         .to change { user.reload.credits }.by(-CreditConstants::Pricing::DEFAULT_SUMMARY_CREDITS)
 
+      # 1000 * 0.0000225 + 500 * 0.0001125 = 0.0225 + 0.05625 = 0.07875 -> 0.0788
       expect { described_class.charge_chat(user: user, prompt_tokens: 1_000, completion_tokens: 500) }
-        .to change { user.reload.credits }.by(-BigDecimal("0.1"))
+        .to change { user.reload.credits }.by(-BigDecimal("0.0788"))
+    end
+
+    it "charges diarization, ocr, and tts sources" do
+      expect { described_class.charge_diarization(user: user, audio_seconds: 60) }
+        .to change { user.reload.credits }.by(-CreditConstants::Pricing::TRANSCRIPTION_CREDITS_PER_MIN)
+
+      expect { described_class.charge_ocr(user: user, cost_usd: 0.01) }
+        .to change { user.reload.credits }.by(-BigDecimal("0.3"))
+
+      expect { described_class.charge_tts(user: user, characters: 1_000, cost_usd: 0.015) }
+        .to change { user.reload.credits }.by(-BigDecimal("0.45"))
     end
   end
 end

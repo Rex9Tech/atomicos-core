@@ -324,7 +324,12 @@ RSpec.describe Atoms::ProcessAssetContentJob do
       .with("b3duZXJfY2xpcA==")
       .and_return("PCM_OWNER")
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [ { speaker: "Blazing Fox", text: "Reviewed long roadmap.", start_s: 0.0, end_s: 230.0 } ]
+      {
+        segments: [ { speaker: "Blazing Fox", text: "Reviewed long roadmap.", start_s: 0.0, end_s: 230.0 } ],
+        model: "gemini-3.8-flash",
+        usage: { "promptTokenCount" => 5_000, "candidatesTokenCount" => 300, "totalTokenCount" => 5_300 },
+        audio_seconds: 240.0
+      }
     )
     allow(Ai::RunService).to receive(:start_transcribe).and_call_original
     allow(Ai::RunService).to receive(:finish_transcribe).and_call_original
@@ -342,7 +347,7 @@ RSpec.describe Atoms::ProcessAssetContentJob do
     )
     expect(Ai::RunService).to have_received(:finish_transcribe).with(
       anything,
-      hash_including(audio_seconds: 240.0)
+      hash_including(audio_seconds: 240.0, model: "gemini-3.8-flash")
     )
     expect(atom.reload.transcript_segments.first["speaker"]).to eq("Harris Owner")
   end

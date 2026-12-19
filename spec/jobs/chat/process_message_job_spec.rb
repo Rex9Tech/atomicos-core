@@ -29,6 +29,13 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
     format(AiConstants::AiPrompt::MMI_OUTPUT_GUIDANCE, language: "English")
   end
 
+  let(:temporal_directive) do
+    format(
+      AiConstants::Defaults::TEMPORAL_GROUNDING,
+      now: Ai::SummaryParser.current_local_time(user_message.metadata["timezone"]).strftime("%A, %b %-d, %Y, %-l:%M %p (%:z)")
+    )
+  end
+
   it "persists the response, completes the request, and broadcasts readiness" do
     allow(Ai::Providers::Client).to receive(:chat).and_return(result)
 
@@ -47,7 +54,7 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
       messages: [
         {
           role: AiConstants::ChatRole::SYSTEM,
-          content: "#{mmi_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
+          content: "#{mmi_directive}\n\n#{temporal_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
         },
         { role: "user", content: "How are you?" }
       ],
@@ -84,7 +91,7 @@ RSpec.describe Chat::ProcessMessageJob, type: :job do
       messages: [
         {
           role: AiConstants::ChatRole::SYSTEM,
-          content: "You are a helpful assistant.\n\n#{mmi_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
+          content: "You are a helpful assistant.\n\n#{mmi_directive}\n\n#{temporal_directive}\n\n#{AiConstants::Defaults::RESPONSE_SAFETY_GUARD}"
         },
         { role: "user", content: "How are you?" }
       ],

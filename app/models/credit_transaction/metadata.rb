@@ -18,6 +18,7 @@ class CreditTransaction
     attribute :prompt_tokens, :integer
     attribute :completion_tokens, :integer
     attribute :cached_tokens, :integer
+    attribute :characters, :integer
     attribute :audio_seconds, :float
     attribute :cost_usd, :decimal
     attribute :requested_credits, :decimal

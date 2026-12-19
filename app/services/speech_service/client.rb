@@ -89,9 +89,7 @@ module SpeechService
         { message: message, job_id: job.job_id }
       end
 
-      # Provider/model pair for the live STT transport actually in use - live
-      # routing differs from batch: OpenRouter has no live transport and
-      # falls back to the Gemini Live session (see OpenRouterSpeech).
+      # Provider/model pair for live STT WebSocket sessions.
       def live_transcribe_route
         case active_stt_provider_key
         when "gemini", "openrouter"
@@ -99,6 +97,23 @@ module SpeechService
         else
           { provider: AiConstants::Provider::AZURE, model: "azure-speech" }
         end
+      end
+
+      # Provider/model pair for batch audio file/URL transcription.
+      def batch_transcribe_route
+        case active_stt_provider_key
+        when "gemini"
+          { provider: AiConstants::Provider::GEMINI, model: AppConfig::GEMINI_STT_MODEL }
+        when "openrouter"
+          { provider: AiConstants::Provider::OPENROUTER, model: AppConfig::OPENROUTER_STT_MODEL }
+        else
+          { provider: AiConstants::Provider::AZURE, model: "azure-speech" }
+        end
+      end
+
+      # Provider/model pair for post-finish speaker diarization.
+      def diarization_route
+        { provider: AiConstants::Provider::GEMINI, model: AppConfig::GEMINI_DIARIZATION_MODEL }
       end
 
       def active_stt_provider_key

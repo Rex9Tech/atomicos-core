@@ -145,7 +145,7 @@ RSpec.describe Ai::RunService do
 
   describe ".start_transcribe / .finish_transcribe" do
     it "records a profile-less transcribe run and prices it by audio duration" do
-      stub_const("AppConfig::GEMINI_LIVE_AUDIO_USD_PER_MINUTE", 0.0015)
+      stub_const("AppConfig::GEMINI_LIVE_AUDIO_USD_PER_MINUTE", "0.009")
 
       run = described_class.start_transcribe(
         user: user,
@@ -165,17 +165,36 @@ RSpec.describe Ai::RunService do
       expect(run.output_chars).to eq(120)
       expect(run.latency_ms).to eq(95_000)
       expect(run.metadata.audio_seconds).to eq(90.0)
-      expect(run.cost).to be_within(0.000001).of(0.00225)
+      expect(run.cost).to be_within(0.000001).of(0.0135)
     end
 
-    it "leaves cost at 0.0 for non-Gemini live providers (no rate configured)" do
+    it "prices Azure live sessions at the configured hourly STT rate" do
+      stub_const("AppConfig::AZURE_STT_USD_PER_MINUTE", "0.016667")
       run = described_class.start_transcribe(user: user, provider: AiConstants::Provider::AZURE, model: "azure-speech")
 
       described_class.finish_transcribe(run, audio_seconds: 60.0)
 
       run.reload
       expect(run.status).to eq(AiConstants::RunStatus::COMPLETED)
-      expect(run.cost.to_f).to eq(0.0)
+      expect(run.cost).to be_within(0.000001).of(0.016667)
+    end
+
+    it "prefers exact token usage over audio duration when provided" do
+      run = described_class.start_transcribe(user: user, provider: AiConstants::Provider::GEMINI, model: "gemini-3.8-flash")
+
+      described_class.finish_transcribe(
+        run,
+        audio_seconds: 60.0,
+        transcript_chars: 250,
+        usage: { "promptTokenCount" => 10_000, "candidatesTokenCount" => 2_000, "thoughtsTokenCount" => 500 }
+      )
+
+      run.reload
+      expect(run.prompt_tokens).to eq(10_000)
+      expect(run.completion_tokens).to eq(2_500)
+      expect(run.total_tokens).to eq(12_500)
+      # 10k * 0.75/1M + 2.5k * 3.75/1M = 0.0075 + 0.009375 = 0.016875
+      expect(run.cost).to be_within(0.000001).of(0.016875)
     end
 
     it "records errors onto the run" do
@@ -186,6 +205,115 @@ RSpec.describe Ai::RunService do
       run.reload
       expect(run.status).to eq(AiConstants::RunStatus::FAILED)
       expect(run.error).to eq("provider exploded")
+    end
+  end
+
+  describe "usage normalization and direct runs" do
+    it "handles Anthropic cache read/creation without double subtraction" do
+      profile.update!(provider: AiConstants::Provider::ANTHROPIC, model: "claude-sonnet-4-6")
+      allow(Ai::Providers::Client).to receive(:chat).and_return(
+        {
+          "choices" => [ { "message" => { "content" => "Done." } } ],
+          "usage" => {
+            "input_tokens" => 20_000,
+            "cache_read_input_tokens" => 50_000,
+            "cache_creation_input_tokens" => 30_000,
+            "output_tokens" => 10_000
+          }
+        }
+      )
+
+      described_class.execute_chat(
+        user: user,
+        feature: AiConstants::RunFeature::CHAT,
+        profile_key: profile.key,
+        messages: [ { role: "user", content: "Summarize" } ]
+      )
+
+      run = Ai::Run.last
+      expect(run.prompt_tokens).to eq(100_000)
+      expect(run.completion_tokens).to eq(10_000)
+      expect(run.metadata.cached_tokens).to eq(50_000)
+      # 20k * 3/1M + 50k * 0.30/1M + 30k * 3.75/1M + 10k * 15/1M = 0.3375
+      expect(run.cost).to be_within(0.000001).of(0.3375)
+    end
+
+    it "adds OpenAI reasoning_tokens when excluded from completion_tokens" do
+      profile.update!(provider: AiConstants::Provider::OPENAI, model: "gpt-5-mini")
+      allow(Ai::Providers::Client).to receive(:chat).and_return(
+        {
+          "choices" => [ { "message" => { "content" => "Answer." } } ],
+          "usage" => {
+            "prompt_tokens" => 10_000,
+            "completion_tokens" => 1_000,
+            "total_tokens" => 13_000,
+            "completion_tokens_details" => { "reasoning_tokens" => 2_000 }
+          }
+        }
+      )
+
+      described_class.execute_chat(
+        user: user,
+        feature: AiConstants::RunFeature::CHAT,
+        profile_key: profile.key,
+        messages: [ { role: "user", content: "Reason" } ]
+      )
+
+      run = Ai::Run.last
+      expect(run.completion_tokens).to eq(3_000)
+      expect(run.total_tokens).to eq(13_000)
+      # 10k * 0.25/1M + 3k * 2.00/1M = 0.0025 + 0.006 = 0.0085
+      expect(run.cost).to be_within(0.000001).of(0.0085)
+    end
+
+    it "captures DeepSeek top-level prompt_cache_hit_tokens" do
+      profile.update!(provider: AiConstants::Provider::DEEPSEEK, model: "deepseek-v4-flash")
+      allow(Ai::Providers::Client).to receive(:chat).and_return(
+        {
+          "choices" => [ { "message" => { "content" => "Cached answer." } } ],
+          "usage" => {
+            "prompt_tokens" => 100_000,
+            "prompt_cache_hit_tokens" => 80_000,
+            "completion_tokens" => 10_000,
+            "total_tokens" => 110_000
+          }
+        }
+      )
+
+      described_class.execute_chat(
+        user: user,
+        feature: AiConstants::RunFeature::CHAT,
+        profile_key: profile.key,
+        messages: [ { role: "user", content: "Cache test" } ]
+      )
+
+      run = Ai::Run.last
+      expect(run.metadata.cached_tokens).to eq(80_000)
+      # 20k * 0.30/1M + 80k * 0.006/1M + 10k * 1.20/1M = 0.006 + 0.00048 + 0.012 = 0.01848
+      expect(run.cost).to be_within(0.000001).of(0.01848)
+    end
+
+    it "records OCR and TTS direct runs with credit charges" do
+      user.update!(credits: 10.0)
+      ocr_run = described_class.record_direct_run!(
+        user: user,
+        feature: AiConstants::RunFeature::OCR,
+        provider: AiConstants::Provider::GEMINI,
+        model: "gemini-3.8-flash",
+        output_chars: 120,
+        usage: { "promptTokenCount" => 10_000, "candidatesTokenCount" => 2_000, "totalTokenCount" => 12_000 }
+      )
+      expect(ocr_run.cost).to be_within(0.000001).of(0.015)
+
+      tts_run = described_class.record_direct_run!(
+        user: user,
+        feature: AiConstants::RunFeature::TTS,
+        provider: AiConstants::Provider::AZURE,
+        model: "en-US-AvaNeural",
+        input_chars: 2_000
+      )
+      expect(tts_run.cost).to be_within(0.000001).of(0.03)
+      expect(user.reload.credits.to_f).to be < 10.0
     end
   end
 

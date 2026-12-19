@@ -232,6 +232,81 @@ class CreditsService
       )
     end
 
+    # Speaker diarization deduction (token cost when available, else duration fallback).
+    def charge_diarization(user:, audio_seconds: nil, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
+      return true if user.nil?
+
+      amount =
+        if cost_usd.to_f.positive?
+          credits_from_usd(cost_usd)
+        elsif prompt_tokens.to_i.positive? || completion_tokens.to_i.positive?
+          credits_for_tokens(
+            prompt_tokens: prompt_tokens,
+            completion_tokens: completion_tokens,
+            cost_usd: nil,
+            fallback_default: CreditConstants::Pricing::MIN_CHARGE_CREDITS
+          )
+        elsif audio_seconds.to_f.positive?
+          fallback = (audio_seconds.to_d / 60) * CreditConstants::Pricing::TRANSCRIPTION_CREDITS_PER_MIN
+          [ round_credits(fallback), CreditConstants::Pricing::MIN_CHARGE_CREDITS ].max
+        else
+          return true
+        end
+
+      spend_up_to!(
+        user: user,
+        amount: amount,
+        source: CreditConstants::Source::DIARIZATION,
+        metadata: metadata.merge(
+          "audio_seconds" => audio_seconds&.to_f&.round(2),
+          "prompt_tokens" => prompt_tokens.to_i,
+          "completion_tokens" => completion_tokens.to_i,
+          "cost_usd" => cost_usd&.to_d&.round(AiConstants::Pricing::DECIMAL_PRECISION)
+        ).compact
+      )
+    end
+
+    # Document/image OCR token deduction.
+    def charge_ocr(user:, prompt_tokens: 0, completion_tokens: 0, cost_usd: nil, metadata: {})
+      return true if user.nil?
+
+      amount = credits_for_tokens(
+        prompt_tokens: prompt_tokens,
+        completion_tokens: completion_tokens,
+        cost_usd: cost_usd,
+        fallback_default: CreditConstants::Pricing::MIN_CHARGE_CREDITS
+      )
+
+      spend_up_to!(
+        user: user,
+        amount: amount,
+        source: CreditConstants::Source::OCR,
+        metadata: metadata.merge(
+          "prompt_tokens" => prompt_tokens.to_i,
+          "completion_tokens" => completion_tokens.to_i,
+          "cost_usd" => cost_usd&.to_d&.round(AiConstants::Pricing::DECIMAL_PRECISION)
+        ).compact
+      )
+    end
+
+    # Character-based Neural TTS deduction.
+    def charge_tts(user:, characters:, cost_usd: nil, metadata: {})
+      return true if user.nil? || characters.to_i <= 0
+
+      effective_cost = cost_usd.to_f.positive? ? cost_usd.to_d : Ai::CostCalculator.calculate_tts(provider: AiConstants::Provider::AZURE, characters: characters).to_d
+      return true unless effective_cost.positive?
+
+      spend_up_to!(
+        user: user,
+        amount: credits_from_usd(effective_cost),
+        source: CreditConstants::Source::TTS,
+        metadata: metadata.merge(
+          "characters" => characters.to_i,
+          "cost_usd" => effective_cost.round(AiConstants::Pricing::DECIMAL_PRECISION)
+        ).compact
+      )
+    end
+
     def credits_per_usd
       configured = BigDecimal(SettingService.get(SettingConstants::Keys::CREDITS_CREDITS_PER_USD).to_s)
       configured.positive? ? configured : CreditConstants::Pricing::CREDITS_PER_USD
@@ -250,7 +325,7 @@ class CreditsService
       total = prompt_tokens.to_i + completion_tokens.to_i
       return fallback_default if total <= 0
 
-      weighted = (prompt_tokens.to_d * BigDecimal("0.00004")) + (completion_tokens.to_d * BigDecimal("0.00012"))
+      weighted = (prompt_tokens.to_d * BigDecimal("0.0000225")) + (completion_tokens.to_d * BigDecimal("0.0001125"))
       [ round_credits(weighted), CreditConstants::Pricing::MIN_CHARGE_CREDITS ].max
     end
   end

@@ -80,20 +80,33 @@ module SpeechService
 
     # Streams 5-minute PCM slices directly from an audio file on disk so
     # multi-hour recordings never exhaust worker RAM.
+    # Returns { segments:, model:, usage:, audio_seconds: } or nil when failed.
     def self.diarize_audio_file(path:, language: nil, known_speakers: [], reference_samples: [])
-      new.diarize_audio_file(
+      diarizer = new
+      segments = diarizer.diarize_audio_file_segments(
         path: path,
         language: language,
         known_speakers: known_speakers,
         reference_samples: reference_samples
       )
+      return nil if segments.blank?
+
+      {
+        segments: segments,
+        model: diarizer.usage[:model],
+        usage: diarizer.usage[:metadata],
+        audio_seconds: diarizer.usage[:audio_seconds]
+      }
     end
+
+    attr_reader :usage
 
     def initialize
       primary = AppConfig::GEMINI_DIARIZATION_MODEL.to_s.strip
       fallback = AppConfig::GEMINI_DIARIZATION_FALLBACK_MODEL.to_s.strip
-      @models = [ primary, fallback, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite" ]
+      @models = [ primary, fallback, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite" ]
         .reject(&:blank?).uniq.first(3)
+      reset_usage!
     end
 
     def diarize(pcm:, language: nil, samples: [], known_speakers: [])
@@ -148,9 +161,28 @@ module SpeechService
     end
 
     def diarize_audio_file(path:, language: nil, known_speakers: [], reference_samples: [])
+      segments = diarize_audio_file_segments(
+        path: path,
+        language: language,
+        known_speakers: known_speakers,
+        reference_samples: reference_samples
+      )
+      return nil if segments.blank?
+
+      {
+        segments: segments,
+        model: @usage[:model],
+        usage: @usage[:metadata],
+        audio_seconds: @usage[:audio_seconds]
+      }
+    end
+
+    def diarize_audio_file_segments(path:, language: nil, known_speakers: [], reference_samples: [])
       return nil if path.blank? || !File.exist?(path) || File.zero?(path)
 
+      reset_usage!
       total_seconds = probe_duration_seconds(path)
+      @usage[:audio_seconds] = total_seconds.to_f if total_seconds&.positive?
       samples = normalize_reference_samples(reference_samples)
       segments = []
       offset = 0.0
@@ -189,6 +221,7 @@ module SpeechService
         offset += chunk_seconds
       end
 
+      @usage[:audio_seconds] = offset if @usage[:audio_seconds].to_f <= 0 && offset.positive?
       consolidate_phantom_speakers(segments).presence
     end
 
@@ -292,7 +325,7 @@ module SpeechService
 
     def process_chunk_pcm(chunk:, samples:, language:, known_speakers:, offset:, segments:)
       prefix = samples.sum { |sample| sample[:pcm].bytesize } / AUDIO_BYTES_PER_SECOND.to_f
-      result = self.class.diarize(
+      result = diarize(
         pcm: chunk,
         language: language,
         samples: samples,
@@ -448,6 +481,33 @@ module SpeechService
       samples << { label: label, pcm: sample }
     end
 
+    def reset_usage!
+      @usage = {
+        model: nil,
+        audio_seconds: 0.0,
+        metadata: {
+          AiConstants::UsageKeys::PROMPT_TOKEN_COUNT => 0,
+          AiConstants::UsageKeys::CANDIDATES_TOKEN_COUNT => 0,
+          AiConstants::UsageKeys::THOUGHTS_TOKEN_COUNT => 0,
+          AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT_CAMEL => 0,
+          AiConstants::UsageKeys::TOTAL_TOKEN_COUNT => 0
+        }
+      }
+    end
+
+    def record_usage!(model, body)
+      data = parse_json(body)
+      return if data.nil?
+
+      @usage[:model] ||= model
+      meta = data["usageMetadata"]
+      return unless meta.is_a?(Hash)
+
+      @usage[:metadata].each_key do |key|
+        @usage[:metadata][key] += meta[key].to_i
+      end
+    end
+
     def call_model(model, wav, prompt)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       2.times do |attempt|
@@ -457,6 +517,7 @@ module SpeechService
         if code == 200
           segments = parse_segments(extract_text(response.body))
           if segments
+            record_usage!(model, response.body)
             ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
             Rails.logger.info("#{LOG_PREFIX} #{model}: #{segments.length} segments in #{ms}ms")
             return segments

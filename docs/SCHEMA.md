@@ -1184,7 +1184,7 @@ Subscription synchronization supports Stripe, Google Play, and Apple App Store. 
 ### 11.4. `credit_transactions`
 
 - **Model**: [`CreditTransaction`](app/models/credit_transaction.rb)
-- **Description**: Unified decimal credit ledger recording every grant and AI spend (`amount` and `balance_after` in `decimal(14,4)`), with typed `CreditTransaction::Metadata` (`atom_id`, `ai_run_id`, `room_id`, `order_id`, `product_id`, `prompt_tokens`, `completion_tokens`, `audio_seconds`, `cost_usd`).
+- **Description**: Unified decimal credit ledger recording every grant and AI spend (`amount` and `balance_after` in `decimal(14,4)`), with typed `CreditTransaction::Metadata` (`atom_id`, `ai_run_id`, `room_id`, `order_id`, `product_id`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `characters`, `audio_seconds`, `cost_usd`).
 
 | Column              | Type       | Nullable | Default             | Description / Notes                                           |
 | :------------------ | :--------- | :------: | :------------------ | :------------------------------------------------------------ |

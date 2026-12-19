@@ -45,6 +45,10 @@ puts "🌱 Seeding AI profiles..."
 Ai::ProfileService.create_defaults!
 puts "✅ #{Ai::Profile.count} AI profiles ready"
 
+puts "🌱 Seeding baseline AI model prices..."
+seeded_prices = Ai::PriceSyncService.seed_baseline_prices!
+puts "✅ #{Ai::Price.kept.count} AI prices ready (#{seeded_prices} baseline entries added)"
+
 # ===== INITIAL CLIENT VERSION =====
 puts "🌱 Seeding initial client version..."
 initial_version = Client::Version.find_or_initialize_by(number: "1.0.0")

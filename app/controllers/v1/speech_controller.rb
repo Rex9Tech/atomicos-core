@@ -31,12 +31,12 @@ class V1::SpeechController < V1::ApplicationController
     language = stt[:language].presence
     language_opts = language ? { language: language } : {}
 
-    route = SpeechService::Client.live_transcribe_route
+    route = SpeechService::Client.batch_transcribe_route
     run = Ai::RunService.start_transcribe(
       user: current_user,
       provider: route[:provider],
       model: route[:model],
-      metadata: { "flow" => "speech_stt" }
+      metadata: { AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::SPEECH_STT }
     )
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
@@ -61,7 +61,9 @@ class V1::SpeechController < V1::ApplicationController
         run,
         audio_seconds: audio_seconds,
         transcript_chars: transcript.length,
-        latency_ms: latency_ms
+        latency_ms: latency_ms,
+        usage: result[:usage],
+        model: result[:model]
       )
       render_json_response(
         status_code: 200,
@@ -131,18 +133,41 @@ class V1::SpeechController < V1::ApplicationController
     end
     return unless ensure_sufficient_credits!
 
+    voice = tts[:voice_name].presence || SettingService.get(SettingConstants::Keys::SPEECH_AZURE_VOICE)
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     result = SpeechService::Client.text_to_speech(
       text: text,
       voice_name: tts[:voice_name].presence
     )
+    latency_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
 
     if result[:error]
+      Ai::RunService.record_direct_run!(
+        user: current_user,
+        feature: AiConstants::RunFeature::TTS,
+        provider: AiConstants::Provider::AZURE,
+        model: voice.to_s.presence || "azure-tts",
+        status: AiConstants::RunStatus::FAILED,
+        input_chars: text.to_s.length,
+        latency_ms: latency_ms,
+        error: result[:error],
+        metadata: { AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::SPEECH_TTS }
+      )
       render_json_response(
         status_code: 500,
         message: speech_message(MessageService::Speech::SERVICE_ERROR),
         error: result[:error]
       )
     else
+      Ai::RunService.record_direct_run!(
+        user: current_user,
+        feature: AiConstants::RunFeature::TTS,
+        provider: AiConstants::Provider::AZURE,
+        model: voice.to_s.presence || "azure-tts",
+        input_chars: SpeechService::Client.sanitize_for_speech(text).length,
+        latency_ms: latency_ms,
+        metadata: { AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::SPEECH_TTS }
+      )
       send_data result[:bytes],
         type: result[:content_type],
         filename: result[:filename],

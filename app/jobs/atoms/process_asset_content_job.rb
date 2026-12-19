@@ -162,9 +162,10 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def process_audio(atom, asset, locale: nil)
-    diarized_segments = if atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized
+    diarize_result = if atom.source == AtomConstants::Source::MEETING && !atom.metadata.diarized
       diarize_audio(asset, atom)
     end
+    diarized_segments = diarize_result.is_a?(Hash) ? diarize_result[:segments] : diarize_result
 
     if diarized_segments.present?
       diarized_segments = Atoms::SpeakerVoiceContext.apply_solo_owner_identity(atom, diarized_segments)
@@ -179,7 +180,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       speaker_count = formatted_segments.map { |seg| seg["speaker"] }.uniq.length
       summary_input = formatted_segments.map { |seg| "#{seg['speaker']}: #{seg['text']}" }.join("\n")
       atom.metadata.diarized = true
-      record_batch_diarize_transcribe_run(atom, asset, summary_input)
+      record_batch_diarize_transcribe_run(atom, asset, summary_input, diarize_result)
     else
       transcript = transcribe(asset, atom)
       raise "empty transcript" if transcript.blank?
@@ -229,15 +230,16 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       StorageService::Client.download(asset.storage_key, local_path)
       return nil unless File.exist?(local_path) && File.size(local_path).positive?
 
-      segments = SpeechService::Diarizer.diarize_audio_file(
+      result = SpeechService::Diarizer.diarize_audio_file(
         path: local_path,
         language: atom.metadata.stt_language.presence,
         known_speakers: Atoms::SpeakerVoiceContext.known_speakers_for(atom),
         reference_samples: Atoms::SpeakerVoiceContext.reference_samples_for(atom)
       )
+      segments = result.is_a?(Hash) ? result[:segments] : result
       return nil if Atoms::SpeakerVoiceContext.truncated_or_blank_segments?(atom, segments)
 
-      segments
+      result.is_a?(Hash) ? result : { segments: segments }
     end
   rescue StandardError => e
     Rails.logger.warn("#{LOG_PREFIX} Inline audio diarization fell back to STT for atom #{atom.id}: #{e.message}")
@@ -294,7 +296,15 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       StorageService::Client.download(asset.storage_key, local_path)
 
       if asset.format == AssetConstants::AssetFormat::IMAGE
-        ocr_text = Ai::DocumentOcrService.extract(path: local_path, extension: ext)
+        ocr_text = Ai::DocumentOcrService.extract(
+          path: local_path,
+          extension: ext,
+          user: atom&.user,
+          metadata: {
+            AiConstants::RequestMetadata::ATOM_ID => atom&.id,
+            AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ATTACHMENT_OCR
+          }.compact
+        )
         atom.metadata.document_ocr_used = true if atom && ocr_text.present?
         return ocr_text
       end
@@ -314,7 +324,15 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
 
       extracted = info&.dig(:text).to_s
       if ext == "pdf" && extracted.gsub(/\s+/, "").length < 40
-        ocr_text = Ai::DocumentOcrService.extract(path: local_path, extension: ext)
+        ocr_text = Ai::DocumentOcrService.extract(
+          path: local_path,
+          extension: ext,
+          user: atom&.user,
+          metadata: {
+            AiConstants::RequestMetadata::ATOM_ID => atom&.id,
+            AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ATTACHMENT_OCR
+          }.compact
+        )
         if ocr_text.present?
           atom.metadata.document_ocr_used = true if atom
           return ocr_text
@@ -338,7 +356,7 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
   end
 
   def transcribe(asset, atom)
-    route = SpeechService::Client.live_transcribe_route
+    route = SpeechService::Client.batch_transcribe_route
     run = Ai::RunService.start_transcribe(
       user: atom.user,
       provider: route[:provider],
@@ -364,7 +382,9 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
       run,
       audio_seconds: audio_seconds,
       transcript_chars: transcript.length,
-      latency_ms: latency_ms
+      latency_ms: latency_ms,
+      usage: result[:usage],
+      model: result[:model]
     )
 
     transcript
@@ -390,12 +410,15 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     { error: e.message }
   end
 
-  def record_batch_diarize_transcribe_run(atom, asset, summary_input)
-    route = SpeechService::Client.live_transcribe_route
+  def record_batch_diarize_transcribe_run(atom, asset, summary_input, diarize_result = nil)
+    route = SpeechService::Client.diarization_route
+    model = diarize_result.is_a?(Hash) ? (diarize_result[:model].presence || route[:model]) : route[:model]
+    usage = diarize_result.is_a?(Hash) ? diarize_result[:usage] : nil
+    reported_duration = diarize_result.is_a?(Hash) ? diarize_result[:audio_seconds] : nil
     run = Ai::RunService.start_transcribe(
       user: atom.user,
       provider: route[:provider],
-      model: route[:model],
+      model: model,
       metadata: {
         AiConstants::RequestMetadata::ATOM_ID => atom.id,
         AiConstants::RequestMetadata::FLOW => AiConstants::RunFlow::ASSET_UPLOAD
@@ -403,8 +426,10 @@ class Atoms::ProcessAssetContentJob < ApplicationJob
     )
     Ai::RunService.finish_transcribe(
       run,
-      audio_seconds: resolve_audio_seconds(atom, asset, {}),
-      transcript_chars: summary_input.length
+      audio_seconds: resolve_audio_seconds(atom, asset, { duration_seconds: reported_duration }),
+      transcript_chars: summary_input.length,
+      usage: usage,
+      model: model
     )
   end
 

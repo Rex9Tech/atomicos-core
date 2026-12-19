@@ -191,21 +191,21 @@ module AppConfig
   OPENROUTER_STT_MODEL        = env_or.call("OPENROUTER_STT_MODEL", "google/gemini-3.5-transcribe")
   SPEECH_STT_PROVIDER         = env_or.call("SPEECH_STT_PROVIDER", "azure")
 
-  # gemini-3.5-flash is the batch-STT workhorse: the dedicated
-  # gemini-3.5-transcribe model is quota-blocked on the project's key (429)
-  # and answers empty candidates when it does respond.
-  GEMINI_STT_MODEL            = env_or.call("GEMINI_STT_MODEL", "gemini-3.5-flash")
+  # gemini-3.8-flash is the batch-STT and diarization workhorse: the dedicated
+  # gemini-3.5-transcribe model can be quota-blocked on project keys (429).
+  GEMINI_STT_MODEL            = env_or.call("GEMINI_STT_MODEL", "gemini-3.8-flash")
   GEMINI_LIVE_MODEL           = env_or.call("GEMINI_LIVE_MODEL", "gemini-3.5-transcribe-live")
-  # Live transcription is billed by audio duration (≈$1 per 1M audio tokens
-  # at ~25 tokens/sec); used by Ai::RunService for ai_runs "transcribe"
-  # cost estimates - tune to the provider's current rate card.
-  GEMINI_LIVE_AUDIO_USD_PER_MINUTE = env_or.call("GEMINI_LIVE_AUDIO_USD_PER_MINUTE", "0.0015")
+  # gemini-3.5-transcribe-live official blended rate: $3.50/1M audio input +
+  # $21.00/1M text output (~25 audio tok/s + ~175 text tok/min ~= $0.009/min).
+  GEMINI_LIVE_AUDIO_USD_PER_MINUTE = env_or.call("GEMINI_LIVE_AUDIO_USD_PER_MINUTE", "0.009")
+  AZURE_STT_USD_PER_MINUTE         = env_or.call("AZURE_STT_USD_PER_MINUTE", "0.016667")
+  AZURE_TTS_USD_PER_MILLION_CHARS  = env_or.call("AZURE_TTS_USD_PER_MILLION_CHARS", "15.0")
   GEMINI_STT_FALLBACK_MODEL   = env_or.call("GEMINI_STT_FALLBACK_MODEL", "gemini-3.5-flash-lite")
   # Live speaker diarization (see SpeechService::Diarizer); audio-understanding
   # model, not the transcribe model - the transcribe endpoint has no labels.
-  GEMINI_DIARIZATION_MODEL    = env_or.call("GEMINI_DIARIZATION_MODEL", "gemini-3.5-flash")
+  GEMINI_DIARIZATION_MODEL    = env_or.call("GEMINI_DIARIZATION_MODEL", "gemini-3.8-flash")
   GEMINI_DIARIZATION_FALLBACK_MODEL = env_or.call("GEMINI_DIARIZATION_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-  GEMINI_CHAT_FALLBACK_MODEL  = env_or.call("GEMINI_CHAT_FALLBACK_MODEL", "gemini-3.5-flash")
+  GEMINI_CHAT_FALLBACK_MODEL  = env_or.call("GEMINI_CHAT_FALLBACK_MODEL", "gemini-3.8-flash")
   GEMINI_THINKING_BUDGET      = env_or.call("GEMINI_THINKING_BUDGET", "0").to_i
   GEMINI_INLINE_MAX_BYTES     = env_or.call("GEMINI_INLINE_MAX_BYTES", (15 * 1024 * 1024).to_s).to_i
 

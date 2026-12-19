@@ -331,6 +331,49 @@ RSpec.describe Ai::CostCalculator do
         expect(cost).to eq(0.74)
       end
 
+      it "calculates cache creation tokens at 1.25x input rate for Anthropic" do
+        # 100k prompt total: 20k uncached, 50k cache read, 30k cache creation; 10k completion
+        # uncached:       20k * 3.00 / 1M = 0.06
+        # cache read:     50k * 0.30 / 1M = 0.015
+        # cache creation: 30k * (3.00 * 1.25) / 1M = 0.1125
+        # output:         10k * 15.00 / 1M = 0.15
+        # Total = 0.3375
+        cost = described_class.calculate(
+          provider: "anthropic",
+          model: "claude-3-5-sonnet",
+          prompt_tokens: 100_000,
+          completion_tokens: 10_000,
+          cached_tokens: 50_000,
+          cache_creation_tokens: 30_000
+        )
+        expect(cost).to eq(0.3375)
+      end
+
+      it "falls back to verified baseline rates when no DB row exists" do
+        # gemini-3.8-flash baseline: $0.75 / $0.075 / $3.75
+        # 100k prompt, 10k output -> 0.075 + 0.0375 = 0.1125
+        cost = described_class.calculate(
+          provider: "gemini",
+          model: "gemini-3.8-flash",
+          prompt_tokens: 100_000,
+          completion_tokens: 10_000
+        )
+        expect(cost).to eq(0.1125)
+      end
+
+      it "resolves OpenRouter vendor-prefixed models from baseline rates when no DB row exists" do
+        # deepseek-v4-flash baseline: $0.30 / $0.006 / $1.20
+        # 100k prompt (50k cached, 50k uncached), 10k output -> 0.015 + 0.0003 + 0.012 = 0.0273
+        cost = described_class.calculate(
+          provider: "openrouter",
+          model: "deepseek/deepseek-v4-flash",
+          prompt_tokens: 100_000,
+          completion_tokens: 10_000,
+          cached_tokens: 50_000
+        )
+        expect(cost).to eq(0.0273)
+      end
+
       it "ignores soft-deleted (discarded) price records and returns 0.0" do
         custom_price.update!(discarded_at: Time.current)
 
@@ -341,6 +384,45 @@ RSpec.describe Ai::CostCalculator do
           completion_tokens: 10_000
         )
         expect(cost).to eq(0.0)
+      end
+    end
+
+    describe ".calculate_transcription" do
+      it "prefers exact token usage over audio duration when tokens are present" do
+        cost = described_class.calculate_transcription(
+          provider: "gemini",
+          model: "gemini-3.8-flash",
+          audio_seconds: 60.0,
+          prompt_tokens: 20_000,
+          completion_tokens: 1_000
+        )
+        # 20k * 0.75 / 1M + 1k * 3.75 / 1M = 0.015 + 0.00375 = 0.01875
+        expect(cost).to eq(0.01875)
+      end
+
+      it "uses official blended per-minute rate for Gemini Live and Azure STT when tokens are absent" do
+        stub_const("AppConfig::GEMINI_LIVE_AUDIO_USD_PER_MINUTE", "0.009")
+        stub_const("AppConfig::AZURE_STT_USD_PER_MINUTE", "0.016667")
+
+        expect(described_class.calculate_transcription(
+          provider: "gemini",
+          model: AppConfig::GEMINI_LIVE_MODEL,
+          audio_seconds: 120.0
+        )).to eq(0.018)
+
+        expect(described_class.calculate_transcription(
+          provider: "azure",
+          model: "azure-speech",
+          audio_seconds: 60.0
+        )).to eq(0.016667)
+      end
+    end
+
+    describe ".calculate_tts" do
+      it "calculates Azure Neural TTS cost at $15 per 1M characters" do
+        stub_const("AppConfig::AZURE_TTS_USD_PER_MILLION_CHARS", "15.0")
+        expect(described_class.calculate_tts(provider: "azure", characters: 2_000)).to eq(0.03)
+        expect(described_class.calculate_tts(provider: "gemini", characters: 2_000)).to eq(0.0)
       end
     end
   end

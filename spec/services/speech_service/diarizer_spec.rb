@@ -64,7 +64,7 @@ RSpec.describe SpeechService::Diarizer do
 
       allow(diarizer).to receive(:normalize_to_pcm16).and_return(pcm)
       received_samples = nil
-      allow(described_class).to receive(:diarize) do |args|
+      allow(diarizer).to receive(:diarize) do |args|
         received_samples = args[:samples]
         [ { speaker: "Rex", text: "Hello team", start_s: 1.2, end_s: 2.8 } ]
       end
@@ -93,14 +93,15 @@ RSpec.describe SpeechService::Diarizer do
           offsets << offset
           offset < 6274.0 ? chunk_pcm : nil
         end
-        allow(described_class).to receive(:diarize) do |args|
+        allow(diarizer).to receive(:diarize) do |args|
           [ { speaker: "Rex", text: "Continuing discussion", start_s: args[:samples].sum { |s| s[:pcm].bytesize } / 32_000.0 + 1.0, end_s: 12.0 } ]
         end
 
-        segments = diarizer.diarize_audio_file(path: file.path, language: "en")
+        result = diarizer.diarize_audio_file(path: file.path, language: "en")
         expect(offsets.length).to be > 18 # > 90 minutes (18 x 300s)
-        expect(segments).not_to be_nil
-        expect(segments.last[:start_s]).to be > 5400.0
+        expect(result).not_to be_nil
+        expect(result[:segments].last[:start_s]).to be > 5400.0
+        expect(result[:audio_seconds]).to eq(6274.0)
       end
     end
   end

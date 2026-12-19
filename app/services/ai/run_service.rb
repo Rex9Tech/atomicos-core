@@ -132,22 +132,35 @@ module Ai
         )
       end
 
-      def finish_transcribe(run, audio_seconds: nil, transcript_chars: nil, latency_ms: nil, error: nil)
+      def finish_transcribe(run, audio_seconds: nil, transcript_chars: nil, latency_ms: nil, error: nil, usage: nil, model: nil)
+        run.model = model.to_s.strip if model.present?
+        normalized = extract_usage(usage)
         run.metadata.audio_seconds = audio_seconds.round(2) if audio_seconds.present?
-        cost = transcribe_cost(run, audio_seconds)
+        run.metadata.cached_tokens = normalized[:cached_tokens] if normalized[:cached_tokens].positive?
+        cost = Ai::CostCalculator.calculate_transcription(
+          provider: run.provider,
+          model: run.model,
+          audio_seconds: audio_seconds,
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          cached_tokens: normalized[:cached_tokens]
+        )
 
         run.update!(
           status: error.present? ? AiConstants::RunStatus::FAILED : AiConstants::RunStatus::COMPLETED,
           output_chars: transcript_chars.to_i,
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          total_tokens: normalized[:total_tokens],
           latency_ms: latency_ms,
           error: error,
-          cost: cost || 0.0
+          cost: cost
         )
 
-        if error.blank? && run.user.present? && audio_seconds.to_f.positive?
+        if error.blank? && run.user.present? && (audio_seconds.to_f.positive? || cost.to_f.positive?)
           CreditsService.charge_transcription(
             user: run.user,
-            audio_seconds: audio_seconds,
+            audio_seconds: audio_seconds.to_f.positive? ? audio_seconds : 1.0,
             cost_usd: cost,
             metadata: { "ai_run_id" => run.id }
           )
@@ -156,6 +169,59 @@ module Ai
         run
       rescue StandardError => e
         Rails.logger.warn("[AI-RUNS] transcribe finalize failed: #{e.message}")
+        nil
+      end
+
+      def record_direct_run!(
+        user:,
+        feature:,
+        provider:,
+        model:,
+        status: AiConstants::RunStatus::COMPLETED,
+        input_chars: 0,
+        output_chars: 0,
+        usage: nil,
+        audio_seconds: nil,
+        latency_ms: nil,
+        error: nil,
+        metadata: {}
+      )
+        normalized = extract_usage(usage)
+        cost = calculate_direct_cost(
+          feature: feature,
+          provider: provider,
+          model: model,
+          usage: normalized,
+          audio_seconds: audio_seconds,
+          input_chars: input_chars
+        )
+
+        run_meta = metadata.respond_to?(:to_h) ? metadata.to_h.dup : {}
+        run_meta["cached_tokens"] = normalized[:cached_tokens] if normalized[:cached_tokens].positive?
+        run_meta["audio_seconds"] = audio_seconds.to_f.round(2) if audio_seconds.to_f.positive?
+
+        run = Ai::Run.create!(
+          user: user,
+          profile: nil,
+          feature: feature,
+          provider: provider,
+          model: model,
+          status: status,
+          input_chars: input_chars.to_i,
+          output_chars: output_chars.to_i,
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          total_tokens: normalized[:total_tokens],
+          cost: cost,
+          latency_ms: latency_ms,
+          error: error,
+          metadata: run_meta
+        )
+
+        charge_direct_run_credits(run, feature: feature, usage: normalized, audio_seconds: audio_seconds, input_chars: input_chars) if status == AiConstants::RunStatus::COMPLETED
+        run
+      rescue StandardError => e
+        Rails.logger.warn("[AI-RUNS] direct run record failed (#{feature}): #{e.message}")
         nil
       end
 
@@ -382,23 +448,21 @@ module Ai
       end
 
       def complete_run!(run, result, latency_ms)
-        usage = result[AiConstants::UsageKeys::USAGE] || {}
+        normalized = extract_usage(result[AiConstants::UsageKeys::USAGE])
         choice = result.dig(AiConstants::ResponseKeys::CHOICES, 0) || {}
         message_obj = choice[AiConstants::ResponseKeys::MESSAGE] || {}
         output = message_obj[AiConstants::ResponseKeys::CONTENT].to_s
-        prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
-        completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
-        cached_tokens = extract_cached_tokens(usage)
 
         cost = Ai::CostCalculator.calculate(
           provider: run.provider,
           model: run.model,
-          prompt_tokens: prompt_tokens,
-          completion_tokens: completion_tokens,
-          cached_tokens: cached_tokens
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          cached_tokens: normalized[:cached_tokens],
+          cache_creation_tokens: normalized[:cache_creation_tokens]
         )
 
-        run.metadata.cached_tokens = cached_tokens if cached_tokens.positive?
+        run.metadata.cached_tokens = normalized[:cached_tokens] if normalized[:cached_tokens].positive?
         if result.is_a?(Hash)
           run.metadata.http_status = result[:http_status] if result[:http_status].present?
           run.metadata.provider_error = result[:raw_error].to_s.truncate(500) if result[:raw_error].present?
@@ -406,36 +470,34 @@ module Ai
         run.update!(
           status: AiConstants::RunStatus::COMPLETED,
           output_chars: output.length,
-          prompt_tokens: prompt_tokens,
-          completion_tokens: completion_tokens,
-          total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          total_tokens: normalized[:total_tokens],
           cost: cost,
           latency_ms: latency_ms,
           error: nil
         )
 
-        charge_completed_run_credits(run, prompt_tokens, completion_tokens, cost)
+        charge_completed_run_credits(run, normalized[:prompt_tokens], normalized[:completion_tokens], cost)
       end
 
       def fail_run!(run, error, latency_ms, result = nil)
-        usage = result ? (result[AiConstants::UsageKeys::USAGE] || {}) : {}
-        prompt_tokens = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
-        completion_tokens = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
-        cached_tokens = extract_cached_tokens(usage)
+        normalized = extract_usage(result ? result[AiConstants::UsageKeys::USAGE] : nil)
 
-        cost = if prompt_tokens.positive? || completion_tokens.positive?
+        cost = if normalized[:prompt_tokens].positive? || normalized[:completion_tokens].positive?
           Ai::CostCalculator.calculate(
             provider: run.provider,
             model: run.model,
-            prompt_tokens: prompt_tokens,
-            completion_tokens: completion_tokens,
-            cached_tokens: cached_tokens
+            prompt_tokens: normalized[:prompt_tokens],
+            completion_tokens: normalized[:completion_tokens],
+            cached_tokens: normalized[:cached_tokens],
+            cache_creation_tokens: normalized[:cache_creation_tokens]
           )
         else
           0.0
         end
 
-        run.metadata.cached_tokens = cached_tokens if cached_tokens.positive?
+        run.metadata.cached_tokens = normalized[:cached_tokens] if normalized[:cached_tokens].positive?
         if result.is_a?(Hash)
           run.metadata.http_status = result[:http_status] if result[:http_status].present?
           run.metadata.provider_error = result[:raw_error].to_s.truncate(500) if result[:raw_error].present?
@@ -443,9 +505,9 @@ module Ai
         run.update!(
           status: AiConstants::RunStatus::FAILED,
           output_chars: 0,
-          prompt_tokens: prompt_tokens,
-          completion_tokens: completion_tokens,
-          total_tokens: usage[AiConstants::UsageKeys::TOTAL_TOKENS] || (prompt_tokens + completion_tokens),
+          prompt_tokens: normalized[:prompt_tokens],
+          completion_tokens: normalized[:completion_tokens],
+          total_tokens: normalized[:total_tokens],
           cost: cost,
           latency_ms: latency_ms,
           error: error
@@ -493,14 +555,129 @@ module Ai
         end
       end
 
+      def extract_usage(usage)
+        empty = { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0, cache_creation_tokens: 0, total_tokens: 0 }
+        return empty unless usage.is_a?(Hash)
+
+        # Native Gemini usageMetadata format (camelCase).
+        if usage.key?(AiConstants::UsageKeys::PROMPT_TOKEN_COUNT) || usage.key?(AiConstants::UsageKeys::CANDIDATES_TOKEN_COUNT)
+          prompt = usage[AiConstants::UsageKeys::PROMPT_TOKEN_COUNT].to_i
+          candidates = usage[AiConstants::UsageKeys::CANDIDATES_TOKEN_COUNT].to_i
+          thoughts = usage[AiConstants::UsageKeys::THOUGHTS_TOKEN_COUNT].to_i
+          completion = candidates + thoughts
+          cached = usage[AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT_CAMEL].to_i
+          total = usage[AiConstants::UsageKeys::TOTAL_TOKEN_COUNT].to_i
+          total = prompt + completion if total <= 0
+          return { prompt_tokens: prompt, completion_tokens: completion, cached_tokens: cached, cache_creation_tokens: 0, total_tokens: total }
+        end
+
+        # Native Anthropic usage format: input_tokens excludes cache read and cache creation tokens.
+        if usage.key?(AiConstants::UsageKeys::INPUT_TOKENS) && !usage.key?(AiConstants::UsageKeys::PROMPT_TOKENS)
+          cache_read = usage[AiConstants::UsageKeys::CACHE_READ_INPUT_TOKENS].to_i
+          cache_creation = usage[AiConstants::UsageKeys::CACHE_CREATION_INPUT_TOKENS].to_i
+          prompt = usage[AiConstants::UsageKeys::INPUT_TOKENS].to_i + cache_read + cache_creation
+          completion = usage[AiConstants::UsageKeys::OUTPUT_TOKENS].to_i
+          return {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            cached_tokens: cache_read,
+            cache_creation_tokens: cache_creation,
+            total_tokens: prompt + completion
+          }
+        end
+
+        # OpenAI-compatible format (OpenAI, DeepSeek, Gemini OpenAI-compat, OpenRouter).
+        prompt = usage[AiConstants::UsageKeys::PROMPT_TOKENS].to_i
+        completion = usage[AiConstants::UsageKeys::COMPLETION_TOKENS].to_i
+        cached = extract_cached_tokens(usage).to_i
+        cache_creation = usage[AiConstants::UsageKeys::CACHE_CREATION_INPUT_TOKENS].to_i
+        reasoning = usage.dig(AiConstants::UsageKeys::COMPLETION_TOKENS_DETAILS, AiConstants::UsageKeys::REASONING_TOKENS).to_i
+        reported_total = usage[AiConstants::UsageKeys::TOTAL_TOKENS].to_i
+
+        # Only add reasoning_tokens if total_tokens confirms they were excluded from completion_tokens.
+        if reasoning.positive? && reported_total == (prompt + completion + reasoning)
+          completion += reasoning
+        end
+
+        total = reported_total.positive? ? reported_total : (prompt + completion)
+        {
+          prompt_tokens: prompt,
+          completion_tokens: completion,
+          cached_tokens: cached,
+          cache_creation_tokens: cache_creation,
+          total_tokens: total
+        }
+      end
+
       def extract_cached_tokens(usage)
         return 0 unless usage.is_a?(Hash)
 
         usage.dig(AiConstants::UsageKeys::PROMPT_TOKENS_DETAILS, AiConstants::UsageKeys::CACHED_TOKENS) ||
+          usage[AiConstants::UsageKeys::PROMPT_CACHE_HIT_TOKENS] ||
           usage[AiConstants::UsageKeys::CACHE_READ_INPUT_TOKENS] ||
           usage.dig(AiConstants::UsageKeys::USAGE_METADATA, AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT) ||
+          usage[AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT_CAMEL] ||
           usage[AiConstants::UsageKeys::CACHED_TOKENS] ||
           0
+      end
+
+      def calculate_direct_cost(feature:, provider:, model:, usage:, audio_seconds:, input_chars:)
+        case feature.to_s
+        when AiConstants::RunFeature::TTS
+          Ai::CostCalculator.calculate_tts(provider: provider, characters: input_chars)
+        when AiConstants::RunFeature::TRANSCRIBE, AiConstants::RunFeature::DIARIZE
+          Ai::CostCalculator.calculate_transcription(
+            provider: provider,
+            model: model,
+            audio_seconds: audio_seconds,
+            prompt_tokens: usage[:prompt_tokens],
+            completion_tokens: usage[:completion_tokens],
+            cached_tokens: usage[:cached_tokens]
+          )
+        else
+          Ai::CostCalculator.calculate(
+            provider: provider,
+            model: model,
+            prompt_tokens: usage[:prompt_tokens],
+            completion_tokens: usage[:completion_tokens],
+            cached_tokens: usage[:cached_tokens],
+            cache_creation_tokens: usage[:cache_creation_tokens]
+          )
+        end
+      end
+
+      def charge_direct_run_credits(run, feature:, usage:, audio_seconds:, input_chars:)
+        return if run.user.nil?
+
+        meta = { "ai_run_id" => run.id, "feature" => feature.to_s }
+        case feature.to_s
+        when AiConstants::RunFeature::OCR
+          CreditsService.charge_ocr(
+            user: run.user,
+            prompt_tokens: usage[:prompt_tokens],
+            completion_tokens: usage[:completion_tokens],
+            cost_usd: run.cost,
+            metadata: meta
+          )
+        when AiConstants::RunFeature::DIARIZE
+          CreditsService.charge_diarization(
+            user: run.user,
+            audio_seconds: audio_seconds,
+            prompt_tokens: usage[:prompt_tokens],
+            completion_tokens: usage[:completion_tokens],
+            cost_usd: run.cost,
+            metadata: meta
+          )
+        when AiConstants::RunFeature::TTS
+          CreditsService.charge_tts(
+            user: run.user,
+            characters: input_chars,
+            cost_usd: run.cost,
+            metadata: meta
+          )
+        end
+      rescue StandardError => e
+        Rails.logger.warn("[AI-RUNS] direct credit deduction skipped for run #{run.id}: #{e.message}")
       end
 
       def charge_completed_run_credits(run, prompt_tokens, completion_tokens, cost)
@@ -527,13 +704,6 @@ module Ai
         end
       rescue StandardError => e
         Rails.logger.warn("[AI-RUNS] credit deduction skipped for run #{run.id}: #{e.message}")
-      end
-
-      def transcribe_cost(run, audio_seconds)
-        return nil unless run.provider == AiConstants::Provider::GEMINI
-        return nil if audio_seconds.nil? || audio_seconds.to_f <= 0
-
-        (audio_seconds.to_f / 60.0 * AppConfig::GEMINI_LIVE_AUDIO_USD_PER_MINUTE.to_f).round(AiConstants::Pricing::DECIMAL_PRECISION)
       end
     end
   end

@@ -27,10 +27,15 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
       true
     end
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [
-        { speaker: "Rex", text: "Hello", start_s: 0.0, end_s: 1.0 },
-        { speaker: "Burning Tiger", text: "Hi Rex", start_s: 1.1, end_s: 2.0 }
-      ]
+      {
+        segments: [
+          { speaker: "Rex", text: "Hello", start_s: 0.0, end_s: 1.0 },
+          { speaker: "Burning Tiger", text: "Hi Rex", start_s: 1.1, end_s: 2.0 }
+        ],
+        model: "gemini-3.8-flash",
+        usage: { "promptTokenCount" => 1000, "candidatesTokenCount" => 100, "totalTokenCount" => 1100 },
+        audio_seconds: 2.0
+      }
     )
     allow(SocketService::Client).to receive(:broadcast)
 
@@ -40,6 +45,12 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     expect(atom.metadata["diarized"]).to be(true)
     expect(atom.participants_count).to eq(2)
     expect(atom.transcript_segments.map { |s| s["speaker"] }).to eq([ "Rex", "Burning Tiger" ])
+    diarize_run = Ai::Run.find_by(feature: AiConstants::RunFeature::DIARIZE)
+    expect(diarize_run).to be_present
+    expect(diarize_run.model).to eq("gemini-3.8-flash")
+    expect(diarize_run.prompt_tokens).to eq(1000)
+    expect(diarize_run.completion_tokens).to eq(100)
+    expect(diarize_run.cost.to_f).to be > 0
   end
 
   it "chains into SummarizeAtomJob when summary_blocks is blank and falls back on missing audio" do
@@ -65,7 +76,7 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
       true
     end
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [ { speaker: "Rex", text: "Ship tomorrow", start_s: 0.0, end_s: 1.5 } ]
+      { segments: [ { speaker: "Rex", text: "Ship tomorrow", start_s: 0.0, end_s: 1.5 } ], model: "gemini-3.8-flash", usage: nil, audio_seconds: 1.5 }
     )
 
     expect do
@@ -113,7 +124,7 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
       true
     end
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [ { speaker: "Blazing Fox", text: "Notes to myself.", start_s: 0.0, end_s: 3.0 } ]
+      { segments: [ { speaker: "Blazing Fox", text: "Notes to myself.", start_s: 0.0, end_s: 3.0 } ], model: "gemini-3.8-flash", usage: nil, audio_seconds: 3.0 }
     )
     allow(SpeechService::VoiceSampleService).to receive(:extract_from_audio_file)
       .and_return("bXAzX3NhbXBsZQ==")
@@ -160,7 +171,7 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
     captured_refs = nil
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file) do |args|
       captured_refs = args[:reference_samples]
-      [ { speaker: "Guts Official", text: "Let's ship.", start_s: 0.0, end_s: 2.0 } ]
+      { segments: [ { speaker: "Guts Official", text: "Let's ship.", start_s: 0.0, end_s: 2.0 } ], model: "gemini-3.8-flash", usage: nil, audio_seconds: 2.0 }
     end
     allow(SocketService::Client).to receive(:broadcast)
 
@@ -194,10 +205,15 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
       true
     end
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [ { speaker: "Rex", text: "Intro only", start_s: 0.0, end_s: 15.0 } ]
+      { segments: [ { speaker: "Rex", text: "Intro only", start_s: 0.0, end_s: 15.0 } ], model: "gemini-3.8-flash", usage: nil, audio_seconds: 15.0 }
     )
     allow(SpeechService::Client).to receive(:speech_to_text_from_file).and_return(
-      { text: "Complete full 10-minute meeting transcript recovered from audio." }
+      {
+        text: "Complete full 10-minute meeting transcript recovered from audio.",
+        model: "gemini-3.8-flash",
+        duration_seconds: 600.0,
+        usage: { "promptTokenCount" => 15_000, "candidatesTokenCount" => 1_800, "totalTokenCount" => 16_800 }
+      }
     )
 
     expect do
@@ -231,7 +247,7 @@ RSpec.describe Atoms::DiarizeTranscriptJob do
       true
     end
     allow(SpeechService::Diarizer).to receive(:diarize_audio_file).and_return(
-      [ { speaker: "Rex", text: "Full two-minute conversation recovered.", start_s: 0.0, end_s: 120.0 } ]
+      { segments: [ { speaker: "Rex", text: "Full two-minute conversation recovered.", start_s: 0.0, end_s: 120.0 } ], model: "gemini-3.8-flash", usage: nil, audio_seconds: 120.0 }
     )
 
     expect do

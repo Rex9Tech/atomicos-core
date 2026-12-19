@@ -130,7 +130,14 @@ module SpeechService
         payload = build_stt_payload(part, language, model: model)
         response = post_json_with_retry("models/#{model}:generateContent", payload)
         text = extract_text(response)
-        return { text: text } if text.present?
+        if text.present?
+          return {
+            text: text,
+            model: model,
+            duration_seconds: audio_duration_seconds(bytes),
+            usage: response.is_a?(Hash) ? response["usageMetadata"] : nil
+          }.compact
+        end
 
         if index < models.size - 1
           Rails.logger.warn("#{LOG_PREFIX} #{model} returned no text - falling back to #{models[index + 1]}")
@@ -154,6 +161,13 @@ module SpeechService
       resolved_model = nil
       texts = []
       failed_chunks = 0
+      usage_totals = {
+        AiConstants::UsageKeys::PROMPT_TOKEN_COUNT => 0,
+        AiConstants::UsageKeys::CANDIDATES_TOKEN_COUNT => 0,
+        AiConstants::UsageKeys::THOUGHTS_TOKEN_COUNT => 0,
+        AiConstants::UsageKeys::CACHED_CONTENT_TOKEN_COUNT_CAMEL => 0,
+        AiConstants::UsageKeys::TOTAL_TOKEN_COUNT => 0
+      }
 
       chunk_paths.each_with_index do |chunk_path, chunk_idx|
         chunk = File.binread(chunk_path)
@@ -170,6 +184,7 @@ module SpeechService
           text = extract_text(response)
           if text.present?
             resolved_model = model
+            accumulate_usage!(usage_totals, response["usageMetadata"]) if response.is_a?(Hash)
             break
           end
           Rails.logger.warn("#{LOG_PREFIX} chunk #{chunk_idx + 1}/#{chunk_paths.length} empty on #{model}")
@@ -187,7 +202,16 @@ module SpeechService
       return { error: provider_error_message } if texts.empty? || failed_chunks > (chunk_paths.length / 2.0)
 
       joined = texts.join(" ").strip
-      joined.present? ? { text: joined } : { error: provider_error_message }
+      return { error: provider_error_message } if joined.blank?
+
+      has_usage = usage_totals[AiConstants::UsageKeys::PROMPT_TOKEN_COUNT].positive? ||
+                  usage_totals[AiConstants::UsageKeys::CANDIDATES_TOKEN_COUNT].positive?
+      {
+        text: joined,
+        model: resolved_model,
+        duration_seconds: audio_duration_seconds(bytes),
+        usage: has_usage ? usage_totals : nil
+      }.compact
     ensure
       remove_entry_quietly(dir)
     end
@@ -224,6 +248,14 @@ module SpeechService
 
     def alternate_model(current)
       [ @stt_model, @fallback_model ].select(&:present?).uniq.find { |m| m != current }
+    end
+
+    def accumulate_usage!(totals, usage)
+      return unless usage.is_a?(Hash)
+
+      totals.each_key do |key|
+        totals[key] += usage[key].to_i
+      end
     end
 
     def audio_duration_seconds(bytes)
